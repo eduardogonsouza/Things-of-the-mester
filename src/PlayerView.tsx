@@ -1,0 +1,321 @@
+import { useCallback, useEffect, useRef, useState } from "react";
+import { CloseIcon, ExpandIcon } from "./components/Icons";
+import {
+  TabletopStage,
+  type Viewport,
+} from "./components/TabletopStage";
+import {
+  createLiveSyncChannel,
+  type LiveReadyMessage,
+  type LiveTokenMoveMessage,
+  type LiveViewportMessage,
+} from "./liveSync";
+import {
+  normalizeImportedDocument,
+  type TabletopDocument,
+} from "./model";
+import { loadDocument } from "./storage";
+
+const POLLING_INTERVAL = 1_500;
+const NOOP = () => undefined;
+
+function readStateDocument(message: unknown): unknown | null {
+  if (
+    typeof message !== "object" ||
+    message === null ||
+    !("type" in message) ||
+    message.type !== "state" ||
+    !("document" in message)
+  ) {
+    return null;
+  }
+
+  const document = message.document;
+  if (
+    typeof document !== "object" ||
+    document === null ||
+    !("version" in document) ||
+    document.version !== 1
+  ) {
+    return null;
+  }
+
+  return document;
+}
+
+function readTokenMoveMessage(
+  message: unknown,
+): LiveTokenMoveMessage | null {
+  if (
+    typeof message !== "object" ||
+    message === null ||
+    !("type" in message) ||
+    message.type !== "token-move" ||
+    !("tokenId" in message) ||
+    typeof message.tokenId !== "string" ||
+    message.tokenId.trim().length === 0 ||
+    !("x" in message) ||
+    typeof message.x !== "number" ||
+    !Number.isFinite(message.x) ||
+    !("y" in message) ||
+    typeof message.y !== "number" ||
+    !Number.isFinite(message.y)
+  ) {
+    return null;
+  }
+
+  return {
+    type: "token-move",
+    tokenId: message.tokenId,
+    x: message.x,
+    y: message.y,
+  };
+}
+
+function readViewportMessage(
+  message: unknown,
+): LiveViewportMessage | null {
+  if (
+    typeof message !== "object" ||
+    message === null ||
+    !("type" in message) ||
+    message.type !== "viewport" ||
+    !("x" in message) ||
+    typeof message.x !== "number" ||
+    !Number.isFinite(message.x) ||
+    !("y" in message) ||
+    typeof message.y !== "number" ||
+    !Number.isFinite(message.y) ||
+    !("scale" in message) ||
+    typeof message.scale !== "number" ||
+    !Number.isFinite(message.scale)
+  ) {
+    return null;
+  }
+
+  return {
+    type: "viewport",
+    x: message.x,
+    y: message.y,
+    scale: message.scale,
+  };
+}
+
+function newerDocument(
+  current: TabletopDocument | null,
+  candidate: TabletopDocument,
+): TabletopDocument {
+  if (
+    current &&
+    Date.parse(current.updatedAt) >= Date.parse(candidate.updatedAt)
+  ) {
+    return current;
+  }
+
+  return candidate;
+}
+
+export function PlayerView() {
+  const viewRef = useRef<HTMLDivElement | null>(null);
+  const [tabletop, setTabletop] = useState<TabletopDocument | null>(null);
+  const [live, setLive] = useState(false);
+  const [fullscreen, setFullscreen] = useState(false);
+  const [viewport, setViewport] = useState<Viewport>({
+    x: 0,
+    y: 0,
+    scale: 0.6,
+  });
+  const [fitRequest, setFitRequest] = useState(0);
+
+  useEffect(() => {
+    const previousTitle = document.title;
+    document.title = "Mester · Jogadores";
+
+    return () => {
+      document.title = previousTitle;
+    };
+  }, []);
+
+  useEffect(() => {
+    let active = true;
+    let polling = false;
+    const channel = createLiveSyncChannel();
+
+    const applyStoredDocument = async () => {
+      if (polling) {
+        return;
+      }
+
+      polling = true;
+      try {
+        const stored = await loadDocument();
+        if (active && stored) {
+          setTabletop((current) => newerDocument(current, stored));
+          if (!channel) {
+            setLive(true);
+          }
+        }
+      } finally {
+        polling = false;
+      }
+    };
+
+    if (channel) {
+      channel.onmessage = (event: MessageEvent<unknown>) => {
+        const rawDocument = readStateDocument(event.data);
+        if (!active) {
+          return;
+        }
+
+        if (rawDocument !== null) {
+          const normalized = normalizeImportedDocument(rawDocument);
+          setTabletop(normalized);
+          setLive(true);
+          return;
+        }
+
+        const move = readTokenMoveMessage(event.data);
+        if (move !== null) {
+          setTabletop((current) => {
+            if (
+              current === null ||
+              move.x < 0 ||
+              move.y < 0 ||
+              move.x > current.world.width ||
+              move.y > current.world.height ||
+              !current.tokens.some((token) => token.id === move.tokenId)
+            ) {
+              return current;
+            }
+
+            return {
+              ...current,
+              tokens: current.tokens.map((token) =>
+                token.id === move.tokenId
+                  ? { ...token, x: move.x, y: move.y }
+                  : token,
+              ),
+            };
+          });
+          setLive(true);
+          return;
+        }
+
+        const viewportMove = readViewportMessage(event.data);
+        if (viewportMove !== null) {
+          setViewport({
+            x: viewportMove.x,
+            y: viewportMove.y,
+            scale: viewportMove.scale,
+          });
+          return;
+        }
+
+
+      };
+
+      const readyMessage: LiveReadyMessage = { type: "ready" };
+      channel.postMessage(readyMessage);
+    }
+
+    void applyStoredDocument();
+    const pollingTimer = window.setInterval(
+      () => void applyStoredDocument(),
+      POLLING_INTERVAL,
+    );
+
+    return () => {
+      active = false;
+      window.clearInterval(pollingTimer);
+      if (channel) {
+        channel.onmessage = null;
+        channel.close();
+      }
+    };
+  }, []);
+
+  useEffect(() => {
+    const handleResize = () => setFitRequest((value) => value + 1);
+    const handleFullscreenChange = () => {
+      setFullscreen(document.fullscreenElement === viewRef.current);
+      handleResize();
+    };
+
+    window.addEventListener("resize", handleResize);
+    document.addEventListener("fullscreenchange", handleFullscreenChange);
+
+    return () => {
+      window.removeEventListener("resize", handleResize);
+      document.removeEventListener("fullscreenchange", handleFullscreenChange);
+    };
+  }, []);
+
+  const toggleFullscreen = useCallback(() => {
+    if (document.fullscreenElement) {
+      void document.exitFullscreen();
+      return;
+    }
+
+    void viewRef.current?.requestFullscreen().catch(() => undefined);
+  }, []);
+
+  return (
+    <div
+      ref={viewRef}
+      className="player-view"
+      data-token-count={tabletop?.tokens.length ?? 0}
+      data-document-updated-at={tabletop?.updatedAt ?? ""}
+      data-visible-token-positions={
+        tabletop?.tokens
+          .filter((token) => token.visible)
+          .map(
+            (token) =>
+              `${token.id}:${token.x.toFixed(1)},${token.y.toFixed(1)}`,
+          )
+          .join("|") ?? ""
+      }
+    >
+      <div className="player-view-chrome">
+        <div className="player-brand">
+          <strong>{tabletop?.title ?? "Mester"}</strong>
+          <span>VISÃO DOS JOGADORES</span>
+        </div>
+        <span className={`player-live${live ? " is-live" : ""}`}>
+          {live ? "Ao vivo" : "Aguardando"}
+        </span>
+        <button
+          type="button"
+          className="player-fullscreen"
+          aria-label={fullscreen ? "Sair da tela cheia" : "Abrir em tela cheia"}
+          onClick={toggleFullscreen}
+        >
+          {fullscreen ? <CloseIcon size={18} /> : <ExpandIcon size={18} />}
+          <span>{fullscreen ? "Sair" : "Tela cheia"}</span>
+        </button>
+      </div>
+
+      {tabletop ? (
+        <TabletopStage
+          document={tabletop}
+          tool="pan"
+          brushSize={120}
+          selectedTokenId={null}
+          presentation
+          viewport={viewport}
+          fitRequest={fitRequest}
+          fitMode="cover"
+          onViewportChange={setViewport}
+          onSelectToken={NOOP}
+          onAddToken={NOOP}
+          onUpdateToken={NOOP}
+          onAddFogStroke={NOOP}
+        />
+      ) : (
+        <div className="player-empty" role="status">
+          <strong>Aguardando a mesa</strong>
+          <span>Abra a apresentação no painel do mestre.</span>
+        </div>
+      )}
+    </div>
+  );
+}
