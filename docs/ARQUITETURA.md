@@ -1,0 +1,119 @@
+# Arquitetura
+
+## 1. Visão técnica
+
+O projeto é uma aplicação de página única escrita em React 19 e TypeScript. Vite fornece o servidor de desenvolvimento e a compilação. A mesa é desenhada em Canvas por Konva e `react-konva`.
+
+Não existe camada de servidor. Modelo, interface, persistência e sincronização local são executados no navegador.
+
+## 2. Fluxo principal
+
+```text
+index.html
+  -> src/main.tsx
+     -> App
+        |-> EditorApp, na rota comum
+        `-> PlayerView, quando a consulta contém view=players
+
+EditorApp
+  |-> estado TabletopDocument
+  |-> TabletopStage
+  |-> Inspector ou TokenLibraryPanel
+  |-> IndexedDB, com fallback para localStorage
+  `-> BroadcastChannel para a janela dos jogadores
+```
+
+O componente `EditorApp` concentra o estado da mesa e aplica alterações imutáveis. Antes de cada atualização persistível, a projeção da cena ativa é sincronizada com a entrada correspondente em `scenes`. A troca de cena realiza o processo inverso e projeta o conteúdo selecionado nos campos de trabalho do documento.
+
+## 3. Responsabilidades dos módulos
+
+| Módulo | Responsabilidade |
+| --- | --- |
+| `src/main.tsx` | Inicialização da raiz React e carregamento dos estilos. |
+| `src/App.tsx` | Estado do editor, histórico, comandos, painéis, arquivos, cenas, tokens e apresentação. |
+| `src/PlayerView.tsx` | Visualização restrita dos jogadores e recepção das atualizações locais. |
+| `src/components/TabletopStage.tsx` | Renderização Canvas, transformação do viewport, tokens, grade, névoa e medições. |
+| `src/components/TokenLibraryPanel.tsx` | Catálogo, pesquisa e edição dos modelos reutilizáveis de token. |
+| `src/components/Icons.tsx` | Ícones vetoriais usados pela interface. |
+| `src/model.ts` | Tipos, valores padrão, identificadores, cenas, normalização e limites dos dados. |
+| `src/storage.ts` | Leitura, gravação e exclusão no IndexedDB ou `localStorage`. |
+| `src/files.ts` | Validação de imagens, leitura de arquivos e importação ou download de JSON. |
+| `src/liveSync.ts` | Contratos das mensagens e criação do canal de comunicação. |
+| `src/useLoadedImage.ts` | Conversão de Data URL em imagem utilizável pelo Canvas. |
+| `src/styles.css` | Layout, temas, responsividade e estados visuais. |
+| `scripts/smoke.mjs` | Teste de fluxo completo em um navegador instalado localmente. |
+
+## 4. Estado e histórico
+
+`TabletopDocument` é a fonte de verdade do editor. `tabletopRef` mantém a versão corrente para callbacks estáveis, enquanto o estado React solicita a renderização.
+
+A função central de alteração:
+
+1. recebe o documento atual;
+2. calcula o candidato;
+3. atualiza `updatedAt`;
+4. sincroniza a cena ativa;
+5. registra o documento anterior no histórico, quando solicitado;
+6. limpa a fila de refazer e publica o novo estado.
+
+O histórico mantém até 60 documentos anteriores. Algumas alterações contínuas, como digitação e pré-visualização do movimento, evitam criar uma entrada para cada evento.
+
+## 5. Renderização da mesa
+
+`TabletopStage` separa o conteúdo em camadas do Konva:
+
+- fundo e imagem do mapa;
+- linhas da grade;
+- tokens e transformador do token selecionado;
+- névoa de guerra;
+- indicação temporária de medição.
+
+As coordenadas do documento pertencem ao mundo fixo de 1.600 por 1.000 unidades. O viewport converte essas coordenadas em posição e escala do Canvas. O ajuste inicial pode conter ou cobrir a área disponível; a tela dos jogadores usa cobertura.
+
+A névoa revelada usa composição `destination-out`, enquanto a névoa adicionada usa `source-over`. Retângulos e elipses são calculados a partir de dois pontos; o pincel conserva uma sequência de pontos.
+
+## 6. Persistência
+
+O banco IndexedDB usa:
+
+- nome: `things-of-the-mester`;
+- versão: `1`;
+- object store: `tabletop-documents`;
+- chave: `active`.
+
+Se o IndexedDB estiver indisponível ou falhar, o aplicativo usa a chave `things-of-the-mester:tabletop:v1` no `localStorage`. Antes de salvar e depois de ler, o documento passa pela normalização do modelo.
+
+O editor aguarda 450 ms após a alteração antes de gravar. Esse atraso reduz gravações durante mudanças sucessivas.
+
+## 7. Sincronização local
+
+O canal `mester-tabletop-live-v1` transporta quatro tipos de mensagem:
+
+| Tipo | Conteúdo | Finalidade |
+| --- | --- | --- |
+| `ready` | sem dados adicionais | A tela dos jogadores solicita o estado corrente. |
+| `state` | documento completo | Atualiza cena, propriedades e conteúdo. |
+| `token-move` | identificador, X e Y | Atualiza o arraste antes da próxima persistência completa. |
+| `viewport` | X, Y e escala | Sincroniza a visualização quando a opção está ativa. |
+
+Na ausência de `BroadcastChannel`, `PlayerView` consulta o armazenamento a cada 1.500 ms. Esse mecanismo é uma contingência local, não um protocolo de rede.
+
+## 8. Importação e defesa de dados
+
+Arquivos externos são tratados como não confiáveis. A normalização:
+
+- força as dimensões fixas do mundo;
+- limita números a intervalos aceitos;
+- valida cores hexadecimais e Data URLs de imagens suportadas;
+- limita coleções e tamanhos de texto;
+- cria identificadores únicos quando necessário;
+- descarta registros estruturalmente inválidos;
+- remove referências a itens inexistentes da biblioteca.
+
+Essa validação protege o funcionamento do editor, mas não substitui controle de acesso: qualquer arquivo importado deve ser considerado conteúdo fornecido pelo usuário.
+
+## 9. Compilação
+
+O TypeScript usa modo estrito, alvo ES2022, resolução de módulos para bundlers e emissão desativada. O Vite produz blocos manuais separados para React e para o conjunto Canvas, formado por Konva e `react-konva`.
+
+O servidor de desenvolvimento usa a porta 5173; a pré-visualização usa a porta 4173. Ambos escutam em `0.0.0.0`.

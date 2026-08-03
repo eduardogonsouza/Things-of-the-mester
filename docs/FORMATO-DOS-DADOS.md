@@ -1,0 +1,116 @@
+# Formato dos dados
+
+## 1. Documento principal
+
+O arquivo exportado representa `TabletopDocument` e usa `version: 1`.
+
+```json
+{
+  "version": 1,
+  "title": "Nome da mesa",
+  "world": { "width": 1600, "height": 1000 },
+  "background": {},
+  "grid": {},
+  "tokens": [],
+  "fog": { "baseHidden": false, "strokes": [] },
+  "scenes": [],
+  "activeSceneId": "scene-...",
+  "tokenLibrary": [],
+  "updatedAt": "2026-08-03T12:00:00.000Z"
+}
+```
+
+Os campos `background`, `grid`, `tokens` e `fog` na raiz são a projeção da cena ativa. Eles coexistem com `scenes` para facilitar a edição. O aplicativo mantém a projeção e a cena ativa sincronizadas antes de salvar alterações.
+
+## 2. Fundo
+
+| Campo | Tipo | Descrição |
+| --- | --- | --- |
+| `color` | string | Cor hexadecimal no formato `#rrggbb`. |
+| `imageDataUrl` | string ou `null` | Imagem incorporada como Data URL. |
+| `imageName` | string ou `null` | Nome original informativo do arquivo. |
+| `fit` | `cover`, `contain` ou `stretch` | Regra de ajuste da imagem. |
+
+## 3. Grade
+
+| Campo | Tipo | Faixa normalizada | Descrição |
+| --- | --- | --- | --- |
+| `visible` | boolean | — | Controla a renderização. |
+| `snap` | boolean | — | Alinha tokens durante o movimento. |
+| `size` | number | 8 a 400 | Tamanho lógico da célula. |
+| `color` | string | `#rrggbb` | Cor das linhas. |
+| `opacity` | number | 0 a 1 | Opacidade das linhas. |
+| `metersPerCell` | number | 0,1 a 1.000 | Escala usada nas medições. |
+
+## 4. Token de cena
+
+| Campo | Tipo | Descrição |
+| --- | --- | --- |
+| `id` | string | Identificador único na cena. |
+| `name` | string | Nome exibido no editor e, opcionalmente, na etiqueta. |
+| `x`, `y` | number | Centro do token dentro do mundo. |
+| `size` | number | Dimensão de 12 a 600 após normalização. |
+| `rotation` | number | Rotação normalizada no intervalo de 0 a menos de 360 graus. |
+| `color` | string | Cor hexadecimal do marcador ou da moldura. |
+| `imageDataUrl` | string ou `null` | Imagem principal incorporada. |
+| `variants` | string[] | Data URLs alternativas; no máximo dez são normalizadas. |
+| `visible` | boolean | Define a presença na visão dos jogadores. |
+| `locked` | boolean | Impede transformação direta na mesa. |
+| `opacity` | number | Valor entre 0,1 e 1. |
+| `mirrorX`, `mirrorY` | boolean | Espelhamento visual nos eixos. |
+| `frame` | `circle`, `square` ou `none` | Moldura ou recorte visual. |
+| `showLabel` | boolean | Exibição da etiqueta de nome. |
+| `libraryId` | string ou `null` | Referência opcional ao item da biblioteca. |
+
+## 5. Item da biblioteca
+
+`TokenLibraryItem` armazena os padrões usados para criar uma instância na cena. Ele contém `id`, `name`, `imageDataUrl`, `variants`, `color`, `frame`, `opacity`, `defaultSize`, `rotation`, `mirrorX`, `mirrorY` e `showLabel`.
+
+O item não contém posição, visibilidade nem bloqueio, pois essas propriedades pertencem a cada instância colocada.
+
+## 6. Névoa
+
+O objeto `fog` possui:
+
+- `baseHidden`: indica se toda a cena começa oculta;
+- `strokes`: sequência ordenada de operações sobre a base.
+
+Cada `FogStroke` contém:
+
+| Campo | Tipo | Descrição |
+| --- | --- | --- |
+| `id` | string | Identificador único. |
+| `mode` | `hide` ou `reveal` | Acrescenta ou remove névoa. |
+| `shape` | `brush`, `rectangle` ou `ellipse` | Geometria da operação. |
+| `points` | `{x, y}[]` | Trajeto do pincel ou dois extremos da forma. |
+| `size` | number | Espessura do pincel, normalizada entre 1 e 800. |
+
+## 7. Cena
+
+Cada `TabletopScene` contém `id`, `name`, `world`, `background`, `grid`, `tokens` e `fog`. O campo `activeSceneId` do documento identifica a cena projetada na raiz.
+
+## 8. Limites de normalização
+
+| Recurso | Limite |
+| --- | ---: |
+| Cenas | 200 por documento |
+| Tokens | 1.000 por cena |
+| Itens da biblioteca | 1.000 por documento |
+| Traços de névoa | 5.000 por cena |
+| Pontos por traço | 20.000 |
+| Variantes por token | 10 |
+| Texto normalizado | 160 caracteres |
+
+Os controles da interface podem impor limites menores, como 48 caracteres para nomes de cenas e tokens e 64 para o título da mesa.
+
+## 9. Compatibilidade e migração
+
+A importação exige explicitamente a versão 1. Campos desconhecidos são ignorados. Campos ausentes ou inválidos recebem valores padrão quando possível. Não existe, no estado atual, rotina de migração entre versões.
+
+Para introduzir uma nova versão de documento, é necessário:
+
+1. ampliar os tipos do modelo;
+2. definir uma estratégia de migração;
+3. atualizar a validação de importação em `App.tsx`;
+4. ajustar a normalização em `model.ts`;
+5. criar testes de compatibilidade com arquivos anteriores.
