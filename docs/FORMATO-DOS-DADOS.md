@@ -13,6 +13,7 @@ O arquivo exportado representa `TabletopDocument` e usa `version: 1`.
   "grid": {},
   "tokens": [],
   "fog": { "baseHidden": false, "strokes": [] },
+  "effects": [],
   "scenes": [],
   "activeSceneId": "scene-...",
   "tokenLibrary": [],
@@ -20,7 +21,7 @@ O arquivo exportado representa `TabletopDocument` e usa `version: 1`.
 }
 ```
 
-Os campos `background`, `grid`, `tokens` e `fog` na raiz são a projeção da cena ativa. Eles coexistem com `scenes` para facilitar a edição. O aplicativo mantém a projeção e a cena ativa sincronizadas antes de salvar alterações.
+Os campos `background`, `grid`, `tokens`, `fog` e `effects` na raiz são a projeção da cena ativa. Eles coexistem com `scenes` para facilitar a edição. O aplicativo mantém a projeção e a cena ativa sincronizadas antes de salvar alterações.
 
 ## 2. Fundo
 
@@ -85,11 +86,30 @@ Cada `FogStroke` contém:
 | `points` | `{x, y}[]` | Trajeto do pincel ou dois extremos da forma. |
 | `size` | number | Espessura do pincel, normalizada entre 1 e 800. |
 
-## 7. Cena
+## 7. Efeitos visuais
 
-Cada `TabletopScene` contém `id`, `name`, `world`, `background`, `grid`, `tokens` e `fog`. O campo `activeSceneId` do documento identifica a cena projetada na raiz.
+Cada cena aceita até 20 registros em `effects`. O formato de `SceneEffect` é:
 
-## 8. Limites de normalização
+| Campo | Tipo | Faixa normalizada | Descrição |
+| --- | --- | --- | --- |
+| `id` | string | texto normalizado | Identificador único dentro da cena. |
+| `type` | ver lista abaixo | — | Renderizador visual. |
+| `enabled` | boolean | — | Controla a renderização sem excluir a configuração. |
+| `intensity` | number | 0 a 1 | Quantidade, velocidade ou força da animação. |
+| `opacity` | number | 0 a 1 | Transparência global do efeito. |
+| `color` | string | `#rrggbb` | Cor primária. |
+| `position` | `{x, y}` ou `null` | limites do mundo | Origem no mundo; `null` usa o comportamento global do tipo. |
+| `radius` | number | 0 a 1.600 | Área de influência de efeitos localizados. |
+
+Tipos aceitos: `fire`, `rain`, `snow`, `smoke`, `sparkle`, `light`, `embers`, `fireflies`, `dust`, `leaves`, `bubbles`, `lightning`, `aurora`, `portal`, `ripple` e `bats`.
+
+Fogo e brasas sem posição nascem ao longo da borda inferior; luz e portal sem posição usam o centro da cena. Chuva, neve, poeira, folhas, bolhas, relâmpagos e aurora cobrem o mundo. Fogo, luz, brasas, vagalumes, portal, ondulações e morcegos podem ser posicionados pelo próximo clique na mesa após acionar **Posicionar** no painel.
+
+## 8. Cena
+
+Cada `TabletopScene` contém `id`, `name`, `world`, `background`, `grid`, `tokens`, `fog` e `effects`. O campo `activeSceneId` do documento identifica a cena projetada na raiz.
+
+## 9. Limites de normalização
 
 | Recurso | Limite |
 | --- | ---: |
@@ -97,13 +117,14 @@ Cada `TabletopScene` contém `id`, `name`, `world`, `background`, `grid`, `token
 | Tokens | 1.000 por cena |
 | Itens da biblioteca | 1.000 por documento |
 | Traços de névoa | 5.000 por cena |
+| Efeitos visuais | 20 por cena |
 | Pontos por traço | 20.000 |
 | Variantes por token | 10 |
 | Texto normalizado | 160 caracteres |
 
 Os controles da interface podem impor limites menores, como 48 caracteres para nomes de cenas e tokens e 64 para o título da mesa.
 
-## 9. Compatibilidade e migração
+## 10. Compatibilidade e migração
 
 A importação exige explicitamente a versão 1. Campos desconhecidos são ignorados. Campos ausentes ou inválidos recebem valores padrão quando possível. Não existe, no estado atual, rotina de migração entre versões.
 
