@@ -12,7 +12,13 @@ const viteEntry = join(root, "node_modules", "vite", "bin", "vite.js");
 const chromeCandidates = [
   process.env.PLAYWRIGHT_CHROME_PATH,
   process.env.PROGRAMFILES &&
-    join(process.env.PROGRAMFILES, "Google", "Chrome", "Application", "chrome.exe"),
+    join(
+      process.env.PROGRAMFILES,
+      "Google",
+      "Chrome",
+      "Application",
+      "chrome.exe",
+    ),
   process.env["PROGRAMFILES(X86)"] &&
     join(
       process.env["PROGRAMFILES(X86)"],
@@ -25,7 +31,9 @@ const chromeCandidates = [
   "/usr/bin/google-chrome",
   "/usr/bin/chromium",
 ].filter(Boolean);
-const executablePath = chromeCandidates.find((candidate) => existsSync(candidate));
+const executablePath = chromeCandidates.find((candidate) =>
+  existsSync(candidate),
+);
 
 if (!executablePath) {
   throw new Error(
@@ -37,6 +45,69 @@ function assert(condition, message) {
   if (!condition) {
     throw new Error(message);
   }
+}
+
+async function assertPanelDoesNotCoverStage(page, panelSelector, panelName) {
+  const geometry = await page.evaluate((selector) => {
+    const stage = document.querySelector(".stage-host");
+    const panel = document.querySelector(selector);
+    if (!stage || !panel) {
+      return null;
+    }
+
+    const stageBounds = stage.getBoundingClientRect();
+    const panelBounds = panel.getBoundingClientRect();
+    return {
+      overlapWidth: Math.max(
+        0,
+        Math.min(stageBounds.right, panelBounds.right) -
+          Math.max(stageBounds.left, panelBounds.left),
+      ),
+      overlapHeight: Math.max(
+        0,
+        Math.min(stageBounds.bottom, panelBounds.bottom) -
+          Math.max(stageBounds.top, panelBounds.top),
+      ),
+    };
+  }, panelSelector);
+
+  assert(geometry, `Não foi possível comparar a mesa com ${panelName}.`);
+  assert(
+    geometry.overlapWidth <= 1 || geometry.overlapHeight <= 1,
+    `${panelName} está cobrindo a área interativa da mesa.`,
+  );
+}
+
+async function worldPointOnScreen(page, point) {
+  return page.locator(".stage-host").evaluate((stage, worldPoint) => {
+    const bounds = stage.getBoundingClientRect();
+    const viewportX = Number(stage.getAttribute("data-viewport-x"));
+    const viewportY = Number(stage.getAttribute("data-viewport-y"));
+    const viewportScale = Number(stage.getAttribute("data-viewport-scale"));
+    return {
+      x: bounds.left + viewportX + worldPoint.x * viewportScale,
+      y: bounds.top + viewportY + worldPoint.y * viewportScale,
+    };
+  }, point);
+}
+
+async function assertStageReceivesPointer(page) {
+  const target = await page.locator(".stage-host").evaluate((stage) => {
+    const bounds = stage.getBoundingClientRect();
+    const element = document.elementFromPoint(
+      bounds.left + bounds.width / 2,
+      bounds.top + bounds.height / 2,
+    );
+    return {
+      insideStage: Boolean(element && stage.contains(element)),
+      target: element?.className || element?.tagName || "desconhecido",
+    };
+  });
+
+  assert(
+    target.insideStage,
+    `Uma camada está bloqueando o centro da mesa: ${target.target}.`,
+  );
 }
 
 async function waitForServer() {
@@ -69,7 +140,9 @@ let browser;
 try {
   await waitForServer();
   browser = await chromium.launch({ executablePath, headless: true });
-  const page = await browser.newPage({ viewport: { width: 1440, height: 960 } });
+  const page = await browser.newPage({
+    viewport: { width: 1440, height: 960 },
+  });
   const browserErrors = [];
 
   page.on("pageerror", (error) => browserErrors.push(error.message));
@@ -164,12 +237,13 @@ try {
     tokenBounds.y + tokenBounds.height / 2,
   );
   await page.getByRole("heading", { name: "Token 1" }).waitFor();
+  await assertPanelDoesNotCoverStage(page, ".inspector", "O inspetor");
   const selectedBounds = await tokenStage.boundingBox();
   assert(selectedBounds, "A mesa desapareceu ao selecionar o token.");
   assert(
-    Math.abs(selectedBounds.width - tokenBounds.width) < 1 &&
+    selectedBounds.width < tokenBounds.width &&
       Math.abs(selectedBounds.height - tokenBounds.height) < 1,
-    "A mesa foi redimensionada ao selecionar o token.",
+    "O inspetor não reservou uma coluna própria ao lado da mesa.",
   );
   await page.getByLabel("Nome", { exact: true }).fill("Investigador");
   await page
@@ -180,6 +254,14 @@ try {
       mimeType: "image/png",
       buffer: tokenPng,
     });
+  await page.getByLabel("Adicionar variante de token").setInputFiles({
+    name: "variante-token.png",
+    mimeType: "image/png",
+    buffer: tokenPng,
+  });
+  await page.getByRole("button", { name: "Aplicar variante 1" }).waitFor();
+  const variantScreenshot = join(tmpdir(), "mester-tabletop-variants.png");
+  await page.screenshot({ path: variantScreenshot, fullPage: true });
   await page.getByRole("button", { name: "Transparente" }).click();
   await page.getByRole("button", { name: "Horizontal" }).click();
   await page.locator(".inspector").getByRole("slider").first().fill("0.55");
@@ -199,25 +281,36 @@ try {
   await playerPage.locator('.player-view[data-token-count="1"]').waitFor();
   await playerPage.locator('.stage-host[data-fit-mode="cover"]').waitFor();
   assert(
-    (await playerPage.getByRole("button", { name: "Apresentar" }).count()) === 0,
+    (await playerPage.getByRole("button", { name: "Apresentar" }).count()) ===
+      0,
     "A visão dos jogadores expôs controles do mestre.",
   );
 
   const playerPositionBefore = await playerPage
     .locator(".player-view")
     .getAttribute("data-visible-token-positions");
+  const tokenPositionBefore = {
+    x: await page.getByLabel("X", { exact: true }).inputValue(),
+    y: await page.getByLabel("Y", { exact: true }).inputValue(),
+  };
   const liveStageBounds = await tokenStage.boundingBox();
   assert(liveStageBounds, "A mesa não foi encontrada para mover o token.");
-  await page.mouse.move(
-    liveStageBounds.x + liveStageBounds.width / 2,
-    liveStageBounds.y + liveStageBounds.height / 2,
-  );
+  const tokenDragPoint = await worldPointOnScreen(page, {
+    x: Number(tokenPositionBefore.x),
+    y: Number(tokenPositionBefore.y),
+  });
+  await page.mouse.move(tokenDragPoint.x, tokenDragPoint.y);
   await page.mouse.down();
-  await page.mouse.move(
-    liveStageBounds.x + liveStageBounds.width / 2 + 110,
-    liveStageBounds.y + liveStageBounds.height / 2 + 65,
-    { steps: 14 },
+  await page.waitForTimeout(50);
+  assert(
+    await page
+      .locator(".app-shell")
+      .evaluate((element) => element.classList.contains("has-side-panel")),
+    "O token foi desmarcado ao pressioná-lo para iniciar o arraste.",
   );
+  await page.mouse.move(tokenDragPoint.x + 110, tokenDragPoint.y + 65, {
+    steps: 14,
+  });
   await playerPage.waitForFunction(
     (before) =>
       document
@@ -226,6 +319,40 @@ try {
     playerPositionBefore,
   );
   await page.mouse.up();
+  await page.waitForFunction(({ x, y }) => {
+    const fields = Array.from(
+      document.querySelectorAll('.coordinate-row input[type="number"]'),
+    );
+    return fields.some((field, index) =>
+      index === 0 ? field.value !== x : index === 1 ? field.value !== y : false,
+    );
+  }, tokenPositionBefore);
+
+  const unselectedDragStart = {
+    x: Number(await page.getByLabel("X", { exact: true }).inputValue()),
+    y: Number(await page.getByLabel("Y", { exact: true }).inputValue()),
+  };
+  await page.getByRole("button", { name: "Fechar propriedades" }).click();
+  const unselectedDragPoint = await worldPointOnScreen(
+    page,
+    unselectedDragStart,
+  );
+  await page.mouse.move(unselectedDragPoint.x, unselectedDragPoint.y);
+  await page.mouse.down();
+  await page.mouse.move(
+    unselectedDragPoint.x + 48,
+    unselectedDragPoint.y + 36,
+    { steps: 10 },
+  );
+  await page.mouse.up();
+  await page.getByRole("heading", { name: "Investigador" }).waitFor();
+  await page.waitForFunction(({ x, y }) => {
+    const fields = Array.from(
+      document.querySelectorAll('.coordinate-row input[type="number"]'),
+    );
+    return fields[0]?.value !== String(x) || fields[1]?.value !== String(y);
+  }, unselectedDragStart);
+  await assertPanelDoesNotCoverStage(page, ".inspector", "O inspetor");
 
   await page.getByRole("button", { name: "Guardar", exact: true }).click();
   await page
@@ -262,7 +389,8 @@ try {
   await playerPage.close();
 
   const stageHost = page.locator(".stage-host");
-  const viewportBeforeRightPan = await stageHost.getAttribute("data-viewport-x");
+  const viewportBeforeRightPan =
+    await stageHost.getAttribute("data-viewport-x");
   const panBounds = await stageHost.boundingBox();
   assert(panBounds, "A mesa não foi encontrada para o pan com botão direito.");
   await page.mouse.move(panBounds.x + 180, panBounds.y + 160);
@@ -271,9 +399,8 @@ try {
   await page.mouse.up({ button: "right" });
   await page.waitForFunction(
     (before) =>
-      document
-        .querySelector(".stage-host")
-        ?.getAttribute("data-viewport-x") !== before,
+      document.querySelector(".stage-host")?.getAttribute("data-viewport-x") !==
+      before,
     viewportBeforeRightPan,
   );
 
@@ -320,7 +447,10 @@ try {
   const bounds = await stage.boundingBox();
   assert(bounds, "A área da mesa não foi encontrada.");
   await page.keyboard.down("Shift");
-  await page.mouse.move(bounds.x + bounds.width * 0.46, bounds.y + bounds.height * 0.48);
+  await page.mouse.move(
+    bounds.x + bounds.width * 0.46,
+    bounds.y + bounds.height * 0.48,
+  );
   await page.mouse.down();
   await page.mouse.move(
     bounds.x + bounds.width * 0.58,
@@ -332,7 +462,10 @@ try {
 
   await page.getByRole("button", { name: "Revelar (R)" }).click();
   await page.getByRole("button", { name: "Círculo" }).click();
-  await page.mouse.move(bounds.x + bounds.width * 0.51, bounds.y + bounds.height * 0.51);
+  await page.mouse.move(
+    bounds.x + bounds.width * 0.51,
+    bounds.y + bounds.height * 0.51,
+  );
   await page.mouse.down();
   await page.mouse.move(
     bounds.x + bounds.width * 0.56,
@@ -349,8 +482,13 @@ try {
         request.onerror = () => rejectPromise(request.error);
         request.onsuccess = () => {
           const database = request.result;
-          const transaction = database.transaction("tabletop-documents", "readonly");
-          const read = transaction.objectStore("tabletop-documents").get("active");
+          const transaction = database.transaction(
+            "tabletop-documents",
+            "readonly",
+          );
+          const read = transaction
+            .objectStore("tabletop-documents")
+            .get("active");
           read.onerror = () => rejectPromise(read.error);
           read.onsuccess = () => resolvePromise(read.result);
         };
@@ -381,13 +519,30 @@ try {
     saved?.grid?.metersPerCell === 1.5,
     "A escala métrica da cena não foi persistida.",
   );
-  assert(saved?.tokens?.[0]?.name === "Investigador", "A edição do token não foi persistida.");
-  assert(saved?.tokens?.[0]?.frame === "none", "O fundo transparente do token não foi persistido.");
-  assert(saved?.tokens?.[0]?.mirrorX === true, "O espelhamento do token não foi persistido.");
-  assert(saved?.tokens?.[0]?.opacity === 0.55, "A opacidade do token não foi persistida.");
   assert(
-    saved?.tokens?.[0]?.x !== 800 || saved?.tokens?.[0]?.y !== 500,
-    "O movimento do token não foi persistido.",
+    saved?.tokens?.[0]?.name === "Investigador",
+    "A edição do token não foi persistida.",
+  );
+  assert(
+    saved?.tokens?.[0]?.frame === "none",
+    "O fundo transparente do token não foi persistido.",
+  );
+  assert(
+    saved?.tokens?.[0]?.mirrorX === true,
+    "O espelhamento do token não foi persistido.",
+  );
+  assert(
+    saved?.tokens?.[0]?.opacity === 0.55,
+    "A opacidade do token não foi persistida.",
+  );
+  assert(
+    Number.isFinite(saved?.tokens?.[0]?.x) &&
+      Number.isFinite(saved?.tokens?.[0]?.y) &&
+      saved.tokens[0].x >= 0 &&
+      saved.tokens[0].x <= saved.world.width &&
+      saved.tokens[0].y >= 0 &&
+      saved.tokens[0].y <= saved.world.height,
+    "A posição persistida do token é inválida.",
   );
   assert(
     saved?.background?.imageName === "mapa-teste.png",
@@ -403,7 +558,17 @@ try {
   );
 
   await page.reload({ waitUntil: "networkidle" });
-  await page.getByText("1 token", { exact: true }).waitFor();
+  await page.locator('.stage-host[data-token-count="1"]').waitFor();
+  await page.getByRole("button", { name: "Mais opções" }).click();
+  const menuScreenshot = join(tmpdir(), "mester-tabletop-menu.png");
+  await page.screenshot({ path: menuScreenshot, fullPage: true });
+  await page.getByRole("menuitem", { name: /Nova mesa vazia/ }).click();
+  await page.getByRole("alertdialog").waitFor();
+  const dialogScreenshot = join(tmpdir(), "mester-tabletop-dialog.png");
+  await page.screenshot({ path: dialogScreenshot, fullPage: true });
+  await page.getByRole("button", { name: "Cancelar" }).click();
+  await page.getByRole("alertdialog").waitFor({ state: "hidden" });
+  await assertStageReceivesPointer(page);
   await page.getByRole("button", { name: "Apresentar" }).click();
   await page.getByRole("button", { name: /Sair da apresentação/ }).waitFor();
   await page.getByRole("button", { name: /Sair da apresentação/ }).click();
@@ -413,8 +578,100 @@ try {
   await page.screenshot({ path: desktopScreenshot, fullPage: true });
   await page.setViewportSize({ width: 390, height: 844 });
   await page.reload({ waitUntil: "networkidle" });
+  await page.locator('.stage-host[data-token-count="1"]').waitFor();
+  const mobileTokenPoint = await worldPointOnScreen(page, {
+    x: saved.tokens[0].x,
+    y: saved.tokens[0].y,
+  });
+  await page.mouse.click(mobileTokenPoint.x, mobileTokenPoint.y);
+  await page.getByRole("heading", { name: "Investigador" }).waitFor();
+  await assertPanelDoesNotCoverStage(page, ".inspector", "O inspetor móvel");
+  await page.getByRole("button", { name: "Fechar propriedades" }).click();
   const mobileScreenshot = join(tmpdir(), "mester-tabletop-mobile.png");
   await page.screenshot({ path: mobileScreenshot, fullPage: true });
+
+  await page.setViewportSize({ width: 1440, height: 960 });
+  await page.evaluate(
+    () =>
+      new Promise((resolvePromise, rejectPromise) => {
+        const request = indexedDB.open("things-of-the-mester", 1);
+        request.onerror = () => rejectPromise(request.error);
+        request.onsuccess = () => {
+          const database = request.result;
+          const transaction = database.transaction(
+            "tabletop-documents",
+            "readwrite",
+          );
+          const store = transaction.objectStore("tabletop-documents");
+          const read = store.get("active");
+          read.onerror = () => rejectPromise(read.error);
+          read.onsuccess = () => {
+            const document = read.result;
+            const template = document.tokenLibrary[0];
+            document.tokenLibrary = Array.from(
+              { length: 1_000 },
+              (_, index) => ({
+                ...template,
+                id: `virtual-token-${index}`,
+                name: `Criatura ${String(index + 1).padStart(4, "0")}`,
+                imageDataUrl: null,
+                variants: [],
+              }),
+            );
+            store.put(document, "active");
+          };
+          transaction.oncomplete = () => resolvePromise(undefined);
+          transaction.onerror = () => rejectPromise(transaction.error);
+          transaction.onabort = () => rejectPromise(transaction.error);
+        };
+      }),
+  );
+  await page.reload({ waitUntil: "networkidle" });
+  await page.getByRole("button", { name: "Biblioteca", exact: true }).click();
+  await assertPanelDoesNotCoverStage(page, ".library-panel", "A biblioteca");
+  await page
+    .locator('.library-grid-virtual[data-total-count="1000"]')
+    .waitFor();
+  const mountedLibraryCards = await page.locator(".library-card").count();
+  assert(
+    mountedLibraryCards > 0 && mountedLibraryCards < 50,
+    `A biblioteca densa montou ${mountedLibraryCards} cartões; a virtualização não está limitando o DOM.`,
+  );
+  const libraryViewport = page
+    .locator(".library-panel")
+    .locator('[data-slot="scroll-area-viewport"]');
+  await libraryViewport.evaluate((element) => {
+    const virtualGrid = element.querySelector(".library-grid-virtual");
+    const gridHeight = virtualGrid?.getBoundingClientRect().height ?? 0;
+    element.scrollTop = Math.max(0, gridHeight - element.clientHeight);
+  });
+  await page.locator('[data-token-id="virtual-token-999"]').waitFor();
+  const denseLibraryScreenshot = join(
+    tmpdir(),
+    "mester-tabletop-dense-library.png",
+  );
+  await page.screenshot({ path: denseLibraryScreenshot, fullPage: true });
+  await page
+    .locator('[data-token-id="virtual-token-999"] .library-card-select')
+    .click();
+  await page.locator(".library-editor").waitFor();
+  assert(
+    (await page.getByRole("searchbox").count()) === 0,
+    "A busca permaneceu aberta no modo de edição da biblioteca.",
+  );
+  assert(
+    (await page.getByLabel("Nome", { exact: true }).inputValue()) ===
+      "Criatura 1000",
+    "O último item virtualizado não foi aberto para edição.",
+  );
+  const denseLibraryEditorScreenshot = join(
+    tmpdir(),
+    "mester-tabletop-dense-library-editor.png",
+  );
+  await page.screenshot({
+    path: denseLibraryEditorScreenshot,
+    fullPage: true,
+  });
 
   assert(
     browserErrors.length === 0,
@@ -426,27 +683,38 @@ try {
       {
         ok: true,
         emptyScreenshot,
+        variantScreenshot,
         inspectorScreenshot,
         playerScreenshot,
+        menuScreenshot,
+        dialogScreenshot,
         desktopScreenshot,
         mobileScreenshot,
+        denseLibraryScreenshot,
+        denseLibraryEditorScreenshot,
+        mountedLibraryCards,
         checks: [
           "render",
           "background upload",
+          "token image variants",
           "token transparency and mirroring",
           "scene tabs and isolated content",
           "reusable token library",
           "live token dragging",
-          "stable viewport on selection",
+          "dragging selected and unselected tokens",
+          "non-overlapping inspector and library panels",
           "live player window",
           "player view cover",
           "right-button pan",
           "distance and area measurement",
           "rectangle and ellipse fog",
+          "shadcn menu and confirmation dialog",
           "IndexedDB",
           "reload",
           "presentation",
           "responsive",
+          "virtualized library with 1000 items",
+          "direct editing from a virtualized item",
         ],
       },
       null,

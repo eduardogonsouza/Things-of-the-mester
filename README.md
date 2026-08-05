@@ -1,6 +1,6 @@
 # Mester Tabletop
 
-Mester Tabletop é uma mesa virtual local para sessões de RPG. O aplicativo permite preparar mapas, organizar cenas, posicionar tokens, controlar a névoa de guerra, realizar medições e abrir uma visualização separada destinada aos jogadores.
+Mester Tabletop é uma mesa virtual local para sessões de RPG. O aplicativo permite preparar mapas, organizar cenas, posicionar tokens, controlar a névoa de guerra, realizar medições e abrir uma visualização separada destinada aos jogadores. A interface utiliza componentes do shadcn/ui sobre Base UI e Tailwind CSS.
 
 O projeto funciona integralmente no navegador. Não há servidor de aplicação, autenticação, banco de dados remoto ou colaboração pela internet. Os dados são mantidos no navegador em uso e podem ser transportados por arquivos JSON.
 
@@ -12,7 +12,7 @@ O projeto funciona integralmente no navegador. Não há servidor de aplicação,
 - Criação, edição, duplicação, movimentação, bloqueio e ocultação de tokens.
 - Imagens de token em PNG, JPEG, WebP ou GIF, com até 15 MB por arquivo.
 - Variantes visuais, molduras, opacidade, rotação, espelhamento e etiquetas.
-- Biblioteca reutilizável de tokens.
+- Biblioteca reutilizável de até 1.000 tokens, com catálogo virtualizado.
 - Névoa de guerra por pincel, retângulo ou elipse.
 - Medição de distância e área conforme a escala da grade.
 - Histórico local de até 60 operações para desfazer e refazer.
@@ -87,6 +87,11 @@ O aplicativo importa documentos JSON com `version` igual a `1`. Durante a import
 
 ```text
 .
+|-- components/
+|   `-- ui/
+|       `-- componentes instalados pelo CLI do shadcn/ui
+|-- lib/
+|   `-- utils.ts
 |-- scripts/
 |   `-- smoke.mjs
 |-- src/
@@ -102,6 +107,7 @@ O aplicativo importa documentos JSON com `version` igual a `1`. Durante a import
 |   |-- storage.ts
 |   `-- styles.css
 |-- index.html
+|-- components.json
 |-- package.json
 `-- vite.config.ts
 ```

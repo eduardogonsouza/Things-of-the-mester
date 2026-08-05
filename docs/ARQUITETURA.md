@@ -2,7 +2,7 @@
 
 ## 1. Visão técnica
 
-O projeto é uma aplicação de página única escrita em React 19 e TypeScript. Vite fornece o servidor de desenvolvimento e a compilação. A mesa é desenhada em Canvas por Konva e `react-konva`.
+O projeto é uma aplicação de página única escrita em React 19 e TypeScript. Vite fornece o servidor de desenvolvimento e a compilação. A interface reutilizável utiliza shadcn/ui sobre Base UI e Tailwind CSS. A mesa é desenhada em Canvas por Konva e `react-konva`. O catálogo extenso da biblioteca usa `@tanstack/react-virtual`.
 
 Não existe camada de servidor. Modelo, interface, persistência e sincronização local são executados no navegador.
 
@@ -29,11 +29,14 @@ O componente `EditorApp` concentra o estado da mesa e aplica alterações imutá
 
 | Módulo | Responsabilidade |
 | --- | --- |
+| `components/ui/*` | Fontes dos componentes do shadcn/ui instalados pelo CLI. |
+| `lib/utils.ts` | Composição de classes usada pelos componentes do shadcn/ui. |
+| `components.json` | Configuração do registro, aliases e tema do shadcn/ui. |
 | `src/main.tsx` | Inicialização da raiz React e carregamento dos estilos. |
 | `src/App.tsx` | Estado do editor, histórico, comandos, painéis, arquivos, cenas, tokens e apresentação. |
 | `src/PlayerView.tsx` | Visualização restrita dos jogadores e recepção das atualizações locais. |
 | `src/components/TabletopStage.tsx` | Renderização Canvas, transformação do viewport, tokens, grade, névoa e medições. |
-| `src/components/TokenLibraryPanel.tsx` | Catálogo, pesquisa e edição dos modelos reutilizáveis de token. |
+| `src/components/TokenLibraryPanel.tsx` | Catálogo virtualizado, pesquisa e edição dos modelos reutilizáveis de token. |
 | `src/components/Icons.tsx` | Ícones vetoriais usados pela interface. |
 | `src/model.ts` | Tipos, valores padrão, identificadores, cenas, normalização e limites dos dados. |
 | `src/storage.ts` | Leitura, gravação e exclusão no IndexedDB ou `localStorage`. |
@@ -71,6 +74,12 @@ O histórico mantém até 60 documentos anteriores. Algumas alterações contín
 As coordenadas do documento pertencem ao mundo fixo de 1.600 por 1.000 unidades. O viewport converte essas coordenadas em posição e escala do Canvas. O ajuste inicial pode conter ou cobrir a área disponível; a tela dos jogadores usa cobertura.
 
 A névoa revelada usa composição `destination-out`, enquanto a névoa adicionada usa `source-over`. Retângulos e elipses são calculados a partir de dois pontos; o pincel conserva uma sequência de pontos.
+
+### 5.1 Virtualização da biblioteca
+
+A biblioteca aceita até 1.000 itens. O catálogo divide os itens filtrados em linhas responsivas e entrega essas linhas ao TanStack Virtual. Somente as linhas visíveis e três linhas de `overscan` em cada direção são montadas no DOM. Cada linha usa uma chave derivada do identificador persistente do primeiro item e é medida após a renderização, permitindo que mudanças responsivas de altura permaneçam corretas.
+
+A virtualização reduz o número de elementos React e nós DOM, mas não remove do documento as imagens ou metadados dos tokens. As imagens incorporadas como Data URL continuam ocupando memória e espaço no armazenamento enquanto fizerem parte da mesa.
 
 ## 6. Persistência
 

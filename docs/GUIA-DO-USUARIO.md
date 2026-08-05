@@ -45,6 +45,8 @@ Na barra de cenas é possível:
 - duplicar a cena ativa, incluindo mapa, grade, tokens e névoa;
 - fechar uma cena após confirmação.
 
+Confirmações rotineiras são refletidas diretamente na interface; mensagens temporárias ficam reservadas para erros e impedimentos que exigem atenção.
+
 A mesa deve conservar pelo menos uma cena. Ao excluir a cena ativa, o aplicativo seleciona uma cena adjacente.
 
 ## 4. Tokens
@@ -79,6 +81,8 @@ As ações finais do painel permitem salvar ou atualizar o token na biblioteca, 
 ### 4.3 Biblioteca
 
 A ferramenta **Biblioteca** abre o catálogo de tokens reutilizáveis. É possível pesquisar por nome, criar um item, editar sua aparência, colocá-lo na cena ou excluí-lo.
+
+O cabeçalho informa a quantidade total de itens. O catálogo aceita até 1.000 tokens e renderiza somente a região visível durante a rolagem, mantendo a pesquisa e a seleção disponíveis sem montar todos os cartões simultaneamente. Selecione um cartão para abrir o modo **Editar**; use o controle **Catálogo** para retornar à pesquisa e à lista.
 
 Salvar um token selecionado cria uma ligação com o item da biblioteca. Um salvamento posterior atualiza esse item. **Retirar da tela** salva ou atualiza o item e remove a instância da cena. Excluir um item da biblioteca não exclui suas instâncias já colocadas; apenas remove a ligação delas com o catálogo.
 
@@ -151,9 +155,13 @@ A criação de uma mesa vazia entra no histórico e pode ser desfeita na sessão
 | `R` | Revelar névoa. |
 | `M` | Medir distância. |
 | `A` | Medir área. |
+| `G` | Exibir ou ocultar a grade. |
+| `D` | Duplicar o token selecionado. |
+| `L` | Bloquear ou desbloquear a posição do token selecionado. |
 | `1` a `9` | Aplicar a variante correspondente ao token selecionado. |
 | `Espaço` | Ativar temporariamente o deslocamento da visualização. |
 | `Delete` ou `Backspace` | Excluir o token selecionado. |
+| `Ctrl+S` ou `Command+S` | Exportar a mesa para um arquivo JSON. |
 | `Ctrl+Z` ou `Command+Z` | Desfazer. |
 | `Ctrl+Shift+Z` ou `Command+Shift+Z` | Refazer. |
 | `Ctrl+Y` ou `Command+Y` | Refazer. |

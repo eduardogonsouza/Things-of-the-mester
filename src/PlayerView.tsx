@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from "react";
+import { Button } from "@/components/ui/button";
 import { CloseIcon, ExpandIcon } from "./components/Icons";
 import {
   TabletopStage,
@@ -283,15 +284,16 @@ export function PlayerView() {
         <span className={`player-live${live ? " is-live" : ""}`}>
           {live ? "Ao vivo" : "Aguardando"}
         </span>
-        <button
+        <Button
           type="button"
+          variant="outline"
           className="player-fullscreen"
           aria-label={fullscreen ? "Sair da tela cheia" : "Abrir em tela cheia"}
           onClick={toggleFullscreen}
         >
           {fullscreen ? <CloseIcon size={18} /> : <ExpandIcon size={18} />}
           <span>{fullscreen ? "Sair" : "Tela cheia"}</span>
-        </button>
+        </Button>
       </div>
 
       {tabletop ? (
