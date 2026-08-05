@@ -47,6 +47,7 @@ npm run test:browser
 - edição visual do token;
 - cenas com conteúdo independente;
 - biblioteca reutilizável;
+- biblioteca virtualizada com 1.000 itens e quantidade limitada de cartões montados;
 - movimentação sincronizada de tokens;
 - janela dos jogadores;
 - deslocamento com botão direito;
@@ -58,19 +59,9 @@ npm run test:browser
 
 As capturas produzidas são gravadas na pasta temporária do sistema, não no repositório.
 
-## 4. Estado conhecido em 3 de agosto de 2026
+## 4. Estado de validação em 4 de agosto de 2026
 
-Na data desta documentação, `npm run check` interrompe-se na compilação TypeScript antes de iniciar o Vitest:
-
-```text
-src/App.tsx(345,64): TS2552: Cannot find name 'patchToken'.
-src/model.test.ts(48,23): TS2345: campo 'variants' ausente.
-src/model.test.ts(468,23): TS2345: campo 'variants' ausente.
-```
-
-O primeiro caso ocorre no controle de seleção da imagem-base do token, dentro de `Inspector`: o componente recebe `onPatchToken`, mas a expressão referencia `patchToken`. Os outros dois casos são fixtures de teste que não acompanharam a inclusão de `variants` como campo obrigatório de `TokenEntity`.
-
-Essa seção registra o estado observado e não representa uma correção aplicada.
+O comando `npm run check` conclui a verificação TypeScript e executa 25 testes unitários distribuídos em dois arquivos de teste.
 
 ## 5. Procedimento de alteração
 
@@ -83,6 +74,12 @@ Ao modificar o modelo ou a interface:
 5. valide a tela dos jogadores com e sem `BroadcastChannel`;
 6. execute os testes unitários e o roteiro funcional.
 
+Novos componentes de interface devem ser adicionados pelo CLI oficial, preservando a configuração de `components.json`:
+
+```bash
+npx shadcn@latest add nome-do-componente
+```
+
 ## 6. Pontos de atenção
 
 - Alterações frequentes devem evitar criar uma entrada de histórico por evento de ponteiro ou digitação.
@@ -91,3 +88,4 @@ Ao modificar o modelo ou a interface:
 - Mudanças no nome do canal, banco, object store ou chave de armazenamento afetam a compatibilidade dos dados existentes.
 - A tela dos jogadores deve continuar sem controles administrativos e sem tokens ocultos.
 - O conteúdo da imagem é persistido em base64; imagens grandes ampliam o JSON e pressionam a cota local.
+- Listas extensas devem conservar chaves persistentes, `overscan` moderado e uma medição compatível com os pontos de quebra responsivos.
