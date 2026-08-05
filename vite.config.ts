@@ -37,6 +37,12 @@ export default defineConfig({
             return "canvas";
           }
           if (
+            normalizedId.includes("/node_modules/pixi.js/") ||
+            normalizedId.includes("/node_modules/@pixi/")
+          ) {
+            return "pixi";
+          }
+          if (
             normalizedId.includes("/node_modules/@base-ui/") ||
             normalizedId.includes("/node_modules/class-variance-authority/") ||
             normalizedId.includes("/node_modules/lucide-react/") ||

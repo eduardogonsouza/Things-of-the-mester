@@ -1,16 +1,21 @@
 import { describe, expect, it } from "vitest";
 
 import {
+  EFFECT_DEFAULTS,
   WORLD_HEIGHT,
   WORLD_WIDTH,
+  MAX_EFFECTS_PER_SCENE,
   clamp,
   createBlankScene,
   createInitialDocument,
   normalizeImportedDocument,
+  normalizeEffect,
+  normalizeEffects,
   normalizeTabletopDocument,
   projectScene,
   snapValue,
   syncActiveScene,
+  type SceneEffectType,
 } from "./model";
 
 describe("createInitialDocument", () => {
@@ -38,6 +43,7 @@ describe("createInitialDocument", () => {
       },
       tokens: [],
       fog: { baseHidden: false, strokes: [] },
+      effects: [],
       tokenLibrary: [],
     });
     expect(first.scenes).toHaveLength(1);
@@ -81,6 +87,102 @@ describe("numeric helpers", () => {
     expect(snapValue(76, 50)).toBe(100);
     expect(snapValue(76, 50, false)).toBe(76);
     expect(snapValue(76, 0)).toBe(76);
+  });
+});
+
+describe("scene effects", () => {
+  it("provides valid defaults for all sixteen effect types", () => {
+    const types = [
+      "fire",
+      "rain",
+      "snow",
+      "smoke",
+      "sparkle",
+      "light",
+      "embers",
+      "fireflies",
+      "dust",
+      "leaves",
+      "bubbles",
+      "lightning",
+      "aurora",
+      "portal",
+      "ripple",
+      "bats",
+    ] satisfies SceneEffectType[];
+
+    expect(Object.keys(EFFECT_DEFAULTS)).toEqual(types);
+    for (const type of types) {
+      expect(normalizeEffect({ type })).toMatchObject(EFFECT_DEFAULTS[type]);
+    }
+  });
+
+  it("normalizes valid effects and applies per-type defaults", () => {
+    expect(
+      normalizeEffect({
+        id: "  torch  ",
+        type: "fire",
+        enabled: false,
+        intensity: 4,
+        opacity: -2,
+        color: "#AABBCC",
+        position: { x: -10, y: 4_000 },
+        radius: 9_000,
+      }),
+    ).toEqual({
+      id: "torch",
+      type: "fire",
+      enabled: false,
+      intensity: 1,
+      opacity: 0,
+      color: "#aabbcc",
+      position: { x: 0, y: WORLD_HEIGHT },
+      radius: WORLD_WIDTH,
+    });
+
+    expect(normalizeEffect({ type: "rain" })).toMatchObject({
+      type: "rain",
+      enabled: true,
+      intensity: 0.5,
+      opacity: 0.5,
+      color: "#a8c8e8",
+      position: null,
+      radius: 0,
+    });
+    expect(normalizeEffect({ type: "unknown" })).toBeNull();
+  });
+
+  it("filters malformed effects, makes ids unique and enforces the limit", () => {
+    const input = Array.from({ length: MAX_EFFECTS_PER_SCENE + 5 }, (_, index) =>
+      index === 1
+        ? null
+        : { id: "weather", type: index % 2 === 0 ? "snow" : "rain" },
+    );
+    const effects = normalizeEffects(input);
+
+    expect(effects).toHaveLength(MAX_EFFECTS_PER_SCENE - 1);
+    expect(new Set(effects.map((effect) => effect.id)).size).toBe(effects.length);
+  });
+
+  it("keeps effects isolated while scenes are projected and synchronized", () => {
+    const initial = createInitialDocument();
+    const second = createBlankScene("Templo");
+    const effect = normalizeEffect({ id: "aura", type: "sparkle" });
+    if (!effect) {
+      throw new Error("Expected effect fixture to normalize");
+    }
+
+    const withEffect = {
+      ...initial,
+      effects: [effect],
+      scenes: [...initial.scenes, second],
+    };
+    const synchronized = syncActiveScene(withEffect);
+    expect(synchronized.scenes[0].effects).toEqual([effect]);
+    expect(synchronized.scenes[0].effects).not.toBe(synchronized.effects);
+
+    const projected = projectScene(synchronized, second.id);
+    expect(projected.effects).toEqual([]);
   });
 });
 

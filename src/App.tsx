@@ -41,6 +41,7 @@ import {
   TooltipTrigger,
 } from "@/components/ui/tooltip";
 import { toast as notify } from "sonner";
+import { Sparkles } from "lucide-react";
 import {
   CheckIcon,
   BrushIcon,
@@ -76,6 +77,7 @@ import {
   UnlockIcon,
   UploadIcon,
 } from "./components/Icons";
+import { EffectsPanel } from "./components/EffectsPanel";
 import { TokenLibraryPanel } from "./components/TokenLibraryPanel";
 import { TabletopStage, type Viewport } from "./components/TabletopStage";
 import {
@@ -83,12 +85,16 @@ import {
   createBlankScene,
   createId,
   createInitialDocument,
+  EFFECT_DEFAULTS,
+  MAX_EFFECTS_PER_SCENE,
   normalizeImportedDocument,
   projectScene,
   snapValue,
   syncActiveScene,
   type Point,
   type FogShape,
+  type SceneEffect,
+  type SceneEffectType,
   type TabletopDocument,
   type TabletopScene,
   type TokenEntity,
@@ -110,7 +116,7 @@ import {
   type LiveTokenMoveMessage,
 } from "./liveSync";
 
-type SidePanel = "background" | "library" | null;
+type SidePanel = "background" | "library" | "effects" | null;
 type SaveStatus = "loading" | "saved" | "saving" | "error";
 type ToastTone = "neutral" | "success" | "warning" | "error";
 
@@ -215,6 +221,11 @@ function duplicateSceneSnapshot(
         points: stroke.points.map((point) => ({ ...point })),
       })),
     },
+    effects: scene.effects.map((effect) => ({
+      ...effect,
+      id: createId("effect"),
+      position: effect.position ? { ...effect.position } : null,
+    })),
   };
 }
 
@@ -1013,6 +1024,9 @@ function EditorApp() {
     null,
   );
   const [panel, setPanel] = useState<SidePanel>(null);
+  const [positioningEffectId, setPositioningEffectId] = useState<string | null>(
+    null,
+  );
   const [brushSize, setBrushSize] = useState(120);
   const [fogShape, setFogShape] = useState<FogShape>("brush");
   const [viewport, setViewport] = useState<Viewport>({
@@ -1711,6 +1725,83 @@ function EditorApp() {
     [applyChange],
   );
 
+  const addEffect = useCallback(
+    (type: SceneEffectType) => {
+      const defaults = EFFECT_DEFAULTS[type];
+      const effect: SceneEffect = {
+        ...defaults,
+        id: createId("effect"),
+        position: defaults.position ? { ...defaults.position } : null,
+      };
+
+      applyChange((document) => {
+        if (document.effects.length >= MAX_EFFECTS_PER_SCENE) {
+          return document;
+        }
+        return { ...document, effects: [...document.effects, effect] };
+      });
+    },
+    [applyChange],
+  );
+
+  const patchEffect = useCallback(
+    (
+      effectId: string,
+      patch: Partial<SceneEffect>,
+      recordHistory = true,
+    ) => {
+      applyChange(
+        (document) => ({
+          ...document,
+          effects: document.effects.map((effect) =>
+            effect.id === effectId ? { ...effect, ...patch } : effect,
+          ),
+        }),
+        recordHistory,
+      );
+    },
+    [applyChange],
+  );
+
+  const removeEffect = useCallback(
+    (effectId: string) => {
+      applyChange((document) => ({
+        ...document,
+        effects: document.effects.filter((effect) => effect.id !== effectId),
+      }));
+      setPositioningEffectId((current) =>
+        current === effectId ? null : current,
+      );
+    },
+    [applyChange],
+  );
+
+  const toggleEffectPositioning = useCallback((effectId: string) => {
+    setPositioningEffectId((current) =>
+      current === effectId ? null : effectId,
+    );
+    setSelectedTokenId(null);
+    setTool("select");
+  }, []);
+
+  const placeEffect = useCallback(
+    (point: Point) => {
+      const effectId = positioningEffectId;
+      if (!effectId) {
+        return;
+      }
+      patchEffect(effectId, { position: point }, true);
+      setPositioningEffectId(null);
+    },
+    [patchEffect, positioningEffectId],
+  );
+
+  useEffect(() => {
+    if (panel !== "effects") {
+      setPositioningEffectId(null);
+    }
+  }, [panel]);
+
   const handleBackgroundFile = useCallback(
     async (file: File) => {
       try {
@@ -2088,7 +2179,8 @@ function EditorApp() {
     Boolean(tabletop.background.imageDataUrl) ||
     tabletop.tokens.length > 0 ||
     tabletop.fog.baseHidden ||
-    tabletop.fog.strokes.length > 0;
+    tabletop.fog.strokes.length > 0 ||
+    tabletop.effects.length > 0;
   const canUndo = pastRef.current.length > 0;
   const canRedo = futureRef.current.length > 0;
   void historyRevision;
@@ -2397,6 +2489,18 @@ function EditorApp() {
                   setTool("select");
                 }}
               />
+              <ToolButton
+                active={panel === "effects"}
+                label="Efeitos"
+                icon={<Sparkles size={20} strokeWidth={1.8} />}
+                onClick={() => {
+                  setSelectedTokenId(null);
+                  setPanel((current) =>
+                    current === "effects" ? null : "effects",
+                  );
+                  setTool("select");
+                }}
+              />
             </div>
           </nav>
         ) : null}
@@ -2487,6 +2591,7 @@ function EditorApp() {
 
           <TabletopStage
             document={tabletop}
+            effects={tabletop.effects}
             tool={effectiveTool}
             brushSize={brushSize}
             fogShape={fogShape}
@@ -2494,6 +2599,7 @@ function EditorApp() {
             presentation={presentation}
             viewport={viewport}
             fitRequest={fitRequest}
+            effectPlacementId={positioningEffectId}
             onViewportChange={setViewport}
             onSelectToken={(tokenId) => {
               setSelectedTokenId(tokenId);
@@ -2504,6 +2610,7 @@ function EditorApp() {
             onAddToken={addToken}
             onUpdateToken={(tokenId, patch) => patchToken(tokenId, patch, true)}
             onPreviewToken={previewTokenMove}
+            onPlaceEffect={placeEffect}
             onAddFogStroke={(stroke) =>
               applyChange((document) => ({
                 ...document,
@@ -2744,7 +2851,17 @@ function EditorApp() {
           ) : null}
         </section>
 
-        {!presentation && panel === "library" ? (
+        {!presentation && panel === "effects" ? (
+          <EffectsPanel
+            effects={tabletop.effects}
+            positioningEffectId={positioningEffectId}
+            onAdd={addEffect}
+            onPatch={patchEffect}
+            onRemove={removeEffect}
+            onPosition={toggleEffectPositioning}
+            onClose={() => setPanel(null)}
+          />
+        ) : !presentation && panel === "library" ? (
           <TokenLibraryPanel
             items={tabletop.tokenLibrary}
             selectedId={selectedLibraryId}

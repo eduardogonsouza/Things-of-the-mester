@@ -13,7 +13,16 @@ import {
 } from "react-konva";
 import Konva from "konva";
 import type { KonvaEventObject } from "konva/lib/Node";
-import { memo, useCallback, useEffect, useMemo, useRef, useState } from "react";
+import {
+  lazy,
+  memo,
+  Suspense,
+  useCallback,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+} from "react";
 import {
   clamp,
   createId,
@@ -21,11 +30,18 @@ import {
   type FogStroke,
   type FogShape,
   type Point,
+  type SceneEffect,
   type TabletopDocument,
   type TokenEntity,
   type Tool,
 } from "../model";
 import { useLoadedImage } from "../useLoadedImage";
+
+const PixiEffectsOverlay = lazy(() =>
+  import("./PixiEffectsOverlay").then((module) => ({
+    default: module.PixiEffectsOverlay,
+  })),
+);
 
 export interface Viewport {
   x: number;
@@ -35,6 +51,7 @@ export interface Viewport {
 
 interface TabletopStageProps {
   document: TabletopDocument;
+  effects?: SceneEffect[];
   tool: Tool;
   brushSize: number;
   selectedTokenId: string | null;
@@ -43,6 +60,7 @@ interface TabletopStageProps {
   fitRequest: number;
   fitMode?: "contain" | "cover";
   fogShape?: FogShape;
+  effectPlacementId?: string | null;
   onViewportChange: (viewport: Viewport) => void;
   onSelectToken: (tokenId: string | null) => void;
   onAddToken: (point: Point) => void;
@@ -52,6 +70,7 @@ interface TabletopStageProps {
     position: Pick<TokenEntity, "x" | "y">,
   ) => void;
   onAddFogStroke: (stroke: FogStroke) => void;
+  onPlaceEffect?: (point: Point) => void;
 }
 
 interface StageSize {
@@ -442,6 +461,7 @@ const MemoTokenNode = memo(TokenNode);
 
 export function TabletopStage({
   document,
+  effects,
   tool,
   brushSize,
   selectedTokenId,
@@ -450,12 +470,14 @@ export function TabletopStage({
   fitRequest,
   fitMode = "contain",
   fogShape = "brush",
+  effectPlacementId = null,
   onViewportChange,
   onSelectToken,
   onAddToken,
   onUpdateToken,
   onPreviewToken,
   onAddFogStroke,
+  onPlaceEffect,
 }: TabletopStageProps) {
   const hostRef = useRef<HTMLDivElement | null>(null);
   const stageRef = useRef<Konva.Stage | null>(null);
@@ -685,6 +707,12 @@ export function TabletopStage({
         return;
       }
 
+      if (effectPlacementId && !presentation && onPlaceEffect) {
+        event.evt.preventDefault();
+        onPlaceEffect(point);
+        return;
+      }
+
       if (tool === "token" && !presentation) {
         onAddToken(point);
         return;
@@ -727,8 +755,10 @@ export function TabletopStage({
     },
     [
       brushSize,
+      effectPlacementId,
       fogShape,
       onAddToken,
+      onPlaceEffect,
       onSelectToken,
       pointerInWorld,
       presentation,
@@ -983,6 +1013,8 @@ export function TabletopStage({
 
   const cursor = rightPanning
     ? "grabbing"
+    : effectPlacementId && !presentation
+      ? "crosshair"
     : tool === "pan" || presentation
       ? "grab"
       : tool === "token"
@@ -1034,6 +1066,8 @@ export function TabletopStage({
       style={{ cursor }}
       data-fit-mode={fitMode}
       data-token-count={document.tokens.length}
+      data-effect-count={(effects ?? document.effects).length}
+      data-effect-placement={effectPlacementId ?? ""}
       data-viewport-x={viewport.x.toFixed(2)}
       data-viewport-y={viewport.y.toFixed(2)}
       data-viewport-scale={viewport.scale.toFixed(4)}
@@ -1343,6 +1377,20 @@ export function TabletopStage({
             </Layer>
           ) : null}
         </Stage>
+      ) : null}
+      {size.width > 0 &&
+      size.height > 0 &&
+      (effects ?? document.effects).length > 0 ? (
+        <Suspense fallback={null}>
+          <PixiEffectsOverlay
+            width={size.width}
+            height={size.height}
+            viewport={viewport}
+            effects={effects ?? document.effects}
+            worldWidth={document.world.width}
+            worldHeight={document.world.height}
+          />
+        </Suspense>
       ) : null}
     </div>
   );
