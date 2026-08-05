@@ -299,6 +299,7 @@ export function PlayerView() {
       {tabletop ? (
         <TabletopStage
           document={tabletop}
+          effects={tabletop.effects}
           tool="pan"
           brushSize={120}
           selectedTokenId={null}
