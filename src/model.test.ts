@@ -54,6 +54,7 @@ describe("createInitialDocument", () => {
       rotation: 0,
       color: "#ffffff",
       imageDataUrl: null,
+      variants: [],
       visible: true,
       locked: false,
       opacity: 1,
@@ -187,7 +188,7 @@ describe("normalizeImportedDocument", () => {
           mirrorX: false,
           mirrorY: false,
           frame: "circle",
-          showLabel: true,
+          showLabel: false,
         },
       ],
       fog: {
@@ -233,7 +234,7 @@ describe("normalizeImportedDocument", () => {
       mirrorX: false,
       mirrorY: false,
       frame: "circle",
-      showLabel: true,
+      showLabel: false,
       libraryId: null,
     });
     expect(document.scenes).toHaveLength(1);
@@ -428,6 +429,7 @@ describe("normalizeImportedDocument", () => {
         id: "wolf",
         name: "Lobo",
         imageDataUrl: "data:image/png;base64,AAAA",
+        variants: [],
         color: "#aabbcc",
         frame: "square",
         opacity: 0.1,
@@ -474,6 +476,7 @@ describe("scene helpers", () => {
       rotation: 0,
       color: "#ffffff",
       imageDataUrl: null,
+      variants: [],
       visible: true,
       locked: false,
       opacity: 1,

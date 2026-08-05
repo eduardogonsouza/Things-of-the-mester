@@ -13,14 +13,7 @@ import {
 } from "react-konva";
 import Konva from "konva";
 import type { KonvaEventObject } from "konva/lib/Node";
-import {
-  memo,
-  useCallback,
-  useEffect,
-  useMemo,
-  useRef,
-  useState,
-} from "react";
+import { memo, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   clamp,
   createId,
@@ -174,9 +167,7 @@ function TokenNode({
       y={token.y}
       rotation={token.rotation}
       draggable={canInteract}
-      opacity={
-        token.opacity * (!presentation && !token.visible ? 0.42 : 1)
-      }
+      opacity={token.opacity * (!presentation && !token.visible ? 0.42 : 1)}
       onClick={(event) => {
         event.cancelBubble = true;
         if (!presentation && tool === "select") {
@@ -189,7 +180,6 @@ function TokenNode({
           onSelect();
         }
       }}
-      onDragStart={() => onSelect()}
       onDragMove={(event) => {
         const half = token.size / 2;
         onPreview({
@@ -212,6 +202,9 @@ function TokenNode({
 
         event.target.position({ x, y });
         onUpdate({ x, y });
+        if (!selected) {
+          onSelect();
+        }
       }}
       onTransformEnd={() => {
         const node = groupRef.current;
@@ -219,7 +212,10 @@ function TokenNode({
           return;
         }
 
-        const scale = Math.max(Math.abs(node.scaleX()), Math.abs(node.scaleY()));
+        const scale = Math.max(
+          Math.abs(node.scaleX()),
+          Math.abs(node.scaleY()),
+        );
         const size = clamp(token.size * scale, MIN_TOKEN_SIZE, MAX_TOKEN_SIZE);
         const half = size / 2;
         const x = clamp(node.x(), half, worldWidth - half);
@@ -285,7 +281,11 @@ function TokenNode({
                 scaleX={token.mirrorX ? -1 : 1}
                 scaleY={token.mirrorY ? -1 : 1}
               >
-                <KonvaImage image={image} {...imageGeometry} listening={false} />
+                <KonvaImage
+                  image={image}
+                  {...imageGeometry}
+                  listening={false}
+                />
               </Group>
             </Group>
           ) : null}
@@ -345,7 +345,11 @@ function TokenNode({
                 scaleX={token.mirrorX ? -1 : 1}
                 scaleY={token.mirrorY ? -1 : 1}
               >
-                <KonvaImage image={image} {...imageGeometry} listening={false} />
+                <KonvaImage
+                  image={image}
+                  {...imageGeometry}
+                  listening={false}
+                />
               </Group>
             </Group>
           ) : null}
@@ -416,7 +420,12 @@ function TokenNode({
           rotation={-token.rotation}
           listening={false}
         >
-          <Circle radius={11} fill="#111318" stroke="#ffffff" strokeWidth={1.5} />
+          <Circle
+            radius={11}
+            fill="#111318"
+            stroke="#ffffff"
+            strokeWidth={1.5}
+          />
           <Line
             points={[-5, -5, 5, 5]}
             stroke="#ffffff"
@@ -512,11 +521,7 @@ export function TabletopStage({
             (size.width - padding * 2) / document.world.width,
             (size.height - padding * 2) / document.world.height,
           );
-    const scale = clamp(
-      fitScale,
-      MIN_ZOOM,
-      1.5,
-    );
+    const scale = clamp(fitScale, MIN_ZOOM, 1.5);
 
     onViewportChange({
       scale,
@@ -713,7 +718,10 @@ export function TabletopStage({
         return;
       }
 
-      if (tool === "select" && !presentation) {
+      const selectedBackground =
+        event.target === event.currentTarget ||
+        event.target.name() === "stage-background";
+      if (tool === "select" && !presentation && selectedBackground) {
         onSelectToken(null);
       }
     },
@@ -973,10 +981,9 @@ export function TabletopStage({
     [continueDrawing, onViewportChange],
   );
 
-  const cursor =
-    rightPanning
-      ? "grabbing"
-      : tool === "pan" || presentation
+  const cursor = rightPanning
+    ? "grabbing"
+    : tool === "pan" || presentation
       ? "grab"
       : tool === "token"
         ? "copy"
@@ -1026,6 +1033,7 @@ export function TabletopStage({
       className="stage-host"
       style={{ cursor }}
       data-fit-mode={fitMode}
+      data-token-count={document.tokens.length}
       data-viewport-x={viewport.x.toFixed(2)}
       data-viewport-y={viewport.y.toFixed(2)}
       data-viewport-scale={viewport.scale.toFixed(4)}
@@ -1150,9 +1158,7 @@ export function TabletopStage({
                 snapToGrid={document.grid.snap}
                 onSelect={() => onSelectToken(token.id)}
                 onUpdate={(patch) => onUpdateToken(token.id, patch)}
-                onPreview={(position) =>
-                  onPreviewToken?.(token.id, position)
-                }
+                onPreview={(position) => onPreviewToken?.(token.id, position)}
                 onNodeReady={(node) => {
                   if (node) {
                     tokenNodesRef.current.set(token.id, node);
@@ -1204,9 +1210,7 @@ export function TabletopStage({
             ) : null}
             {displayedStrokes.map((stroke) => {
               const composite =
-                stroke.mode === "reveal"
-                  ? "destination-out"
-                  : "source-over";
+                stroke.mode === "reveal" ? "destination-out" : "source-over";
 
               if (stroke.shape === "rectangle") {
                 const bounds = boundsFromPoints(stroke.points);
@@ -1304,17 +1308,13 @@ export function TabletopStage({
               >
                 <Rect
                   x={
-                    -(
-                      measurementDetails.text.length * 7 +
-                      24
-                    ) /
+                    -(measurementDetails.text.length * 7 + 24) /
                     viewport.scale /
                     2
                   }
                   y={-17 / viewport.scale}
                   width={
-                    (measurementDetails.text.length * 7 + 24) /
-                    viewport.scale
+                    (measurementDetails.text.length * 7 + 24) / viewport.scale
                   }
                   height={34 / viewport.scale}
                   cornerRadius={9 / viewport.scale}
@@ -1324,17 +1324,13 @@ export function TabletopStage({
                 />
                 <Text
                   x={
-                    -(
-                      measurementDetails.text.length * 7 +
-                      24
-                    ) /
+                    -(measurementDetails.text.length * 7 + 24) /
                     viewport.scale /
                     2
                   }
                   y={-6.5 / viewport.scale}
                   width={
-                    (measurementDetails.text.length * 7 + 24) /
-                    viewport.scale
+                    (measurementDetails.text.length * 7 + 24) / viewport.scale
                   }
                   text={measurementDetails.text}
                   align="center"
