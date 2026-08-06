@@ -47,7 +47,9 @@ O componente `EditorApp` concentra o estado da mesa e aplica alterações imutá
 | `src/files.ts` | Validação de imagens, leitura de arquivos e importação ou download de JSON. |
 | `src/liveSync.ts` | Contratos das mensagens e criação do canal de comunicação. |
 | `src/useLoadedImage.ts` | Conversão de Data URL em imagem utilizável pelo Canvas. |
-| `src/styles.css` | Layout, temas, responsividade e estados visuais. |
+| `src/useRenderableImage.ts` | Decodificação, composição e reprodução dos quadros GIF usados por tokens. |
+| `src/styles.css` | Tema, componentes, responsividade e estados visuais. |
+| `src/styles/menu-layout.css` | Posicionamento flutuante e agrupamento estrutural dos menus da mesa. |
 | `scripts/smoke.mjs` | Teste de fluxo completo em um navegador instalado localmente. |
 
 ## 4. Estado e histórico
@@ -82,6 +84,8 @@ A névoa revelada usa composição `destination-out`, enquanto a névoa adiciona
 ### 5.1 Camada de efeitos PixiJS
 
 `TabletopStage` mantém o Canvas Konva no nível visual 1 e monta `PixiEffectsOverlay` no nível 2. O overlay cobre a mesma área, tem fundo transparente e usa `pointer-events: none`; clique, arraste, roda, toque e pinça continuam sendo processados exclusivamente pelo Konva.
+
+Tokens com fonte GIF são convertidos em um canvas animado por `useRenderableImage`. O `gifuct-js` descomprime os quadros e seus tempos; o hook compõe transparência e métodos de descarte antes de pedir o redesenho do layer do Konva.
 
 O overlay contém um `Container` de mundo. A posição e a escala desse container recebem os mesmos valores `{x, y, scale}` do viewport Konva, de modo que efeitos localizados permanecem presos às coordenadas da cena durante pan e zoom. O próprio elemento do overlay recorta o conteúdo que sair da área visível.
 

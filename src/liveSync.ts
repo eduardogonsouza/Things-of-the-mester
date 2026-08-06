@@ -1,4 +1,4 @@
-import type { TabletopDocument } from "./model";
+import type { FogStroke, Point, TabletopDocument } from "./model";
 
 export const LIVE_SYNC_CHANNEL = "mester-tabletop-live-v1";
 
@@ -25,11 +25,37 @@ export interface LiveViewportMessage {
   scale: number;
 }
 
+export interface LivePlayerStatusMessage {
+  type: "player-status";
+  connected: boolean;
+  width: number;
+  height: number;
+  viewport: {
+    x: number;
+    y: number;
+    scale: number;
+  };
+}
+
+export interface LiveMeasurementOverlay {
+  mode: "distance" | "area";
+  start: Point;
+  end: Point;
+}
+
+export interface LiveOverlayMessage {
+  type: "overlay";
+  measurement: LiveMeasurementOverlay | null;
+  fogStroke: FogStroke | null;
+}
+
 export type LiveSyncMessage =
   | LiveStateMessage
   | LiveReadyMessage
   | LiveTokenMoveMessage
-  | LiveViewportMessage;
+  | LiveViewportMessage
+  | LivePlayerStatusMessage
+  | LiveOverlayMessage;
 
 export function createLiveSyncChannel(): BroadcastChannel | null {
   if (typeof globalThis.BroadcastChannel !== "function") {

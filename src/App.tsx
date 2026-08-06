@@ -78,6 +78,7 @@ import {
   UploadIcon,
 } from "./components/Icons";
 import { EffectsPanel } from "./components/EffectsPanel";
+import { PlayerMonitor } from "./components/PlayerMonitor";
 import { TokenLibraryPanel } from "./components/TokenLibraryPanel";
 import { TabletopStage, type Viewport } from "./components/TabletopStage";
 import {
@@ -92,6 +93,7 @@ import {
   snapValue,
   syncActiveScene,
   type Point,
+  type FogStroke,
   type FogShape,
   type SceneEffect,
   type SceneEffectType,
@@ -103,14 +105,19 @@ import {
 } from "./model";
 import {
   downloadJson,
+  MAX_IMAGE_FILE_SIZE_MB,
   readImageFile,
   readJsonFile,
   safeFileName,
 } from "./files";
 import { clearSavedDocument, loadDocument, saveDocument } from "./storage";
 import { PlayerView } from "./PlayerView";
+import { usePerformanceMode } from "./usePerformanceMode";
 import {
   createLiveSyncChannel,
+  type LiveMeasurementOverlay,
+  type LiveOverlayMessage,
+  type LivePlayerStatusMessage,
   type LiveStateMessage,
   type LiveSyncMessage,
   type LiveTokenMoveMessage,
@@ -360,7 +367,10 @@ function Inspector({
             </Button>
             <div>
               <strong>Aparência</strong>
-              <p>Use uma imagem ou mantenha o marcador por iniciais.</p>
+              <p>
+                PNG, JPEG, WebP ou GIF animado · até {MAX_IMAGE_FILE_SIZE_MB}
+                {" MB."}
+              </p>
               {selectedToken.imageDataUrl ? (
                 <Button
                   type="button"
@@ -805,7 +815,9 @@ function Inspector({
               <strong>
                 {tabletop.background.imageName ?? "Escolher mapa ou imagem"}
               </strong>
-              <small>PNG, JPG, WebP ou GIF · até 15 MB</small>
+              <small>
+                PNG, JPG, WebP ou GIF · até {MAX_IMAGE_FILE_SIZE_MB} MB
+              </small>
             </span>
             <UploadIcon size={18} />
           </Button>
@@ -1037,6 +1049,14 @@ function EditorApp() {
   const [syncViewport, setSyncViewport] = useState(false);
   const [fitRequest, setFitRequest] = useState(0);
   const [presentation, setPresentation] = useState(false);
+  const [menusCollapsed, setMenusCollapsed] = useState(false);
+  const [playerMonitorOpen, setPlayerMonitorOpen] = useState(false);
+  const [playerStatus, setPlayerStatus] =
+    useState<LivePlayerStatusMessage | null>(null);
+  const [liveMeasurement, setLiveMeasurement] =
+    useState<LiveMeasurementOverlay | null>(null);
+  const [liveFogPreview, setLiveFogPreview] = useState<FogStroke | null>(null);
+  const [performanceMode, setPerformanceMode] = usePerformanceMode();
   const [moreOpen, setMoreOpen] = useState(false);
   const [confirmation, setConfirmation] = useState<ConfirmationState | null>(
     null,
@@ -1049,8 +1069,14 @@ function EditorApp() {
   const importInputRef = useRef<HTMLInputElement | null>(null);
   const appRef = useRef<HTMLDivElement | null>(null);
   const liveChannelRef = useRef<BroadcastChannel | null>(null);
+  const playerLastSeenRef = useRef(0);
   const tokenMoveFrameRef = useRef<number | null>(null);
   const pendingTokenMoveRef = useRef<LiveTokenMoveMessage | null>(null);
+  const overlayFrameRef = useRef<number | null>(null);
+  const liveOverlayRef = useRef<Pick<
+    LiveOverlayMessage,
+    "measurement" | "fogStroke"
+  >>({ measurement: null, fogStroke: null });
 
   const showToast = useCallback(
     (message: string, tone: ToastTone = "neutral") => {
@@ -1071,7 +1097,19 @@ function EditorApp() {
 
     if (channel) {
       channel.onmessage = (event: MessageEvent<LiveSyncMessage>) => {
-        if (event.data?.type !== "ready") {
+        const incoming = event.data;
+        if (incoming?.type === "player-status") {
+          if (incoming.connected) {
+            playerLastSeenRef.current = Date.now();
+            setPlayerStatus(incoming);
+          } else {
+            playerLastSeenRef.current = 0;
+            setPlayerStatus(null);
+          }
+          return;
+        }
+
+        if (incoming?.type !== "ready") {
           return;
         }
 
@@ -1080,13 +1118,32 @@ function EditorApp() {
           document: tabletopRef.current,
         };
         channel.postMessage(message);
+        channel.postMessage({
+          type: "overlay",
+          ...liveOverlayRef.current,
+        } satisfies LiveOverlayMessage);
       };
     }
 
+    const presenceTimer = window.setInterval(() => {
+      if (
+        playerLastSeenRef.current > 0 &&
+        Date.now() - playerLastSeenRef.current > 15_000
+      ) {
+        playerLastSeenRef.current = 0;
+        setPlayerStatus(null);
+      }
+    }, 3_000);
+
     return () => {
+      window.clearInterval(presenceTimer);
       if (tokenMoveFrameRef.current !== null) {
         window.cancelAnimationFrame(tokenMoveFrameRef.current);
         tokenMoveFrameRef.current = null;
+      }
+      if (overlayFrameRef.current !== null) {
+        window.cancelAnimationFrame(overlayFrameRef.current);
+        overlayFrameRef.current = null;
       }
       pendingTokenMoveRef.current = null;
       if (channel) {
@@ -1096,6 +1153,43 @@ function EditorApp() {
       liveChannelRef.current = null;
     };
   }, []);
+
+  const queueLiveOverlay = useCallback(
+    (patch: Partial<Pick<LiveOverlayMessage, "measurement" | "fogStroke">>) => {
+      liveOverlayRef.current = { ...liveOverlayRef.current, ...patch };
+      if (overlayFrameRef.current !== null) {
+        return;
+      }
+
+      overlayFrameRef.current = window.requestAnimationFrame(() => {
+        overlayFrameRef.current = null;
+        const channel = liveChannelRef.current;
+        if (channel) {
+          channel.postMessage({
+            type: "overlay",
+            ...liveOverlayRef.current,
+          } satisfies LiveOverlayMessage);
+        }
+      });
+    },
+    [],
+  );
+
+  const updateLiveMeasurement = useCallback(
+    (measurement: LiveMeasurementOverlay | null) => {
+      setLiveMeasurement(measurement);
+      queueLiveOverlay({ measurement });
+    },
+    [queueLiveOverlay],
+  );
+
+  const updateLiveFogPreview = useCallback(
+    (fogStroke: FogStroke | null) => {
+      setLiveFogPreview(fogStroke);
+      queueLiveOverlay({ fogStroke });
+    },
+    [queueLiveOverlay],
+  );
 
   useEffect(() => {
     if (syncViewport && liveChannelRef.current) {
@@ -1992,6 +2086,10 @@ function EditorApp() {
         document: tabletopRef.current,
       };
       channel.postMessage(message);
+      channel.postMessage({
+        type: "overlay",
+        ...liveOverlayRef.current,
+      } satisfies LiveOverlayMessage);
     }, 250);
     showToast("Tela dos jogadores aberta.", "success");
   }, [showToast]);
@@ -2214,7 +2312,7 @@ function EditorApp() {
       ref={appRef}
       className={`app-shell${presentation ? " is-presenting" : ""}${
         !presentation && (selectedToken || panel) ? " has-side-panel" : ""
-      }`}
+      }${menusCollapsed ? " menus-collapsed" : ""}`}
       onDragOver={(event) => {
         if (!presentation) {
           event.preventDefault();
@@ -2236,7 +2334,17 @@ function EditorApp() {
     >
       {!presentation ? (
         <header className="topbar">
-          <div className="brand">
+          <button
+            type="button"
+            className="brand"
+            aria-label={menusCollapsed ? "Mostrar menus" : "Ocultar menus"}
+            aria-pressed={menusCollapsed}
+            title={menusCollapsed ? "Mostrar menus" : "Ocultar menus"}
+            onClick={() => {
+              setMenusCollapsed((collapsed) => !collapsed);
+              setMoreOpen(false);
+            }}
+          >
             <span className="brand-mark">
               <LogoMark size={23} />
             </span>
@@ -2244,7 +2352,7 @@ function EditorApp() {
               <b>MESTER</b>
               <small>TABLETOP</small>
             </span>
-          </div>
+          </button>
 
           <div className="document-title">
             <Input
@@ -2314,32 +2422,18 @@ function EditorApp() {
             <Button
               type="button"
               variant="ghost"
-              className="top-action players-button"
-              onClick={openPlayerView}
-            >
-              <EyeIcon size={17} />
-              <span>Jogadores</span>
-            </Button>
-            <Button
-              type="button"
-              variant="ghost"
-              className={`top-action${tabletop.grid.visible ? " is-active" : ""}`}
-              aria-pressed={tabletop.grid.visible}
-              title="Alternar grade · G"
-              onClick={() =>
-                patchGrid({ visible: !tabletop.grid.visible }, true)
+              className={`top-action${performanceMode ? " is-active" : ""}`}
+              aria-label="Modo econômico"
+              aria-pressed={performanceMode}
+              title={
+                performanceMode
+                  ? "Desativar modo econômico"
+                  : "Ativar modo econômico"
               }
+              onClick={() => setPerformanceMode(!performanceMode)}
             >
-              <GridIcon size={17} />
-              <span>Grade</span>
-            </Button>
-            <Button
-              type="button"
-              className="primary-button present-button"
-              onClick={togglePresentation}
-            >
-              <PresentIcon size={17} />
-              Apresentar
+              <Sparkles size={17} />
+              <span>Modo econômico</span>
             </Button>
             <DropdownMenu open={moreOpen} onOpenChange={setMoreOpen}>
               <DropdownMenuTrigger
@@ -2402,6 +2496,20 @@ function EditorApp() {
       <main className="workbench">
         {!presentation ? (
           <nav className="toolbar" aria-label="Ferramentas da mesa">
+            <div className="tool-group view-tool-group">
+              <ToolButton
+                active={playerMonitorOpen}
+                label="Monitor dos jogadores"
+                icon={<EyeIcon />}
+                onClick={() => setPlayerMonitorOpen((open) => !open)}
+              />
+              <ToolButton
+                label="Apresentar"
+                icon={<PresentIcon />}
+                onClick={togglePresentation}
+              />
+            </div>
+            <Separator className="tool-divider" />
             <div className="tool-group">
               <ToolButton
                 active={effectiveTool === "select" && !spacePanning}
@@ -2501,6 +2609,15 @@ function EditorApp() {
                   setTool("select");
                 }}
               />
+              <ToolButton
+                active={tabletop.grid.visible}
+                label="Grade"
+                shortcut="G"
+                icon={<GridIcon />}
+                onClick={() =>
+                  patchGrid({ visible: !tabletop.grid.visible }, true)
+                }
+              />
             </div>
           </nav>
         ) : null}
@@ -2592,6 +2709,8 @@ function EditorApp() {
           <TabletopStage
             document={tabletop}
             effects={tabletop.effects}
+            animationFps={performanceMode ? 24 : 60}
+            performanceMode={performanceMode}
             tool={effectiveTool}
             brushSize={brushSize}
             fogShape={fogShape}
@@ -2620,6 +2739,8 @@ function EditorApp() {
                 },
               }))
             }
+            onMeasurementChange={updateLiveMeasurement}
+            onFogPreviewChange={updateLiveFogPreview}
           />
 
           {!presentation && !hasContent ? (
@@ -2655,7 +2776,8 @@ function EditorApp() {
                 </Button>
               </div>
               <small>
-                Também funciona soltando PNG, JPG, WebP ou GIF aqui.
+                Também funciona soltando PNG, JPG, WebP ou GIF de até{" "}
+                {MAX_IMAGE_FILE_SIZE_MB} MB aqui.
               </small>
             </div>
           ) : null}
@@ -2926,6 +3048,18 @@ function EditorApp() {
           />
         ) : null}
       </main>
+
+      {!presentation && playerMonitorOpen ? (
+        <PlayerMonitor
+          document={tabletop}
+          playerStatus={playerStatus}
+          measurementOverlay={liveMeasurement}
+          fogPreviewOverlay={liveFogPreview}
+          performanceMode={performanceMode}
+          onClose={() => setPlayerMonitorOpen(false)}
+          onOpenExternal={openPlayerView}
+        />
+      ) : null}
 
       <input
         ref={backgroundInputRef}

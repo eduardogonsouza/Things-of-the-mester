@@ -10,7 +10,7 @@ O projeto funciona integralmente no navegador. Não há servidor de aplicação,
 - Definição de imagem, cor e modo de ajuste do fundo.
 - Grade configurável, com encaixe opcional e escala em metros por célula.
 - Criação, edição, duplicação, movimentação, bloqueio e ocultação de tokens.
-- Imagens de token em PNG, JPEG, WebP ou GIF, com até 15 MB por arquivo.
+- Imagens de token em PNG, JPEG, WebP ou GIF animado, com até 50 MB por arquivo.
 - Variantes visuais, molduras, opacidade, rotação, espelhamento e etiquetas.
 - Biblioteca reutilizável de até 1.000 tokens, com catálogo virtualizado.
 - Névoa de guerra por pincel, retângulo ou elipse.

@@ -4,6 +4,8 @@ import { TooltipProvider } from "@/components/ui/tooltip";
 import { Toaster } from "@/components/ui/sonner";
 import { App } from "./App";
 import "./styles.css";
+import "./styles/menu-layout.css";
+import "./styles/player-monitor.css";
 
 createRoot(document.getElementById("root")!).render(
   <StrictMode>

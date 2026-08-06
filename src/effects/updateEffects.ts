@@ -43,6 +43,15 @@ export function particleDensityMultiplier(): number {
   const limitedCpu =
     typeof navigator.hardwareConcurrency === "number" &&
     navigator.hardwareConcurrency <= 4;
+  let lowPowerPreference = false;
+  try {
+    lowPowerPreference =
+      globalThis.localStorage?.getItem("mester-performance-mode") === "low";
+  } catch {
+    lowPowerPreference = false;
+  }
 
-  return narrowScreen || coarsePointer || limitedCpu ? 0.55 : 1;
+  const deviceMultiplier =
+    narrowScreen || coarsePointer || limitedCpu ? 0.55 : 1;
+  return deviceMultiplier * (lowPowerPreference ? 0.45 : 1);
 }
