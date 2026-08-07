@@ -80,6 +80,7 @@ interface TabletopStageProps {
   onAddFogStroke: (stroke: FogStroke) => void;
   onMeasurementChange?: (measurement: LiveMeasurementOverlay | null) => void;
   onFogPreviewChange?: (stroke: FogStroke | null) => void;
+  onPointerWorldChange?: (point: Point | null) => void;
   onPlaceEffect?: (point: Point) => void;
 }
 
@@ -577,6 +578,7 @@ export function TabletopStage({
   onAddFogStroke,
   onMeasurementChange,
   onFogPreviewChange,
+  onPointerWorldChange,
   onPlaceEffect,
 }: TabletopStageProps) {
   const hostRef = useRef<HTMLDivElement | null>(null);
@@ -795,6 +797,8 @@ export function TabletopStage({
         return;
       }
 
+      onPointerWorldChange?.(pointerInWorld());
+
       if ("button" in event.evt && event.evt.button === 2) {
         const stage = stageRef.current;
         const pointer = stage?.getPointerPosition();
@@ -876,6 +880,7 @@ export function TabletopStage({
       onPlaceEffect,
       onFogPreviewChange,
       onMeasurementChange,
+      onPointerWorldChange,
       onSelectToken,
       pointerInWorld,
       presentation,
@@ -885,6 +890,7 @@ export function TabletopStage({
 
   const continueDrawing = useCallback(
     (event: KonvaEventObject<MouseEvent | TouchEvent>) => {
+      onPointerWorldChange?.(pointerInWorld());
       const stage = stageRef.current;
       const rightPan = rightPanRef.current;
       if (stage && rightPan) {
@@ -898,6 +904,7 @@ export function TabletopStage({
           x: rightPan.stage.x + pointer.x - rightPan.pointer.x,
           y: rightPan.stage.y + pointer.y - rightPan.pointer.y,
         });
+        onPointerWorldChange?.(pointerInWorld());
         stage.batchDraw();
         return;
       }
@@ -984,6 +991,7 @@ export function TabletopStage({
       document.world.width,
       onFogPreviewChange,
       onMeasurementChange,
+      onPointerWorldChange,
       pointerInWorld,
     ],
   );
@@ -1249,11 +1257,15 @@ export function TabletopStage({
           onMouseDown={beginInteraction}
           onMouseMove={continueDrawing}
           onMouseUp={endDrawing}
-          onMouseLeave={endDrawing}
+          onMouseLeave={() => {
+            onPointerWorldChange?.(null);
+            endDrawing();
+          }}
           onTouchStart={beginInteraction}
           onTouchMove={handleTouchMove}
           onTouchEnd={() => {
             pinchRef.current = null;
+            onPointerWorldChange?.(null);
             endDrawing();
           }}
         >

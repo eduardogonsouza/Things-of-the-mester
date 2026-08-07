@@ -49,13 +49,19 @@ export interface LiveOverlayMessage {
   fogStroke: FogStroke | null;
 }
 
+export interface LivePlayerPointerMessage {
+  type: "player-pointer";
+  point: Point | null;
+}
+
 export type LiveSyncMessage =
   | LiveStateMessage
   | LiveReadyMessage
   | LiveTokenMoveMessage
   | LiveViewportMessage
   | LivePlayerStatusMessage
-  | LiveOverlayMessage;
+  | LiveOverlayMessage
+  | LivePlayerPointerMessage;
 
 export function createLiveSyncChannel(): BroadcastChannel | null {
   if (typeof globalThis.BroadcastChannel !== "function") {

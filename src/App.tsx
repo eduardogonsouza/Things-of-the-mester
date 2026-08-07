@@ -1072,6 +1072,10 @@ function EditorApp() {
   const playerLastSeenRef = useRef(0);
   const tokenMoveFrameRef = useRef<number | null>(null);
   const pendingTokenMoveRef = useRef<LiveTokenMoveMessage | null>(null);
+  const playerPointerRef = useRef<Point | null>(null);
+  const pointerSubscribersRef = useRef(
+    new Set<(point: Point | null) => void>(),
+  );
   const overlayFrameRef = useRef<number | null>(null);
   const liveOverlayRef = useRef<Pick<
     LiveOverlayMessage,
@@ -1105,7 +1109,19 @@ function EditorApp() {
           } else {
             playerLastSeenRef.current = 0;
             setPlayerStatus(null);
+            playerPointerRef.current = null;
+            pointerSubscribersRef.current.forEach((listener) =>
+              listener(null),
+            );
           }
+          return;
+        }
+
+        if (incoming?.type === "player-pointer") {
+          playerPointerRef.current = incoming.point;
+          pointerSubscribersRef.current.forEach((listener) =>
+            listener(incoming.point),
+          );
           return;
         }
 
@@ -1189,6 +1205,15 @@ function EditorApp() {
       queueLiveOverlay({ fogStroke });
     },
     [queueLiveOverlay],
+  );
+
+  const subscribePlayerPointer = useCallback(
+    (listener: (point: Point | null) => void) => {
+      pointerSubscribersRef.current.add(listener);
+      listener(playerPointerRef.current);
+      return () => pointerSubscribersRef.current.delete(listener);
+    },
+    [],
   );
 
   useEffect(() => {
@@ -3056,6 +3081,7 @@ function EditorApp() {
           measurementOverlay={liveMeasurement}
           fogPreviewOverlay={liveFogPreview}
           performanceMode={performanceMode}
+          subscribePlayerPointer={subscribePlayerPointer}
           onClose={() => setPlayerMonitorOpen(false)}
           onOpenExternal={openPlayerView}
         />

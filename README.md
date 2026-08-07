@@ -78,36 +78,3 @@ O salvamento ocorre automaticamente, aproximadamente 450 ms após uma alteraçã
 Mapas e imagens de tokens são convertidos em Data URLs e armazenados dentro do documento. Por esse motivo, mesas com muitas imagens podem consumir uma quantidade relevante da cota do navegador. Limpar os dados do site, usar outro perfil ou trocar de navegador pode tornar o salvamento inacessível. A exportação em JSON é a forma indicada de cópia de segurança e transferência.
 
 Nenhum dado é enviado automaticamente para serviços externos.
-
-## Compatibilidade do arquivo
-
-O aplicativo importa documentos JSON com `version` igual a `1`. Durante a importação, os dados são normalizados: valores inválidos são substituídos por padrões, identificadores duplicados são corrigidos e registros danificados podem ser ignorados sem invalidar todo o arquivo.
-
-## Estrutura do projeto
-
-```text
-.
-|-- components/
-|   `-- ui/
-|       `-- componentes instalados pelo CLI do shadcn/ui
-|-- lib/
-|   `-- utils.ts
-|-- scripts/
-|   `-- smoke.mjs
-|-- src/
-|   |-- components/
-|   |   |-- Icons.tsx
-|   |   |-- TabletopStage.tsx
-|   |   `-- TokenLibraryPanel.tsx
-|   |-- App.tsx
-|   |-- PlayerView.tsx
-|   |-- files.ts
-|   |-- liveSync.ts
-|   |-- model.ts
-|   |-- storage.ts
-|   `-- styles.css
-|-- index.html
-|-- components.json
-|-- package.json
-`-- vite.config.ts
-```

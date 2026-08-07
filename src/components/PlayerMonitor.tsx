@@ -19,7 +19,7 @@ import type {
   LiveMeasurementOverlay,
   LivePlayerStatusMessage,
 } from "../liveSync";
-import type { FogStroke, TabletopDocument } from "../model";
+import type { FogStroke, Point, TabletopDocument } from "../model";
 
 interface PlayerMonitorProps {
   document: TabletopDocument;
@@ -27,6 +27,9 @@ interface PlayerMonitorProps {
   measurementOverlay: LiveMeasurementOverlay | null;
   fogPreviewOverlay: FogStroke | null;
   performanceMode: boolean;
+  subscribePlayerPointer: (
+    listener: (point: Point | null) => void,
+  ) => () => void;
   onClose: () => void;
   onOpenExternal: () => void;
 }
@@ -82,11 +85,15 @@ export function PlayerMonitor({
   measurementOverlay,
   fogPreviewOverlay,
   performanceMode,
+  subscribePlayerPointer,
   onClose,
   onOpenExternal,
 }: PlayerMonitorProps) {
   const panelRef = useRef<HTMLElement | null>(null);
   const previewRef = useRef<HTMLDivElement | null>(null);
+  const cursorRef = useRef<HTMLSpanElement | null>(null);
+  const latestPointerRef = useRef<Point | null>(null);
+  const viewportRef = useRef<Viewport>({ x: 0, y: 0, scale: 1 });
   const dragRef = useRef<{
     pointerId: number;
     offsetX: number;
@@ -152,6 +159,38 @@ export function PlayerMonitor({
         : localCoverViewport(document, previewSize),
     [document, playerStatus, previewSize],
   );
+  viewportRef.current = viewport;
+
+  const positionCursor = useCallback((point: Point | null) => {
+    latestPointerRef.current = point;
+    const cursor = cursorRef.current;
+    const preview = previewRef.current;
+    if (!cursor || !preview || !point) {
+      cursor?.classList.remove("is-visible");
+      return;
+    }
+
+    const currentViewport = viewportRef.current;
+    const x = currentViewport.x + point.x * currentViewport.scale;
+    const y = currentViewport.y + point.y * currentViewport.scale;
+    const visible =
+      x >= 0 &&
+      y >= 0 &&
+      x <= preview.clientWidth &&
+      y <= preview.clientHeight;
+
+    cursor.classList.toggle("is-visible", visible);
+    cursor.style.transform = `translate3d(${x}px, ${y}px, 0)`;
+  }, []);
+
+  useEffect(
+    () => subscribePlayerPointer(positionCursor),
+    [positionCursor, subscribePlayerPointer],
+  );
+
+  useEffect(() => {
+    positionCursor(latestPointerRef.current);
+  }, [minimized, positionCursor, viewport]);
 
   const startDragging = useCallback(
     (event: ReactPointerEvent<HTMLElement>) => {
@@ -333,6 +372,15 @@ export function PlayerMonitor({
             onUpdateToken={NOOP}
             onAddFogStroke={NOOP}
           />
+          <span
+            ref={cursorRef}
+            className="player-monitor-cursor"
+            aria-hidden="true"
+          >
+            <svg viewBox="0 0 18 24" focusable="false">
+              <path d="M1.5 1.5v17.2l4.35-4.15 3.15 7.2 3.35-1.5-3.12-7.05h6.15L1.5 1.5Z" />
+            </svg>
+          </span>
           {!fullQuality && document.effects.length > 0 ? (
             <span className="player-monitor-quality">Prévia leve</span>
           ) : null}

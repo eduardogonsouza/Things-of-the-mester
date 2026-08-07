@@ -8,6 +8,7 @@ import {
 import {
   createLiveSyncChannel,
   type LiveMeasurementOverlay,
+  type LivePlayerPointerMessage,
   type LivePlayerStatusMessage,
   type LiveReadyMessage,
   type LiveTokenMoveMessage,
@@ -16,6 +17,7 @@ import {
 import {
   normalizeImportedDocument,
   type FogStroke,
+  type Point,
   type TabletopDocument,
 } from "./model";
 import { loadDocument } from "./storage";
@@ -123,6 +125,8 @@ function newerDocument(
 export function PlayerView() {
   const viewRef = useRef<HTMLDivElement | null>(null);
   const channelRef = useRef<BroadcastChannel | null>(null);
+  const pointerFrameRef = useRef<number | null>(null);
+  const pendingPointerRef = useRef<Point | null>(null);
   const [tabletop, setTabletop] = useState<TabletopDocument | null>(null);
   const [live, setLive] = useState(false);
   const [fullscreen, setFullscreen] = useState(false);
@@ -139,6 +143,36 @@ export function PlayerView() {
   const [fitRequest, setFitRequest] = useState(0);
   const viewportRef = useRef(viewport);
   viewportRef.current = viewport;
+
+  const publishPlayerPointer = useCallback((point: Point | null) => {
+    pendingPointerRef.current = point;
+    if (pointerFrameRef.current !== null) {
+      return;
+    }
+
+    pointerFrameRef.current = window.requestAnimationFrame(() => {
+      pointerFrameRef.current = null;
+      const channel = channelRef.current;
+      if (!channel) {
+        return;
+      }
+
+      const message: LivePlayerPointerMessage = {
+        type: "player-pointer",
+        point: pendingPointerRef.current,
+      };
+      channel.postMessage(message);
+    });
+  }, []);
+
+  useEffect(
+    () => () => {
+      if (pointerFrameRef.current !== null) {
+        window.cancelAnimationFrame(pointerFrameRef.current);
+      }
+    },
+    [],
+  );
 
   useEffect(() => {
     const previousTitle = document.title;
@@ -386,6 +420,7 @@ export function PlayerView() {
           onAddToken={NOOP}
           onUpdateToken={NOOP}
           onAddFogStroke={NOOP}
+          onPointerWorldChange={publishPlayerPointer}
         />
       ) : (
         <div className="player-empty" role="status">
