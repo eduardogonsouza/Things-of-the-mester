@@ -61,7 +61,7 @@ As capturas produzidas são gravadas na pasta temporária do sistema, não no re
 
 ## 4. Estado de validação em 4 de agosto de 2026
 
-O comando `npm run check` conclui a verificação TypeScript e executa 25 testes unitários distribuídos em dois arquivos de teste.
+O comando `npm run check` conclui a verificação TypeScript e executa 32 testes unitários distribuídos em dois arquivos de teste.
 
 ## 5. Procedimento de alteração
 

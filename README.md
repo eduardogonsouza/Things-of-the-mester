@@ -10,7 +10,7 @@ O projeto funciona integralmente no navegador. Não há servidor de aplicação,
 - Definição de imagem, cor e modo de ajuste do fundo.
 - Grade configurável, com encaixe opcional e escala em metros por célula.
 - Criação, edição, duplicação, movimentação, bloqueio e ocultação de tokens.
-- Imagens de token em PNG, JPEG, WebP ou GIF, com até 15 MB por arquivo.
+- Imagens de token em PNG, JPEG, WebP ou GIF animado, com até 50 MB por arquivo.
 - Variantes visuais, molduras, opacidade, rotação, espelhamento e etiquetas.
 - Biblioteca reutilizável de até 1.000 tokens, com catálogo virtualizado.
 - Névoa de guerra por pincel, retângulo ou elipse.
@@ -78,36 +78,3 @@ O salvamento ocorre automaticamente, aproximadamente 450 ms após uma alteraçã
 Mapas e imagens de tokens são convertidos em Data URLs e armazenados dentro do documento. Por esse motivo, mesas com muitas imagens podem consumir uma quantidade relevante da cota do navegador. Limpar os dados do site, usar outro perfil ou trocar de navegador pode tornar o salvamento inacessível. A exportação em JSON é a forma indicada de cópia de segurança e transferência.
 
 Nenhum dado é enviado automaticamente para serviços externos.
-
-## Compatibilidade do arquivo
-
-O aplicativo importa documentos JSON com `version` igual a `1`. Durante a importação, os dados são normalizados: valores inválidos são substituídos por padrões, identificadores duplicados são corrigidos e registros danificados podem ser ignorados sem invalidar todo o arquivo.
-
-## Estrutura do projeto
-
-```text
-.
-|-- components/
-|   `-- ui/
-|       `-- componentes instalados pelo CLI do shadcn/ui
-|-- lib/
-|   `-- utils.ts
-|-- scripts/
-|   `-- smoke.mjs
-|-- src/
-|   |-- components/
-|   |   |-- Icons.tsx
-|   |   |-- TabletopStage.tsx
-|   |   `-- TokenLibraryPanel.tsx
-|   |-- App.tsx
-|   |-- PlayerView.tsx
-|   |-- files.ts
-|   |-- liveSync.ts
-|   |-- model.ts
-|   |-- storage.ts
-|   `-- styles.css
-|-- index.html
-|-- components.json
-|-- package.json
-`-- vite.config.ts
-```

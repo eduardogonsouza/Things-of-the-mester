@@ -7,15 +7,21 @@ import {
 } from "./components/TabletopStage";
 import {
   createLiveSyncChannel,
+  type LiveMeasurementOverlay,
+  type LivePlayerPointerMessage,
+  type LivePlayerStatusMessage,
   type LiveReadyMessage,
   type LiveTokenMoveMessage,
   type LiveViewportMessage,
 } from "./liveSync";
 import {
   normalizeImportedDocument,
+  type FogStroke,
+  type Point,
   type TabletopDocument,
 } from "./model";
 import { loadDocument } from "./storage";
+import { usePerformanceMode } from "./usePerformanceMode";
 
 const POLLING_INTERVAL = 1_500;
 const NOOP = () => undefined;
@@ -118,15 +124,55 @@ function newerDocument(
 
 export function PlayerView() {
   const viewRef = useRef<HTMLDivElement | null>(null);
+  const channelRef = useRef<BroadcastChannel | null>(null);
+  const pointerFrameRef = useRef<number | null>(null);
+  const pendingPointerRef = useRef<Point | null>(null);
   const [tabletop, setTabletop] = useState<TabletopDocument | null>(null);
   const [live, setLive] = useState(false);
   const [fullscreen, setFullscreen] = useState(false);
+  const [measurementOverlay, setMeasurementOverlay] =
+    useState<LiveMeasurementOverlay | null>(null);
+  const [fogPreviewOverlay, setFogPreviewOverlay] =
+    useState<FogStroke | null>(null);
+  const [performanceMode] = usePerformanceMode();
   const [viewport, setViewport] = useState<Viewport>({
     x: 0,
     y: 0,
     scale: 0.6,
   });
   const [fitRequest, setFitRequest] = useState(0);
+  const viewportRef = useRef(viewport);
+  viewportRef.current = viewport;
+
+  const publishPlayerPointer = useCallback((point: Point | null) => {
+    pendingPointerRef.current = point;
+    if (pointerFrameRef.current !== null) {
+      return;
+    }
+
+    pointerFrameRef.current = window.requestAnimationFrame(() => {
+      pointerFrameRef.current = null;
+      const channel = channelRef.current;
+      if (!channel) {
+        return;
+      }
+
+      const message: LivePlayerPointerMessage = {
+        type: "player-pointer",
+        point: pendingPointerRef.current,
+      };
+      channel.postMessage(message);
+    });
+  }, []);
+
+  useEffect(
+    () => () => {
+      if (pointerFrameRef.current !== null) {
+        window.cancelAnimationFrame(pointerFrameRef.current);
+      }
+    },
+    [],
+  );
 
   useEffect(() => {
     const previousTitle = document.title;
@@ -141,6 +187,22 @@ export function PlayerView() {
     let active = true;
     let polling = false;
     const channel = createLiveSyncChannel();
+    channelRef.current = channel;
+
+    const postPlayerStatus = (connected: boolean) => {
+      if (!channel) {
+        return;
+      }
+
+      const status: LivePlayerStatusMessage = {
+        type: "player-status",
+        connected,
+        width: window.innerWidth,
+        height: window.innerHeight,
+        viewport: viewportRef.current,
+      };
+      channel.postMessage(status);
+    };
 
     const applyStoredDocument = async () => {
       if (polling) {
@@ -163,6 +225,21 @@ export function PlayerView() {
 
     if (channel) {
       channel.onmessage = (event: MessageEvent<unknown>) => {
+        if (
+          typeof event.data === "object" &&
+          event.data !== null &&
+          "type" in event.data &&
+          event.data.type === "overlay" &&
+          "measurement" in event.data &&
+          "fogStroke" in event.data
+        ) {
+          setMeasurementOverlay(
+            event.data.measurement as LiveMeasurementOverlay | null,
+          );
+          setFogPreviewOverlay(event.data.fogStroke as FogStroke | null);
+          return;
+        }
+
         const rawDocument = readStateDocument(event.data);
         if (!active) {
           return;
@@ -217,6 +294,7 @@ export function PlayerView() {
 
       const readyMessage: LiveReadyMessage = { type: "ready" };
       channel.postMessage(readyMessage);
+      postPlayerStatus(true);
     }
 
     void applyStoredDocument();
@@ -224,16 +302,42 @@ export function PlayerView() {
       () => void applyStoredDocument(),
       POLLING_INTERVAL,
     );
+    const presenceTimer = window.setInterval(
+      () => postPlayerStatus(true),
+      4_000,
+    );
+    const handlePageHide = () => postPlayerStatus(false);
+    window.addEventListener("pagehide", handlePageHide);
 
     return () => {
       active = false;
       window.clearInterval(pollingTimer);
+      window.clearInterval(presenceTimer);
+      window.removeEventListener("pagehide", handlePageHide);
       if (channel) {
+        postPlayerStatus(false);
         channel.onmessage = null;
         channel.close();
       }
+      channelRef.current = null;
     };
   }, []);
+
+  useEffect(() => {
+    const channel = channelRef.current;
+    if (!channel) {
+      return;
+    }
+
+    const status: LivePlayerStatusMessage = {
+      type: "player-status",
+      connected: true,
+      width: window.innerWidth,
+      height: window.innerHeight,
+      viewport,
+    };
+    channel.postMessage(status);
+  }, [viewport]);
 
   useEffect(() => {
     const handleResize = () => setFitRequest((value) => value + 1);
@@ -300,6 +404,10 @@ export function PlayerView() {
         <TabletopStage
           document={tabletop}
           effects={tabletop.effects}
+          animationFps={performanceMode ? 24 : 60}
+          performanceMode={performanceMode}
+          measurementOverlay={measurementOverlay}
+          fogPreviewOverlay={fogPreviewOverlay}
           tool="pan"
           brushSize={120}
           selectedTokenId={null}
@@ -312,6 +420,7 @@ export function PlayerView() {
           onAddToken={NOOP}
           onUpdateToken={NOOP}
           onAddFogStroke={NOOP}
+          onPointerWorldChange={publishPlayerPointer}
         />
       ) : (
         <div className="player-empty" role="status">

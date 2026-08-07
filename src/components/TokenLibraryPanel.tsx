@@ -7,6 +7,7 @@ import {
   useState,
 } from "react";
 import { useVirtualizer } from "@tanstack/react-virtual";
+import { MAX_IMAGE_FILE_SIZE_MB } from "../files";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
@@ -409,7 +410,10 @@ export function TokenLibraryPanel({
               </Button>
               <div className="library-image-copy">
                 <strong>Imagem</strong>
-                <span>PNG, JPEG, WebP ou GIF.</span>
+                <span>
+                  PNG, JPEG, WebP ou GIF animado · até{" "}
+                  {MAX_IMAGE_FILE_SIZE_MB} MB.
+                </span>
                 <Button
                   type="button"
                   variant="link"

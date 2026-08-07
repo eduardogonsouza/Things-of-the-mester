@@ -5,12 +5,14 @@ interface UsePixiAppOptions {
   width: number;
   height: number;
   backgroundAlpha?: number;
+  lowPower?: boolean;
 }
 
 export function usePixiApp({
   width,
   height,
   backgroundAlpha = 0,
+  lowPower = false,
 }: UsePixiAppOptions) {
   const appRef = useRef<Application | null>(null);
   const [app, setApp] = useState<Application | null>(null);
@@ -30,11 +32,11 @@ export function usePixiApp({
         width,
         height,
         backgroundAlpha,
-        antialias: true,
+        antialias: !lowPower,
         autoDensity: true,
-        resolution: Math.min(window.devicePixelRatio || 1, 2),
+        resolution: lowPower ? 1 : Math.min(window.devicePixelRatio || 1, 2),
         preference: "webgl",
-        powerPreference: "high-performance",
+        powerPreference: lowPower ? "low-power" : "high-performance",
       })
       .then(() => {
         if (cancelled) {
@@ -43,6 +45,7 @@ export function usePixiApp({
         }
 
         appRef.current = application;
+        application.ticker.maxFPS = lowPower ? 24 : 60;
         setApp(application);
         setCanvas(application.canvas as HTMLCanvasElement);
         setReady(true);
@@ -72,7 +75,7 @@ export function usePixiApp({
     };
     // The renderer is created once; dimension changes use renderer.resize below.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [backgroundAlpha]);
+  }, [backgroundAlpha, lowPower]);
 
   useEffect(() => {
     if (appRef.current && ready && width > 0 && height > 0) {

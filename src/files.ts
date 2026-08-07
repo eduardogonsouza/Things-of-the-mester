@@ -1,4 +1,5 @@
-export const MAX_IMAGE_FILE_SIZE = 15 * 1024 * 1024;
+export const MAX_IMAGE_FILE_SIZE_MB = 50;
+export const MAX_IMAGE_FILE_SIZE = MAX_IMAGE_FILE_SIZE_MB * 1024 * 1024;
 
 export const SUPPORTED_IMAGE_TYPES = [
   "image/png",
@@ -6,6 +7,12 @@ export const SUPPORTED_IMAGE_TYPES = [
   "image/webp",
   "image/gif",
 ] as const;
+
+export function isGifImageSource(
+  source: string | null | undefined,
+): boolean {
+  return typeof source === "string" && /^data:image\/gif(?:[;,])/i.test(source);
+}
 
 type ImageFileMetadata = Pick<File, "size" | "type">;
 
@@ -25,7 +32,9 @@ export function validateImageFile(file: ImageFileMetadata): void {
   }
 
   if (file.size > MAX_IMAGE_FILE_SIZE) {
-    throw new Error("A imagem deve ter no máximo 15 MB.");
+    throw new Error(
+      `A imagem deve ter no máximo ${MAX_IMAGE_FILE_SIZE_MB} MB.`,
+    );
   }
 }
 

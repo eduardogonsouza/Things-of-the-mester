@@ -19,7 +19,7 @@ Uma imagem pode ser definida como fundo por três meios:
 2. selecionar **Escolher mapa** no estado inicial;
 3. abrir **Fundo** e escolher uma imagem.
 
-São aceitos PNG, JPEG, WebP e GIF com até 15 MB. SVG não é aceito.
+São aceitos PNG, JPEG, WebP e GIF com até 50 MB. GIFs usados em tokens são reproduzidos de forma animada na mesa, na apresentação e na visão dos jogadores. SVG não é aceito.
 
 O painel **Fundo** oferece:
 

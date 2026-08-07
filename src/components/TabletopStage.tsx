@@ -35,7 +35,10 @@ import {
   type TokenEntity,
   type Tool,
 } from "../model";
+import { isGifImageSource } from "../files";
 import { useLoadedImage } from "../useLoadedImage";
+import { useRenderableImage } from "../useRenderableImage";
+import type { LiveMeasurementOverlay } from "../liveSync";
 
 const PixiEffectsOverlay = lazy(() =>
   import("./PixiEffectsOverlay").then((module) => ({
@@ -52,6 +55,11 @@ export interface Viewport {
 interface TabletopStageProps {
   document: TabletopDocument;
   effects?: SceneEffect[];
+  animationFps?: number;
+  autoFit?: boolean;
+  performanceMode?: boolean;
+  measurementOverlay?: LiveMeasurementOverlay | null;
+  fogPreviewOverlay?: FogStroke | null;
   tool: Tool;
   brushSize: number;
   selectedTokenId: string | null;
@@ -70,6 +78,9 @@ interface TabletopStageProps {
     position: Pick<TokenEntity, "x" | "y">,
   ) => void;
   onAddFogStroke: (stroke: FogStroke) => void;
+  onMeasurementChange?: (measurement: LiveMeasurementOverlay | null) => void;
+  onFogPreviewChange?: (stroke: FogStroke | null) => void;
+  onPointerWorldChange?: (point: Point | null) => void;
   onPlaceEffect?: (point: Point) => void;
 }
 
@@ -80,6 +91,7 @@ interface StageSize {
 
 interface TokenNodeProps {
   token: TokenEntity;
+  animationFps: number;
   selected: boolean;
   presentation: boolean;
   tool: Tool;
@@ -93,16 +105,36 @@ interface TokenNodeProps {
   onNodeReady: (node: Konva.Group | null) => void;
 }
 
-interface Measurement {
-  mode: "distance" | "area";
-  start: Point;
-  end: Point;
-}
-
 const MIN_ZOOM = 0.15;
 const MAX_ZOOM = 4;
 const MIN_TOKEN_SIZE = 24;
 const MAX_TOKEN_SIZE = 320;
+const pendingAnimatedLayerDraws = new WeakMap<Konva.Layer, Array<() => void>>();
+
+function scheduleAnimatedLayerDraw(
+  layer: Konva.Layer,
+  afterDraw?: () => void,
+): void {
+  const queuedCallbacks = pendingAnimatedLayerDraws.get(layer);
+  if (queuedCallbacks) {
+    if (afterDraw) {
+      queuedCallbacks.push(afterDraw);
+    }
+    return;
+  }
+
+  pendingAnimatedLayerDraws.set(layer, afterDraw ? [afterDraw] : []);
+  requestAnimationFrame(() => {
+    const callbacks = pendingAnimatedLayerDraws.get(layer) ?? [];
+    pendingAnimatedLayerDraws.delete(layer);
+    if (layer.getStage()) {
+      // Os quadros não alteram a área clicável; redesenhar somente a cena
+      // evita reconstruir o hit-canvas inteiro a cada frame do GIF.
+      layer.drawScene();
+      callbacks.forEach((callback) => callback());
+    }
+  });
+}
 
 function pointsToFlat(points: Point[]): number[] {
   return points.flatMap((point) => [point.x, point.y]);
@@ -131,6 +163,7 @@ function formatMeasure(value: number): string {
 
 function TokenNode({
   token,
+  animationFps,
   selected,
   presentation,
   tool,
@@ -143,8 +176,49 @@ function TokenNode({
   onPreview,
   onNodeReady,
 }: TokenNodeProps) {
-  const image = useLoadedImage(token.imageDataUrl);
   const groupRef = useRef<Konva.Group | null>(null);
+  const imageNodeRef = useRef<Konva.Image | null>(null);
+  const animatedFrameVersionRef = useRef(0);
+  const redrawImageFrame = useCallback((
+    frameCanvas: HTMLCanvasElement,
+    frameIndex: number,
+  ) => {
+    const group = groupRef.current;
+    if (!group) {
+      return;
+    }
+
+    imageNodeRef.current?.image(frameCanvas);
+    const layer = group.getLayer();
+    if (!layer) {
+      return;
+    }
+
+    const reportRenderedFrame = import.meta.env.DEV
+      ? () => {
+          animatedFrameVersionRef.current += 1;
+          const stageHost = group
+            .getStage()
+            ?.container()
+            .closest<HTMLElement>(".stage-host");
+          stageHost?.setAttribute(
+            "data-animated-frame-version",
+            String(animatedFrameVersionRef.current),
+          );
+          stageHost?.setAttribute(
+            "data-animated-frame-index",
+            String(frameIndex),
+          );
+        }
+      : undefined;
+
+    scheduleAnimatedLayerDraw(layer, reportRenderedFrame);
+  }, []);
+  const image = useRenderableImage(
+    token.imageDataUrl,
+    redrawImageFrame,
+    animationFps,
+  );
   const canInteract = !presentation && tool === "select" && !token.locked;
   const labelWidth = clamp(token.name.length * 7.2 + 18, 58, 180);
 
@@ -301,6 +375,7 @@ function TokenNode({
                 scaleY={token.mirrorY ? -1 : 1}
               >
                 <KonvaImage
+                  ref={imageNodeRef}
                   image={image}
                   {...imageGeometry}
                   listening={false}
@@ -333,6 +408,7 @@ function TokenNode({
             scaleY={token.mirrorY ? -1 : 1}
           >
             <KonvaImage
+              ref={imageNodeRef}
               image={image}
               {...imageGeometry}
               listening={false}
@@ -365,6 +441,7 @@ function TokenNode({
                 scaleY={token.mirrorY ? -1 : 1}
               >
                 <KonvaImage
+                  ref={imageNodeRef}
                   image={image}
                   {...imageGeometry}
                   listening={false}
@@ -457,11 +534,33 @@ function TokenNode({
   );
 }
 
-const MemoTokenNode = memo(TokenNode);
+function tokenNodePropsEqual(
+  previous: TokenNodeProps,
+  next: TokenNodeProps,
+): boolean {
+  return (
+    previous.token === next.token &&
+    previous.animationFps === next.animationFps &&
+    previous.selected === next.selected &&
+    previous.presentation === next.presentation &&
+    previous.tool === next.tool &&
+    previous.worldWidth === next.worldWidth &&
+    previous.worldHeight === next.worldHeight &&
+    previous.gridSize === next.gridSize &&
+    previous.snapToGrid === next.snapToGrid
+  );
+}
+
+const MemoTokenNode = memo(TokenNode, tokenNodePropsEqual);
 
 export function TabletopStage({
   document,
   effects,
+  animationFps = 60,
+  autoFit = true,
+  performanceMode = false,
+  measurementOverlay = null,
+  fogPreviewOverlay = null,
   tool,
   brushSize,
   selectedTokenId,
@@ -477,6 +576,9 @@ export function TabletopStage({
   onUpdateToken,
   onPreviewToken,
   onAddFogStroke,
+  onMeasurementChange,
+  onFogPreviewChange,
+  onPointerWorldChange,
   onPlaceEffect,
 }: TabletopStageProps) {
   const hostRef = useRef<HTMLDivElement | null>(null);
@@ -485,7 +587,7 @@ export function TabletopStage({
   const tokenNodesRef = useRef(new Map<string, Konva.Group>());
   const drawingRef = useRef(false);
   const measuringRef = useRef(false);
-  const measurementRef = useRef<Measurement | null>(null);
+  const measurementRef = useRef<LiveMeasurementOverlay | null>(null);
   const rightPanRef = useRef<{
     pointer: Point;
     stage: Point;
@@ -498,7 +600,8 @@ export function TabletopStage({
   const lastFitRequestRef = useRef<number | null>(null);
   const [size, setSize] = useState<StageSize>({ width: 0, height: 0 });
   const [draftStroke, setDraftStroke] = useState<FogStroke | null>(null);
-  const [measurement, setMeasurement] = useState<Measurement | null>(null);
+  const [measurement, setMeasurement] =
+    useState<LiveMeasurementOverlay | null>(null);
   const [rightPanning, setRightPanning] = useState(false);
   const backgroundImage = useLoadedImage(document.background.imageDataUrl);
 
@@ -524,6 +627,7 @@ export function TabletopStage({
 
   useEffect(() => {
     if (
+      !autoFit ||
       size.width <= 1 ||
       size.height <= 1 ||
       lastFitRequestRef.current === fitRequest
@@ -553,6 +657,7 @@ export function TabletopStage({
   }, [
     document.world.height,
     document.world.width,
+    autoFit,
     fitRequest,
     fitMode,
     onViewportChange,
@@ -566,8 +671,18 @@ export function TabletopStage({
       measuringRef.current = false;
       measurementRef.current = null;
       setMeasurement(null);
+      onMeasurementChange?.(null);
     }
-  }, [tool]);
+  }, [onMeasurementChange, tool]);
+
+  useEffect(() => {
+    if (tool !== "fog-hide" && tool !== "fog-reveal") {
+      drawingRef.current = false;
+      draftStrokeRef.current = null;
+      setDraftStroke(null);
+      onFogPreviewChange?.(null);
+    }
+  }, [onFogPreviewChange, tool]);
 
   useEffect(() => {
     const transformer = transformerRef.current;
@@ -682,6 +797,8 @@ export function TabletopStage({
         return;
       }
 
+      onPointerWorldChange?.(pointerInWorld());
+
       if ("button" in event.evt && event.evt.button === 2) {
         const stage = stageRef.current;
         const pointer = stage?.getPointerPosition();
@@ -720,7 +837,7 @@ export function TabletopStage({
 
       if ((tool === "measure" || tool === "measure-area") && !presentation) {
         event.evt.preventDefault();
-        const nextMeasurement: Measurement = {
+        const nextMeasurement: LiveMeasurementOverlay = {
           mode: tool === "measure" ? "distance" : "area",
           start: point,
           end: point,
@@ -728,6 +845,7 @@ export function TabletopStage({
         measuringRef.current = true;
         measurementRef.current = nextMeasurement;
         setMeasurement(nextMeasurement);
+        onMeasurementChange?.(nextMeasurement);
         return;
       }
 
@@ -743,6 +861,7 @@ export function TabletopStage({
         };
         draftStrokeRef.current = nextStroke;
         setDraftStroke(nextStroke);
+        onFogPreviewChange?.(nextStroke);
         return;
       }
 
@@ -759,6 +878,9 @@ export function TabletopStage({
       fogShape,
       onAddToken,
       onPlaceEffect,
+      onFogPreviewChange,
+      onMeasurementChange,
+      onPointerWorldChange,
       onSelectToken,
       pointerInWorld,
       presentation,
@@ -768,6 +890,7 @@ export function TabletopStage({
 
   const continueDrawing = useCallback(
     (event: KonvaEventObject<MouseEvent | TouchEvent>) => {
+      onPointerWorldChange?.(pointerInWorld());
       const stage = stageRef.current;
       const rightPan = rightPanRef.current;
       if (stage && rightPan) {
@@ -781,6 +904,7 @@ export function TabletopStage({
           x: rightPan.stage.x + pointer.x - rightPan.pointer.x,
           y: rightPan.stage.y + pointer.y - rightPan.pointer.y,
         });
+        onPointerWorldChange?.(pointerInWorld());
         stage.batchDraw();
         return;
       }
@@ -796,6 +920,7 @@ export function TabletopStage({
         const nextMeasurement = { ...current, end: point };
         measurementRef.current = nextMeasurement;
         setMeasurement(nextMeasurement);
+        onMeasurementChange?.(nextMeasurement);
         return;
       }
 
@@ -807,6 +932,7 @@ export function TabletopStage({
         drawingRef.current = false;
         draftStrokeRef.current = null;
         setDraftStroke(null);
+        onFogPreviewChange?.(null);
         return;
       }
 
@@ -845,6 +971,7 @@ export function TabletopStage({
         const nextStroke = { ...current, points: [start, end] };
         draftStrokeRef.current = nextStroke;
         setDraftStroke(nextStroke);
+        onFogPreviewChange?.(nextStroke);
         return;
       }
 
@@ -857,8 +984,16 @@ export function TabletopStage({
       const nextStroke = { ...current, points: [...current.points, point] };
       draftStrokeRef.current = nextStroke;
       setDraftStroke(nextStroke);
+      onFogPreviewChange?.(nextStroke);
     },
-    [document.world.height, document.world.width, pointerInWorld],
+    [
+      document.world.height,
+      document.world.width,
+      onFogPreviewChange,
+      onMeasurementChange,
+      onPointerWorldChange,
+      pointerInWorld,
+    ],
   );
 
   const endDrawing = useCallback(() => {
@@ -889,6 +1024,7 @@ export function TabletopStage({
     const current = draftStrokeRef.current;
     draftStrokeRef.current = null;
     setDraftStroke(null);
+    onFogPreviewChange?.(null);
 
     if (current) {
       const points =
@@ -917,6 +1053,7 @@ export function TabletopStage({
     document.world.height,
     document.world.width,
     onAddFogStroke,
+    onFogPreviewChange,
     onViewportChange,
   ]);
 
@@ -967,6 +1104,8 @@ export function TabletopStage({
       measuringRef.current = false;
       measurementRef.current = null;
       setMeasurement(null);
+      onMeasurementChange?.(null);
+      onFogPreviewChange?.(null);
       stage.stopDrag();
 
       const bounds = stage.container().getBoundingClientRect();
@@ -1008,7 +1147,7 @@ export function TabletopStage({
       });
       pinchRef.current = { center, distance };
     },
-    [continueDrawing, onViewportChange],
+    [continueDrawing, onFogPreviewChange, onMeasurementChange, onViewportChange],
   );
 
   const cursor = rightPanning
@@ -1025,19 +1164,24 @@ export function TabletopStage({
             tool === "measure-area"
           ? "crosshair"
           : "default";
-  const displayedStrokes = draftStroke
-    ? [...document.fog.strokes, draftStroke]
+  const displayedFogPreview = draftStroke ?? fogPreviewOverlay;
+  const displayedStrokes = displayedFogPreview
+    ? [...document.fog.strokes, displayedFogPreview]
     : document.fog.strokes;
+  const displayedMeasurement = measurement ?? measurementOverlay;
   const measurementDetails = useMemo(() => {
-    if (!measurement) {
+    if (!displayedMeasurement) {
       return null;
     }
 
-    const bounds = boundsFromPoints([measurement.start, measurement.end]);
-    if (measurement.mode === "distance") {
+    const bounds = boundsFromPoints([
+      displayedMeasurement.start,
+      displayedMeasurement.end,
+    ]);
+    if (displayedMeasurement.mode === "distance") {
       const distance = Math.hypot(
-        measurement.end.x - measurement.start.x,
-        measurement.end.y - measurement.start.y,
+        displayedMeasurement.end.x - displayedMeasurement.start.x,
+        displayedMeasurement.end.y - displayedMeasurement.start.y,
       );
       return {
         ...bounds,
@@ -1057,7 +1201,11 @@ export function TabletopStage({
         height,
       )} m · ${formatMeasure(width * height)} m²`,
     };
-  }, [document.grid.metersPerCell, document.grid.size, measurement]);
+  }, [
+    displayedMeasurement,
+    document.grid.metersPerCell,
+    document.grid.size,
+  ]);
 
   return (
     <div
@@ -1065,8 +1213,19 @@ export function TabletopStage({
       className="stage-host"
       style={{ cursor }}
       data-fit-mode={fitMode}
+      data-tool={tool}
+      data-fog-shape={fogShape}
+      data-world-width={document.world.width}
+      data-world-height={document.world.height}
       data-token-count={document.tokens.length}
+      data-animated-token-count={
+        document.tokens.filter((token) => isGifImageSource(token.imageDataUrl))
+          .length
+      }
+      data-fog-stroke-count={document.fog.strokes.length}
+      data-fog-preview={displayedFogPreview?.shape ?? ""}
       data-effect-count={(effects ?? document.effects).length}
+      data-performance-mode={performanceMode ? "low" : "full"}
       data-effect-placement={effectPlacementId ?? ""}
       data-viewport-x={viewport.x.toFixed(2)}
       data-viewport-y={viewport.y.toFixed(2)}
@@ -1098,11 +1257,15 @@ export function TabletopStage({
           onMouseDown={beginInteraction}
           onMouseMove={continueDrawing}
           onMouseUp={endDrawing}
-          onMouseLeave={endDrawing}
+          onMouseLeave={() => {
+            onPointerWorldChange?.(null);
+            endDrawing();
+          }}
           onTouchStart={beginInteraction}
           onTouchMove={handleTouchMove}
           onTouchEnd={() => {
             pinchRef.current = null;
+            onPointerWorldChange?.(null);
             endDrawing();
           }}
         >
@@ -1183,6 +1346,7 @@ export function TabletopStage({
               <MemoTokenNode
                 key={token.id}
                 token={token}
+                animationFps={animationFps}
                 selected={token.id === selectedTokenId}
                 presentation={presentation}
                 tool={tool}
@@ -1294,16 +1458,16 @@ export function TabletopStage({
             })}
           </Layer>
 
-          {!presentation && measurement && measurementDetails ? (
+          {displayedMeasurement && measurementDetails ? (
             <Layer listening={false}>
-              {measurement.mode === "distance" ? (
+              {displayedMeasurement.mode === "distance" ? (
                 <>
                   <Arrow
                     points={[
-                      measurement.start.x,
-                      measurement.start.y,
-                      measurement.end.x,
-                      measurement.end.y,
+                      displayedMeasurement.start.x,
+                      displayedMeasurement.start.y,
+                      displayedMeasurement.end.x,
+                      displayedMeasurement.end.y,
                     ]}
                     stroke="#67d8ff"
                     fill="#67d8ff"
@@ -1316,8 +1480,8 @@ export function TabletopStage({
                     shadowOpacity={0.8}
                   />
                   <Circle
-                    x={measurement.start.x}
-                    y={measurement.start.y}
+                    x={displayedMeasurement.start.x}
+                    y={displayedMeasurement.start.y}
                     radius={5 / viewport.scale}
                     fill="#06141d"
                     stroke="#67d8ff"
@@ -1389,6 +1553,7 @@ export function TabletopStage({
             effects={effects ?? document.effects}
             worldWidth={document.world.width}
             worldHeight={document.world.height}
+            performanceMode={performanceMode}
           />
         </Suspense>
       ) : null}

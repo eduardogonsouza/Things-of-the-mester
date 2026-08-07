@@ -79,7 +79,9 @@ async function assertPanelDoesNotCoverStage(page, panelSelector, panelName) {
 }
 
 async function worldPointOnScreen(page, point) {
-  return page.locator(".stage-host").evaluate((stage, worldPoint) => {
+  return page
+    .locator(".canvas-area > .stage-host")
+    .evaluate((stage, worldPoint) => {
     const bounds = stage.getBoundingClientRect();
     const viewportX = Number(stage.getAttribute("data-viewport-x"));
     const viewportY = Number(stage.getAttribute("data-viewport-y"));
@@ -88,7 +90,68 @@ async function worldPointOnScreen(page, point) {
       x: bounds.left + viewportX + worldPoint.x * viewportScale,
       y: bounds.top + viewportY + worldPoint.y * viewportScale,
     };
-  }, point);
+    }, point);
+}
+
+async function visibleWorldGesture(page, horizontalOffset = 0) {
+  return page.locator(".stage-host").evaluate((stage, offset) => {
+    const bounds = stage.getBoundingClientRect();
+    const viewportX = Number(stage.getAttribute("data-viewport-x"));
+    const viewportY = Number(stage.getAttribute("data-viewport-y"));
+    const scale = Number(stage.getAttribute("data-viewport-scale"));
+    const worldWidth = Number(stage.getAttribute("data-world-width"));
+    const worldHeight = Number(stage.getAttribute("data-world-height"));
+    const visible = {
+      left: Math.max(0, -viewportX / scale),
+      top: Math.max(0, -viewportY / scale),
+      right: Math.min(worldWidth, (bounds.width - viewportX) / scale),
+      bottom: Math.min(worldHeight, (bounds.height - viewportY) / scale),
+    };
+    const width = visible.right - visible.left;
+    const height = visible.bottom - visible.top;
+    const start = {
+      x: visible.left + width * (0.4 + offset),
+      y: visible.top + height * 0.4,
+    };
+    const end = {
+      x: start.x + Math.min(180, width * 0.14),
+      y: start.y + Math.min(180, height * 0.18),
+    };
+    const toScreen = (point) => ({
+      x: bounds.left + viewportX + point.x * scale,
+      y: bounds.top + viewportY + point.y * scale,
+    });
+    return { start: toScreen(start), end: toScreen(end) };
+  }, horizontalOffset);
+}
+
+async function inspectGestureTargets(page, gesture) {
+  return page.evaluate(({ start, end }) => {
+    const stage = document.querySelector(".stage-host");
+    const describe = (point) => {
+      const target = document.elementFromPoint(point.x, point.y);
+      return {
+        insideStage: Boolean(stage && target && stage.contains(target)),
+        target:
+          target instanceof HTMLElement
+            ? `${target.tagName}.${target.className}`
+            : target?.nodeName ?? "nenhum",
+      };
+    };
+    return {
+      start,
+      end,
+      startTarget: describe(start),
+      endTarget: describe(end),
+      tool: stage?.getAttribute("data-tool"),
+      shape: stage?.getAttribute("data-fog-shape"),
+      viewport: {
+        x: stage?.getAttribute("data-viewport-x"),
+        y: stage?.getAttribute("data-viewport-y"),
+        scale: stage?.getAttribute("data-viewport-scale"),
+      },
+    };
+  }, gesture);
 }
 
 async function assertStageReceivesPointer(page) {
@@ -156,6 +219,28 @@ try {
 
   await page.goto(url, { waitUntil: "networkidle" });
   await page.getByRole("heading", { name: "Comece pelo mapa" }).waitFor();
+  await page.getByRole("button", { name: "Ocultar menus" }).click();
+  await page.locator(".app-shell.menus-collapsed").waitFor();
+  assert(
+    await page.locator(".toolbar").isHidden(),
+    "A barra de ferramentas continuou visível após clicar no cubo.",
+  );
+  assert(
+    await page.locator(".scene-tabs").isHidden(),
+    "As abas de cena continuaram visíveis após clicar no cubo.",
+  );
+  await assertStageReceivesPointer(page);
+  await page.getByRole("button", { name: "Mostrar menus" }).click();
+  await page.locator(".app-shell:not(.menus-collapsed)").waitFor();
+  await page.locator(".toolbar").waitFor();
+  const performanceButton = page.getByRole("button", {
+    name: "Modo econômico",
+    exact: true,
+  });
+  if ((await performanceButton.getAttribute("aria-pressed")) !== "true") {
+    await performanceButton.click();
+  }
+  await page.locator('.stage-host[data-performance-mode="low"]').waitFor();
   const emptyScreenshot = join(tmpdir(), "mester-tabletop-empty.png");
   await page.screenshot({ path: emptyScreenshot, fullPage: true });
 
@@ -220,6 +305,10 @@ try {
   });
   const mapPng = Buffer.from(fixtureImages.map);
   const tokenPng = Buffer.from(fixtureImages.token);
+  const animatedGif = Buffer.from(
+    "R0lGODlhAQABAIAAAAAAAP///yH/C05FVFNDQVBFMi4wAwEAAAAh+QQACgAAACwAAAAAAQABAAACAkQBACH5BAAKAAAALAAAAAABAAEAAAICTAEAOw==",
+    "base64",
+  );
   await page
     .locator('input[type="file"][accept*="image/png"]')
     .first()
@@ -335,10 +424,90 @@ try {
     .locator('input[type="file"][accept*="image/png"]')
     .nth(1)
     .setInputFiles({
+      name: "token-animado.gif",
+      mimeType: "image/gif",
+      buffer: animatedGif,
+  });
+  await page.locator('.stage-host[data-animated-token-count="1"]').waitFor();
+  await page.waitForFunction(
+    () =>
+      Number(
+        document
+          .querySelector(".stage-host")
+          ?.getAttribute("data-animated-frame-version"),
+      ) >= 3,
+  );
+  const firstGifState = await page.evaluate(() => {
+    const host = document.querySelector(".stage-host");
+    const container = document.querySelector(".konvajs-content");
+    return {
+      index: host?.getAttribute("data-animated-frame-index"),
+      frame: Array.from(container?.querySelectorAll("canvas") ?? [])
+        .map((canvas) => canvas.toDataURL("image/png"))
+        .join("|"),
+    };
+  });
+  const secondGifStateHandle = await page.waitForFunction((previousIndex) => {
+    const host = document.querySelector(".stage-host");
+    const index = host?.getAttribute("data-animated-frame-index");
+    if (index === null || index === previousIndex) {
+      return false;
+    }
+    const container = document.querySelector(".konvajs-content");
+    return {
+      index,
+      frame: Array.from(container?.querySelectorAll("canvas") ?? [])
+        .map((canvas) => canvas.toDataURL("image/png"))
+        .join("|"),
+    };
+  }, firstGifState.index);
+  const secondGifState = await secondGifStateHandle.jsonValue();
+  assert(
+    firstGifState.index !== secondGifState.index &&
+      firstGifState.frame !== secondGifState.frame,
+    `O GIF mudou do quadro ${firstGifState.index} para ${secondGifState.index}, mas o canvas Konva não acompanhou a animação.`,
+  );
+  const animatedVersionBeforeSelection = Number(
+    await page
+      .locator(".stage-host")
+      .getAttribute("data-animated-frame-version"),
+  );
+  const backgroundPoint = await worldPointOnScreen(page, { x: 140, y: 140 });
+  await page.mouse.click(backgroundPoint.x, backgroundPoint.y);
+  await page
+    .getByRole("heading", { name: "Investigador" })
+    .waitFor({ state: "hidden" });
+  const animatedTokenPoint = await worldPointOnScreen(page, { x: 800, y: 500 });
+  await page.mouse.click(animatedTokenPoint.x, animatedTokenPoint.y);
+  await page.getByRole("heading", { name: "Investigador" }).waitFor();
+  const animatedVersionAfterSelection = Number(
+    await page
+      .locator(".stage-host")
+      .getAttribute("data-animated-frame-version"),
+  );
+  assert(
+    animatedVersionAfterSelection >= animatedVersionBeforeSelection,
+    "Selecionar o token reiniciou o renderizador do GIF.",
+  );
+  await page.waitForFunction(
+    (version) =>
+      Number(
+        document
+          .querySelector(".stage-host")
+          ?.getAttribute("data-animated-frame-version"),
+      ) > version,
+    animatedVersionAfterSelection,
+    { timeout: 2_000 },
+  );
+  await page
+    .locator('input[type="file"][accept*="image/png"]')
+    .nth(1)
+    .setInputFiles({
       name: "token-transparente.png",
       mimeType: "image/png",
       buffer: tokenPng,
     });
+  await page.locator('.stage-host[data-animated-token-count="0"]').waitFor();
   await page.getByLabel("Adicionar variante de token").setInputFiles({
     name: "variante-token.png",
     mimeType: "image/png",
@@ -353,8 +522,29 @@ try {
   const inspectorScreenshot = join(tmpdir(), "mester-tabletop-inspector.png");
   await page.screenshot({ path: inspectorScreenshot, fullPage: true });
 
+  await page
+    .getByRole("button", { name: "Monitor dos jogadores", exact: true })
+    .click();
+  const playerMonitor = page.locator(".player-monitor");
+  await playerMonitor.waitFor();
+  await playerMonitor.locator(".stage-host").waitFor();
+  const monitorPointerPoint = await worldPointOnScreen(page, { x: 300, y: 300 });
+  await page.mouse.move(monitorPointerPoint.x, monitorPointerPoint.y);
+  const monitorCursor = playerMonitor.locator(".player-monitor-cursor");
+  assert(
+    !(await monitorCursor.evaluate((cursor) =>
+      cursor.classList.contains("is-visible"),
+    )),
+    "O monitor mostrou o cursor da mesa do mestre em vez do cursor da janela dos jogadores.",
+  );
+  assert(
+    await playerMonitor.getByText("Prévia local", { exact: true }).isVisible(),
+    "O monitor não informou que estava exibindo a prévia local.",
+  );
   const playerPagePromise = page.context().waitForEvent("page");
-  await page.getByRole("button", { name: "Jogadores", exact: true }).click();
+  await playerMonitor
+    .getByRole("button", { name: "Abrir tela dos jogadores" })
+    .click();
   const playerPage = await playerPagePromise;
   playerPage.on("pageerror", (error) =>
     browserErrors.push(error.stack || error.message),
@@ -366,6 +556,35 @@ try {
   });
   await playerPage.waitForLoadState("networkidle");
   await playerPage.locator('.player-view[data-token-count="1"]').waitFor();
+  await page.locator('.player-monitor[data-connected="true"]').waitFor();
+  await playerMonitor.getByText("Ao vivo", { exact: true }).waitFor();
+  const playerStageBounds = await playerPage
+    .locator(".player-view > .stage-host")
+    .boundingBox();
+  assert(playerStageBounds, "A mesa dos jogadores não foi encontrada.");
+  await playerPage.mouse.move(
+    playerStageBounds.x + playerStageBounds.width * 0.34,
+    playerStageBounds.y + playerStageBounds.height * 0.38,
+  );
+  await page.waitForFunction(
+    () =>
+      document
+        .querySelector(".player-monitor-cursor")
+        ?.classList.contains("is-visible") === true,
+  );
+  assert(
+    (await monitorCursor.getAttribute("style"))?.includes("translate3d"),
+    "O cursor da janela dos jogadores não foi posicionado dentro da miniatura.",
+  );
+  const playerMonitorScreenshot = join(
+    tmpdir(),
+    "mester-tabletop-player-monitor.png",
+  );
+  await page.screenshot({ path: playerMonitorScreenshot, fullPage: true });
+  await playerMonitor
+    .getByRole("button", { name: "Fechar monitor dos jogadores" })
+    .click();
+  await playerMonitor.waitFor({ state: "hidden" });
   await playerPage.locator('.stage-host[data-fit-mode="cover"]').waitFor();
   await playerPage.locator('.stage-host[data-effect-count="12"]').waitFor();
   await playerPage.locator(".pixi-effects-overlay canvas").waitFor();
@@ -475,7 +694,6 @@ try {
   await page.getByLabel("Nome da cena 1").waitFor();
   const playerScreenshot = join(tmpdir(), "mester-tabletop-players.png");
   await playerPage.screenshot({ path: playerScreenshot, fullPage: true });
-  await playerPage.close();
 
   const stageHost = page.locator(".stage-host");
   const viewportBeforeRightPan =
@@ -511,6 +729,12 @@ try {
     (await stageHost.getAttribute("data-measurement"))?.endsWith(" m"),
     "A trena não produziu uma medição.",
   );
+  await playerPage.waitForFunction(() =>
+    document
+      .querySelector(".stage-host")
+      ?.getAttribute("data-measurement")
+      ?.endsWith(" m"),
+  );
 
   await page.getByRole("button", { name: "Medir área (A)" }).click();
   await page.mouse.move(
@@ -528,40 +752,61 @@ try {
     (await stageHost.getAttribute("data-measurement"))?.includes("m²"),
     "A ferramenta de área não produziu uma medição.",
   );
+  await playerPage.locator('.stage-host[data-measurement*="m²"]').waitFor();
 
   await page.getByRole("button", { name: "Ocultar (F)" }).click();
   await page.getByRole("button", { name: "Retângulo" }).click();
+  await page
+    .locator('.stage-host[data-tool="fog-hide"][data-fog-shape="rectangle"]')
+    .waitFor();
   const stage = page.locator(".konvajs-content");
   await stage.waitFor();
   const bounds = await stage.boundingBox();
   assert(bounds, "A área da mesa não foi encontrada.");
+  const rectangle = await visibleWorldGesture(page, 0);
+  const rectangleTargets = await inspectGestureTargets(page, rectangle);
+  assert(
+    rectangleTargets.startTarget.insideStage &&
+      rectangleTargets.endTarget.insideStage,
+    `O menu flutuante bloqueou o gesto retangular: ${JSON.stringify(rectangleTargets)}.`,
+  );
   await page.keyboard.down("Shift");
-  await page.mouse.move(
-    bounds.x + bounds.width * 0.46,
-    bounds.y + bounds.height * 0.48,
-  );
+  await page.mouse.move(rectangle.start.x, rectangle.start.y);
   await page.mouse.down();
-  await page.mouse.move(
-    bounds.x + bounds.width * 0.58,
-    bounds.y + bounds.height * 0.6,
-    { steps: 12 },
-  );
+  await page.mouse.move(rectangle.end.x, rectangle.end.y, { steps: 12 });
+  await playerPage.locator('.stage-host[data-fog-preview="rectangle"]').waitFor();
   await page.mouse.up();
   await page.keyboard.up("Shift");
+  await page.waitForTimeout(250);
+  assert(
+    (await page.locator(".stage-host").getAttribute("data-fog-stroke-count")) ===
+      "1",
+    `A névoa retangular não foi criada: ${JSON.stringify(rectangleTargets)}.`,
+  );
 
   await page.getByRole("button", { name: "Revelar (R)" }).click();
   await page.getByRole("button", { name: "Círculo" }).click();
-  await page.mouse.move(
-    bounds.x + bounds.width * 0.51,
-    bounds.y + bounds.height * 0.51,
+  await page
+    .locator('.stage-host[data-tool="fog-reveal"][data-fog-shape="ellipse"]')
+    .waitFor();
+  const ellipse = await visibleWorldGesture(page, 0.15);
+  const ellipseTargets = await inspectGestureTargets(page, ellipse);
+  assert(
+    ellipseTargets.startTarget.insideStage && ellipseTargets.endTarget.insideStage,
+    `O menu flutuante bloqueou o gesto elíptico: ${JSON.stringify(ellipseTargets)}.`,
   );
+  await page.mouse.move(ellipse.start.x, ellipse.start.y);
   await page.mouse.down();
-  await page.mouse.move(
-    bounds.x + bounds.width * 0.56,
-    bounds.y + bounds.height * 0.6,
-    { steps: 8 },
-  );
+  await page.mouse.move(ellipse.end.x, ellipse.end.y, { steps: 8 });
+  await playerPage.locator('.stage-host[data-fog-preview="ellipse"]').waitFor();
   await page.mouse.up();
+  await page.waitForTimeout(250);
+  assert(
+    (await page.locator(".stage-host").getAttribute("data-fog-stroke-count")) ===
+      "2",
+    `A névoa elíptica não foi criada: ${JSON.stringify(ellipseTargets)}.`,
+  );
+  await playerPage.close();
   await page.waitForTimeout(700);
 
   const saved = await page.evaluate(
@@ -790,6 +1035,7 @@ try {
         emptyScreenshot,
         variantScreenshot,
         inspectorScreenshot,
+        playerMonitorScreenshot,
         playerScreenshot,
         menuScreenshot,
         dialogScreenshot,
@@ -800,7 +1046,10 @@ try {
         mountedLibraryCards,
         checks: [
           "render",
+          "cube menu collapse",
           "background upload",
+          "animated GIF token canvas redraw",
+          "animated GIF remains active during token selection",
           "token image variants",
           "token transparency and mirroring",
           "Pixi effects overlay and pointer passthrough",
@@ -813,10 +1062,14 @@ try {
           "live token dragging",
           "dragging selected and unselected tokens",
           "non-overlapping inspector and library panels",
+          "floating live player monitor",
+          "player-window cursor in player monitor",
           "live player window",
           "player view cover",
           "right-button pan",
           "distance and area measurement",
+          "live player measurement and fog previews",
+          "low-power rendering mode",
           "rectangle and ellipse fog",
           "shadcn menu and confirmation dialog",
           "IndexedDB",

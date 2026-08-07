@@ -17,6 +17,7 @@ interface PixiEffectsOverlayProps {
   effects: SceneEffect[];
   worldWidth: number;
   worldHeight: number;
+  performanceMode?: boolean;
 }
 
 function PixiEffectsOverlayInner({
@@ -26,6 +27,7 @@ function PixiEffectsOverlayInner({
   effects,
   worldWidth,
   worldHeight,
+  performanceMode = false,
 }: PixiEffectsOverlayProps) {
   const hostRef = useRef<HTMLDivElement | null>(null);
   const worldRef = useRef<Container | null>(null);
@@ -33,6 +35,7 @@ function PixiEffectsOverlayInner({
     width,
     height,
     backgroundAlpha: 0,
+    lowPower: performanceMode,
   });
 
   useEffect(() => {
@@ -113,7 +116,7 @@ function PixiEffectsOverlayInner({
         destroyEffectContainer(container);
       }
     };
-  }, [app, effects, ready, worldHeight, worldWidth]);
+  }, [app, effects, performanceMode, ready, worldHeight, worldWidth]);
 
   return (
     <div
