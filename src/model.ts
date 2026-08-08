@@ -178,6 +178,7 @@ export interface TabletopDocument {
 export const WORLD_WIDTH = 1600 as const;
 export const WORLD_HEIGHT = 1000 as const;
 export const MAX_EFFECTS_PER_SCENE = 20;
+export const MAX_TOKEN_IMAGE_VARIANTS = 9;
 
 export const EFFECT_DEFAULTS: Record<
   SceneEffectType,
@@ -777,11 +778,13 @@ function normalizeTokenLibraryItem(
     return null;
   }
 
+  const imageDataUrl = readImageDataUrl(input.imageDataUrl);
+
   return {
     id: readUniqueId(input.id, `library-${index + 1}`, usedIds),
     name: readText(input.name, `Token ${index + 1}`),
-    imageDataUrl: readImageDataUrl(input.imageDataUrl),
-    variants: readStringArray(input.variants),
+    imageDataUrl,
+    variants: normalizeTokenImageVariants(imageDataUrl, input.variants),
     color: readColor(input.color, "#e7684b"),
     frame: readTokenFrame(input.frame, "circle"),
     opacity: readBoundedNumber(input.opacity, 1, 0.1, 1),
@@ -804,6 +807,7 @@ function normalizeToken(
 
   const size = readBoundedNumber(input.size, 80, 12, 600);
   const id = readUniqueId(input.id, `token-${index + 1}`, usedIds);
+  const imageDataUrl = readImageDataUrl(input.imageDataUrl);
 
   return {
     id,
@@ -813,8 +817,8 @@ function normalizeToken(
     size,
     rotation: normalizeRotation(readFiniteNumber(input.rotation, 0)),
     color: readColor(input.color, "#e7684b"),
-    imageDataUrl: readImageDataUrl(input.imageDataUrl),
-    variants: readStringArray(input.variants),
+    imageDataUrl,
+    variants: normalizeTokenImageVariants(imageDataUrl, input.variants),
     visible: readBoolean(input.visible, true),
     locked: readBoolean(input.locked, false),
     opacity: readBoundedNumber(input.opacity, 1, 0.1, 1),
@@ -1127,12 +1131,44 @@ function normalizeRotation(value: number): number {
   return normalized < 0 ? normalized + 360 : normalized;
 }
 
-function readStringArray(value: unknown): string[] {
-  if (!Array.isArray(value)) {
-    return [];
+function normalizeTokenImageVariants(
+  imageDataUrl: string | null,
+  value: unknown,
+): string[] {
+  const variants: string[] = [];
+  const seen = new Set<string>();
+
+  if (Array.isArray(value)) {
+    for (const item of value) {
+      const variant = readImageDataUrl(
+        typeof item === "string" ? item.trim() : item,
+      );
+      if (variant !== null && !seen.has(variant)) {
+        variants.push(variant);
+        seen.add(variant);
+      }
+    }
   }
-  return value
-    .map((item) => (typeof item === "string" ? item.trim() : ""))
-    .filter((item) => item.length > 0)
-    .slice(0, 10); // Limit number of variants for safety
+
+  if (imageDataUrl !== null && !seen.has(imageDataUrl)) {
+    variants.unshift(imageDataUrl);
+  }
+
+  if (variants.length <= MAX_TOKEN_IMAGE_VARIANTS) {
+    return variants;
+  }
+
+  const activeVariantIndex =
+    imageDataUrl === null ? -1 : variants.indexOf(imageDataUrl);
+  if (
+    imageDataUrl !== null &&
+    activeVariantIndex >= MAX_TOKEN_IMAGE_VARIANTS
+  ) {
+    return [
+      ...variants.slice(0, MAX_TOKEN_IMAGE_VARIANTS - 1),
+      imageDataUrl,
+    ];
+  }
+
+  return variants.slice(0, MAX_TOKEN_IMAGE_VARIANTS);
 }

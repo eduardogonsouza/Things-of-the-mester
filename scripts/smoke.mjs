@@ -330,13 +330,31 @@ try {
     tokenContext.arc(80, 63, 18, 0, Math.PI * 2);
     tokenContext.fill();
 
+    const tokenVariant = document.createElement("canvas");
+    tokenVariant.width = 160;
+    tokenVariant.height = 160;
+    const tokenVariantContext = tokenVariant.getContext("2d");
+    tokenVariantContext.fillStyle = "rgba(0, 0, 0, 0)";
+    tokenVariantContext.clearRect(0, 0, 160, 160);
+    tokenVariantContext.fillStyle = "#527bd9";
+    tokenVariantContext.beginPath();
+    tokenVariantContext.arc(80, 80, 62, 0, Math.PI * 2);
+    tokenVariantContext.fill();
+    tokenVariantContext.strokeStyle = "#dce8ff";
+    tokenVariantContext.lineWidth = 7;
+    tokenVariantContext.stroke();
+    tokenVariantContext.fillStyle = "#172344";
+    tokenVariantContext.fillRect(52, 52, 56, 56);
+
     return {
       map: await toBytes(map),
       token: await toBytes(token),
+      tokenVariant: await toBytes(tokenVariant),
     };
   });
   const mapPng = Buffer.from(fixtureImages.map);
   const tokenPng = Buffer.from(fixtureImages.token);
+  const tokenVariantPng = Buffer.from(fixtureImages.tokenVariant);
   const animatedGif = Buffer.from(
     "R0lGODlhAQABAIAAAAAAAP///yH/C05FVFNDQVBFMi4wAwEAAAAh+QQACgAAACwAAAAAAQABAAACAkQBACH5BAAKAAAALAAAAAABAAEAAAICTAEAOw==",
     "base64",
@@ -546,12 +564,44 @@ try {
       buffer: tokenPng,
     });
   await page.locator('.stage-host[data-animated-token-count="0"]').waitFor();
+  await page.getByText("1/9", { exact: true }).waitFor();
+  await page.getByRole("button", { name: "Aplicar variante 1" }).waitFor();
   await page.getByLabel("Adicionar variante de token").setInputFiles({
     name: "variante-token.png",
     mimeType: "image/png",
-    buffer: tokenPng,
+    buffer: tokenVariantPng,
   });
-  await page.getByRole("button", { name: "Aplicar variante 1" }).waitFor();
+  await page.getByText("2/9", { exact: true }).waitFor();
+  await page.getByRole("button", { name: "Aplicar variante 2" }).waitFor();
+  const variantSources = await page
+    .locator(".inspector .token-variant-preview img")
+    .evaluateAll((images) => images.map((image) => image.getAttribute("src")));
+  assert(
+    variantSources.length === 2 && variantSources[0] !== variantSources[1],
+    "A imagem inicial e a imagem adicional não foram salvas como variantes distintas.",
+  );
+  assert(
+    (await page
+      .locator(".inspector .token-preview img")
+      .getAttribute("src")) === variantSources[0],
+    "A primeira imagem não ficou associada à variante 1.",
+  );
+  await page.keyboard.press("2");
+  await page.waitForFunction(
+    (source) =>
+      document
+        .querySelector(".inspector .token-preview img")
+        ?.getAttribute("src") === source,
+    variantSources[1],
+  );
+  await page.keyboard.press("1");
+  await page.waitForFunction(
+    (source) =>
+      document
+        .querySelector(".inspector .token-preview img")
+        ?.getAttribute("src") === source,
+    variantSources[0],
+  );
   const variantScreenshot = join(tmpdir(), "mester-tabletop-variants.png");
   await page.screenshot({ path: variantScreenshot, fullPage: true });
   await page.getByRole("button", { name: "Transparente" }).click();
@@ -710,10 +760,47 @@ try {
   await playerPage.locator('.player-view[data-token-count="0"]').waitFor();
   await page.getByRole("heading", { name: "Biblioteca" }).waitFor();
   await page
-    .getByRole("button", { name: "Colocar Investigador na mesa" })
+    .locator(".library-card-select")
+    .filter({ hasText: "Investigador" })
     .click();
+  const libraryEditor = page.locator(
+    '.library-editor[aria-label="Editar token salvo"]',
+  );
+  await libraryEditor.waitFor();
+  await libraryEditor
+    .getByRole("button", { name: "Aplicar variante 1" })
+    .waitFor();
+  await libraryEditor
+    .getByRole("button", { name: "Aplicar variante 2" })
+    .waitFor();
+  const libraryVariantChooserPromise = page.waitForEvent("filechooser");
+  await libraryEditor
+    .getByRole("button", {
+      name: "Adicionar variante de imagem à biblioteca",
+    })
+    .click();
+  const libraryVariantChooser = await libraryVariantChooserPromise;
+  await libraryVariantChooser.setFiles({
+    name: "variante-biblioteca.gif",
+    mimeType: "image/gif",
+    buffer: animatedGif,
+  });
+  await libraryEditor
+    .getByRole("button", { name: "Aplicar variante 3" })
+    .waitFor();
+  const libraryVariantSources = await libraryEditor
+    .locator(".token-variant-preview img")
+    .evaluateAll((images) => images.map((image) => image.getAttribute("src")));
+  assert(
+    libraryVariantSources.length === 3 &&
+      JSON.stringify(libraryVariantSources.slice(0, 2)) ===
+        JSON.stringify(variantSources),
+    "A biblioteca não preservou nem permitiu ampliar as variantes do token guardado.",
+  );
+  await page.getByRole("button", { name: "Colocar na mesa", exact: true }).click();
   await playerPage.locator('.player-view[data-token-count="1"]').waitFor();
   await page.getByRole("heading", { name: "Investigador" }).waitFor();
+  await page.getByRole("button", { name: "Aplicar variante 3" }).waitFor();
 
   await page.getByRole("button", { name: "Duplicar", exact: true }).click();
   await playerPage.locator('.player-view[data-token-count="2"]').waitFor();
@@ -954,8 +1041,20 @@ try {
     "A biblioteca de tokens não foi persistida.",
   );
   assert(
+    saved?.tokenLibrary?.[0]?.variants?.length === 3 &&
+      saved.tokenLibrary[0].variants[0] ===
+        saved.tokenLibrary[0].imageDataUrl &&
+      new Set(saved.tokenLibrary[0].variants).size === 3,
+    "As variantes do token não foram persistidas na biblioteca na ordem correta.",
+  );
+  assert(
     saved?.tokens?.[0]?.libraryId === saved?.tokenLibrary?.[0]?.id,
     "A ligação do token com a biblioteca não foi persistida.",
+  );
+  assert(
+    JSON.stringify(saved?.tokens?.[0]?.variants) ===
+      JSON.stringify(saved?.tokenLibrary?.[0]?.variants),
+    "As variantes do token recolocado divergem da biblioteca.",
   );
   assert(
     saved?.objectLibrary?.length === 1 &&
@@ -1029,6 +1128,15 @@ try {
 
   await page.reload({ waitUntil: "networkidle" });
   await page.locator('.stage-host[data-token-count="1"]').waitFor();
+  const reloadedTokenPoint = await worldPointOnScreen(page, {
+    x: saved.tokens[0].x,
+    y: saved.tokens[0].y,
+  });
+  await page.mouse.click(reloadedTokenPoint.x, reloadedTokenPoint.y);
+  await page.getByRole("heading", { name: "Investigador" }).waitFor();
+  await page.getByRole("button", { name: "Aplicar variante 1" }).waitFor();
+  await page.getByRole("button", { name: "Aplicar variante 3" }).waitFor();
+  await page.getByRole("button", { name: "Fechar propriedades" }).click();
   await page.getByRole("button", { name: "Mais opções" }).click();
   const menuScreenshot = join(tmpdir(), "mester-tabletop-menu.png");
   await page.screenshot({ path: menuScreenshot, fullPage: true });

@@ -62,7 +62,7 @@ No modo **Selecionar**, clique em um token para abrir suas propriedades. Tokens 
 O painel do token permite alterar:
 
 - nome;
-- imagem principal e até nove variantes acessíveis pela interface;
+- até nove imagens ordenadas, com a primeira imagem ocupando a variante 1;
 - cor do marcador;
 - moldura circular, quadrada ou transparente;
 - opacidade;
@@ -167,7 +167,7 @@ A criação de uma mesa vazia entra no histórico e pode ser desfeita na sessão
 | `G` | Exibir ou ocultar a grade. |
 | `D` | Duplicar o token ou objeto selecionado. |
 | `L` | Bloquear ou desbloquear a entidade selecionada. |
-| `1` a `9` | Aplicar a variante correspondente ao token selecionado. |
+| `1` a `9` | Aplicar a imagem correspondente ao token selecionado; a primeira imagem usa a tecla `1`. |
 | `Espaço` | Ativar temporariamente o deslocamento da visualização. |
 | `Delete` ou `Backspace` | Excluir o token ou objeto selecionado. |
 | `Ctrl+S` ou `Command+S` | Exportar a mesa para um arquivo JSON. |

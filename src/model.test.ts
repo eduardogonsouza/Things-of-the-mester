@@ -2,9 +2,10 @@ import { describe, expect, it } from "vitest";
 
 import {
   EFFECT_DEFAULTS,
+  MAX_EFFECTS_PER_SCENE,
+  MAX_TOKEN_IMAGE_VARIANTS,
   WORLD_HEIGHT,
   WORLD_WIDTH,
-  MAX_EFFECTS_PER_SCENE,
   clamp,
   createBlankScene,
   createInitialDocument,
@@ -348,6 +349,108 @@ describe("normalizeImportedDocument", () => {
     expect(document.grid.metersPerCell).toBe(1.5);
   });
 
+  it("counts an isolated main image as the first token variant", () => {
+    const mainImage = "data:image/png;base64,MAIN";
+    const document = normalizeImportedDocument({
+      tokens: [{ id: "token", imageDataUrl: mainImage }],
+      tokenLibrary: [{ id: "library-token", imageDataUrl: mainImage }],
+    });
+
+    expect(document.tokens[0].imageDataUrl).toBe(mainImage);
+    expect(document.tokens[0].variants).toEqual([mainImage]);
+    expect(document.tokenLibrary[0].imageDataUrl).toBe(mainImage);
+    expect(document.tokenLibrary[0].variants).toEqual([mainImage]);
+  });
+
+  it("prepends a legacy main image that is absent from its variants", () => {
+    const mainImage = "data:image/png;base64,MAIN";
+    const firstExtra = "data:image/png;base64,FIRST";
+    const secondExtra = "data:image/png;base64,SECOND";
+    const document = normalizeImportedDocument({
+      tokens: [
+        {
+          id: "token",
+          imageDataUrl: mainImage,
+          variants: [firstExtra, secondExtra],
+        },
+      ],
+      tokenLibrary: [
+        {
+          id: "library-token",
+          imageDataUrl: mainImage,
+          variants: [firstExtra, secondExtra],
+        },
+      ],
+    });
+    const expected = [mainImage, firstExtra, secondExtra];
+
+    expect(document.tokens[0].variants).toEqual(expected);
+    expect(document.tokenLibrary[0].variants).toEqual(expected);
+  });
+
+  it("preserves variant order when the current image is already present", () => {
+    const firstImage = "data:image/png;base64,FIRST";
+    const currentImage = "data:image/png;base64,CURRENT";
+    const lastImage = "data:image/png;base64,LAST";
+    const variants = [firstImage, currentImage, lastImage];
+    const document = normalizeImportedDocument({
+      tokens: [{ id: "token", imageDataUrl: currentImage, variants }],
+      tokenLibrary: [
+        { id: "library-token", imageDataUrl: currentImage, variants },
+      ],
+    });
+
+    expect(document.tokens[0].variants).toEqual(variants);
+    expect(document.tokenLibrary[0].variants).toEqual(variants);
+  });
+
+  it("limits normalized token variants while retaining the main image", () => {
+    const mainImage = "data:image/png;base64,MAIN";
+    const extras = Array.from(
+      { length: MAX_TOKEN_IMAGE_VARIANTS + 2 },
+      (_, index) => `data:image/png;base64,EXTRA${index}`,
+    );
+    const document = normalizeImportedDocument({
+      tokens: [{ id: "token", imageDataUrl: mainImage, variants: extras }],
+      tokenLibrary: [
+        { id: "library-token", imageDataUrl: mainImage, variants: extras },
+      ],
+    });
+    const expected = [
+      mainImage,
+      ...extras.slice(0, MAX_TOKEN_IMAGE_VARIANTS - 1),
+    ];
+
+    expect(document.tokens[0].variants).toEqual(expected);
+    expect(document.tokenLibrary[0].variants).toEqual(expected);
+    expect(expected).toHaveLength(MAX_TOKEN_IMAGE_VARIANTS);
+  });
+
+  it("filters invalid and duplicate token variant data URLs", () => {
+    const firstImage = "data:image/png;base64,FIRST";
+    const currentImage = "data:image/webp;base64,CURRENT";
+    const lastImage = "data:image/gif;base64,LAST";
+    const variants = [
+      "not-an-image",
+      firstImage,
+      firstImage,
+      `  ${currentImage}  `,
+      null,
+      "https://example.com/token.png",
+      lastImage,
+    ];
+    const document = normalizeImportedDocument({
+      tokens: [{ id: "token", imageDataUrl: currentImage, variants }],
+      tokenLibrary: [
+        { id: "library-token", imageDataUrl: currentImage, variants },
+      ],
+    });
+    const expected = [firstImage, currentImage, lastImage];
+
+    expect(document.tokens[0].variants).toEqual(expected);
+    expect(document.tokenLibrary[0].variants).toEqual(expected);
+  });
+
   it("retains valid advanced token settings and clamps opacity", () => {
     const document = normalizeImportedDocument({
       tokens: [
@@ -533,7 +636,7 @@ describe("normalizeImportedDocument", () => {
         id: "wolf",
         name: "Lobo",
         imageDataUrl: "data:image/png;base64,AAAA",
-        variants: [],
+        variants: ["data:image/png;base64,AAAA"],
         color: "#aabbcc",
         frame: "square",
         opacity: 0.1,

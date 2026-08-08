@@ -55,8 +55,8 @@ Os campos `background`, `grid`, `objects`, `tokens`, `fog` e `effects` na raiz s
 | `size` | number | Dimensão de 12 a 600 após normalização. |
 | `rotation` | number | Rotação normalizada no intervalo de 0 a menos de 360 graus. |
 | `color` | string | Cor hexadecimal do marcador ou da moldura. |
-| `imageDataUrl` | string ou `null` | Imagem principal incorporada. |
-| `variants` | string[] | Data URLs alternativas; no máximo dez são normalizadas. |
+| `imageDataUrl` | string ou `null` | Imagem ativa incorporada. Quando preenchida, também pertence a `variants`. |
+| `variants` | string[] | Lista ordenada de até nove Data URLs; a primeira imagem ocupa o índice 0 e a tecla `1`. |
 | `visible` | boolean | Define a presença na visão dos jogadores. |
 | `locked` | boolean | Impede transformação direta na mesa. |
 | `opacity` | number | Valor entre 0,1 e 1. |
@@ -143,7 +143,7 @@ Cada `TabletopScene` contém `id`, `name`, `world`, `background`, `grid`, `objec
 | Traços de névoa | 5.000 por cena |
 | Efeitos visuais | 20 por cena |
 | Pontos por traço | 20.000 |
-| Variantes por token | 10 |
+| Variantes por token | 9 |
 | Texto normalizado | 160 caracteres |
 
 Os controles da interface podem impor limites menores, como 48 caracteres para nomes de cenas, tokens e objetos e 64 para o título da mesa.

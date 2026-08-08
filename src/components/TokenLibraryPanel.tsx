@@ -16,7 +16,10 @@ import { ScrollArea } from "@/components/ui/scroll-area";
 import { Slider } from "@/components/ui/slider";
 import { Switch } from "@/components/ui/switch";
 import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group";
-import type { TokenLibraryItem } from "../model";
+import {
+  MAX_TOKEN_IMAGE_VARIANTS,
+  type TokenLibraryItem,
+} from "../model";
 import {
   CloseIcon,
   ImageIcon,
@@ -36,6 +39,7 @@ export interface TokenLibraryPanelProps {
   onPlace: (id: string) => void;
   onDelete: (id: string) => void;
   onChooseImage: (id: string) => void;
+  onChooseVariant: (id: string) => void;
 }
 
 function initials(name: string): string {
@@ -136,6 +140,7 @@ export function TokenLibraryPanel({
   onPlace,
   onDelete,
   onChooseImage,
+  onChooseVariant,
 }: TokenLibraryPanelProps) {
   const [query, setQuery] = useState("");
   const [columns, setColumns] = useState(2);
@@ -437,6 +442,78 @@ export function TokenLibraryPanel({
                   </Button>
                 ) : null}
               </div>
+            </div>
+
+            <div className="field library-variants-field">
+              <div className="field-heading">
+                <span>Variantes de imagem</span>
+                <small>
+                  {selectedItem.variants.length}/{MAX_TOKEN_IMAGE_VARIANTS}
+                </small>
+              </div>
+              <div className="token-variants">
+                {selectedItem.variants.map((variantUrl, index) => {
+                  const active = selectedItem.imageDataUrl === variantUrl;
+
+                  return (
+                    <div key={index} className="token-variant">
+                      <Button
+                        type="button"
+                        variant="ghost"
+                        className={`token-variant-preview${
+                          active ? " is-active" : ""
+                        }`}
+                        aria-label={`Aplicar variante ${index + 1}`}
+                        aria-pressed={active}
+                        title={`Aplicar variante ${index + 1}`}
+                        onClick={() =>
+                          onPatch(selectedItem.id, { imageDataUrl: variantUrl })
+                        }
+                      >
+                        <img src={variantUrl} alt="" />
+                        <kbd>{index + 1}</kbd>
+                      </Button>
+                      <Button
+                        type="button"
+                        variant="destructive"
+                        size="icon-xs"
+                        className="token-variant-remove"
+                        aria-label={`Remover variante ${index + 1}`}
+                        title={`Remover variante ${index + 1}`}
+                        onClick={() => {
+                          const variants = selectedItem.variants.filter(
+                            (_, variantIndex) => variantIndex !== index,
+                          );
+
+                          onPatch(selectedItem.id, {
+                            variants,
+                            ...(active
+                              ? { imageDataUrl: variants[0] ?? null }
+                              : {}),
+                          });
+                        }}
+                      >
+                        <CloseIcon size={12} />
+                      </Button>
+                    </div>
+                  );
+                })}
+                {selectedItem.variants.length < MAX_TOKEN_IMAGE_VARIANTS ? (
+                  <Button
+                    type="button"
+                    variant="ghost"
+                    className="token-variant-add"
+                    aria-label="Adicionar variante de imagem à biblioteca"
+                    onClick={() => onChooseVariant(selectedItem.id)}
+                  >
+                    <PlusIcon size={18} />
+                    <span>Adicionar</span>
+                  </Button>
+                ) : null}
+              </div>
+              <small className="field-hint variant-hint">
+                Use as teclas de 1 a 9 para aplicar uma variante na mesa.
+              </small>
             </div>
 
             <Label className="field library-name-field">

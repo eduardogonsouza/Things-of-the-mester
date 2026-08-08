@@ -90,6 +90,7 @@ import {
   createInitialDocument,
   EFFECT_DEFAULTS,
   MAX_EFFECTS_PER_SCENE,
+  MAX_TOKEN_IMAGE_VARIANTS,
   normalizeImportedDocument,
   projectScene,
   snapValue,
@@ -252,6 +253,69 @@ function libraryItemFromToken(
     mirrorX: token.mirrorX,
     mirrorY: token.mirrorY,
     showLabel: token.showLabel,
+  };
+}
+
+type TokenImageState = Pick<TokenEntity, "imageDataUrl" | "variants">;
+
+function replaceActiveTokenImage(
+  current: TokenImageState,
+  dataUrl: string,
+): TokenImageState {
+  const variants = [...current.variants];
+  const activeIndex = current.imageDataUrl
+    ? variants.indexOf(current.imageDataUrl)
+    : -1;
+
+  if (activeIndex >= 0) {
+    variants[activeIndex] = dataUrl;
+  } else {
+    variants.unshift(dataUrl);
+  }
+
+  return {
+    imageDataUrl: dataUrl,
+    variants: variants
+      .filter((variant, index) => variants.indexOf(variant) === index)
+      .slice(0, MAX_TOKEN_IMAGE_VARIANTS),
+  };
+}
+
+function appendTokenImageVariant(
+  current: TokenImageState,
+  dataUrl: string,
+): TokenImageState {
+  const variants = [...current.variants];
+  if (current.imageDataUrl && !variants.includes(current.imageDataUrl)) {
+    variants.unshift(current.imageDataUrl);
+  }
+
+  if (
+    !variants.includes(dataUrl) &&
+    variants.length < MAX_TOKEN_IMAGE_VARIANTS
+  ) {
+    variants.push(dataUrl);
+  }
+
+  return {
+    imageDataUrl: current.imageDataUrl ?? dataUrl,
+    variants,
+  };
+}
+
+function removeTokenImageVariant(
+  current: TokenImageState,
+  index: number,
+): TokenImageState {
+  const variants = [...current.variants];
+  const [removed] = variants.splice(index, 1);
+
+  return {
+    imageDataUrl:
+      removed && current.imageDataUrl === removed
+        ? (variants[0] ?? null)
+        : current.imageDataUrl,
+    variants,
   };
 }
 
@@ -490,7 +554,9 @@ function Inspector({
             <div className="field">
               <div className="field-heading">
                 <span>Variantes de imagem</span>
-                <small>{selectedToken.variants.length}/9</small>
+                <small>
+                  {selectedToken.variants.length}/{MAX_TOKEN_IMAGE_VARIANTS}
+                </small>
               </div>
               <div className="token-variants">
                 {selectedToken.variants.map((variantUrl, index) => (
@@ -519,7 +585,7 @@ function Inspector({
                     </Button>
                   </div>
                 ))}
-                {selectedToken.variants.length < 9 && (
+                {selectedToken.variants.length < MAX_TOKEN_IMAGE_VARIANTS && (
                   <Button
                     type="button"
                     variant="ghost"
@@ -1162,7 +1228,9 @@ function EditorApp() {
   const tokenInputRef = useRef<HTMLInputElement | null>(null);
   const variantInputRef = useRef<HTMLInputElement | null>(null);
   const libraryInputRef = useRef<HTMLInputElement | null>(null);
+  const libraryVariantInputRef = useRef<HTMLInputElement | null>(null);
   const libraryImageTargetRef = useRef<string | null>(null);
+  const libraryVariantTargetRef = useRef<string | null>(null);
   const objectInputRef = useRef<HTMLInputElement | null>(null);
   const objectImageTargetRef = useRef<string | null>(null);
   const importInputRef = useRef<HTMLInputElement | null>(null);
@@ -2319,7 +2387,18 @@ function EditorApp() {
 
       try {
         const dataUrl = await readImageFile(file);
-        patchToken(selectedTokenId, { imageDataUrl: dataUrl }, true);
+        const token = tabletopRef.current.tokens.find(
+          (item) => item.id === selectedTokenId,
+        );
+        if (!token) {
+          return;
+        }
+
+        patchToken(
+          selectedTokenId,
+          replaceActiveTokenImage(token, dataUrl),
+          true,
+        );
         showToast("Imagem do token atualizada.", "success");
       } catch (error) {
         showToast(
@@ -2341,15 +2420,26 @@ function EditorApp() {
 
       try {
         const dataUrl = await readImageFile(file);
-        const token = tabletop.tokens.find((t) => t.id === selectedTokenId);
-        if (token) {
-          patchToken(
-            selectedTokenId,
-            { variants: [...token.variants, dataUrl] },
-            true,
-          );
-          showToast("Variante adicionada.", "success");
+        const token = tabletopRef.current.tokens.find(
+          (item) => item.id === selectedTokenId,
+        );
+        if (!token) {
+          return;
         }
+
+        const nextImages = appendTokenImageVariant(token, dataUrl);
+        if (nextImages.variants.length === token.variants.length) {
+          showToast(
+            token.variants.includes(dataUrl)
+              ? "Essa imagem já está nas variantes."
+              : `O limite é de ${MAX_TOKEN_IMAGE_VARIANTS} variantes.`,
+            "warning",
+          );
+          return;
+        }
+
+        patchToken(selectedTokenId, nextImages, true);
+        showToast("Variante adicionada.", "success");
       } catch (error) {
         showToast(
           error instanceof Error
@@ -2359,7 +2449,7 @@ function EditorApp() {
         );
       }
     },
-    [patchToken, selectedTokenId, showToast, tabletop.tokens],
+    [patchToken, selectedTokenId, showToast],
   );
 
   const handleLibraryImageFile = useCallback(
@@ -2371,7 +2461,14 @@ function EditorApp() {
 
       try {
         const dataUrl = await readImageFile(file);
-        patchLibraryToken(itemId, { imageDataUrl: dataUrl });
+        const item = tabletopRef.current.tokenLibrary.find(
+          (entry) => entry.id === itemId,
+        );
+        if (!item) {
+          return;
+        }
+
+        patchLibraryToken(itemId, replaceActiveTokenImage(item, dataUrl));
         showToast("Imagem da biblioteca atualizada.", "success");
       } catch (error) {
         showToast(
@@ -2382,6 +2479,49 @@ function EditorApp() {
         );
       } finally {
         libraryImageTargetRef.current = null;
+      }
+    },
+    [patchLibraryToken, showToast],
+  );
+
+  const handleLibraryVariantImageFile = useCallback(
+    async (file: File) => {
+      const itemId = libraryVariantTargetRef.current;
+      if (!itemId) {
+        return;
+      }
+
+      try {
+        const dataUrl = await readImageFile(file);
+        const item = tabletopRef.current.tokenLibrary.find(
+          (entry) => entry.id === itemId,
+        );
+        if (!item) {
+          return;
+        }
+
+        const nextImages = appendTokenImageVariant(item, dataUrl);
+        if (nextImages.variants.length === item.variants.length) {
+          showToast(
+            item.variants.includes(dataUrl)
+              ? "Essa imagem já está nas variantes."
+              : `O limite é de ${MAX_TOKEN_IMAGE_VARIANTS} variantes.`,
+            "warning",
+          );
+          return;
+        }
+
+        patchLibraryToken(itemId, nextImages);
+        showToast("Variante da biblioteca adicionada.", "success");
+      } catch (error) {
+        showToast(
+          error instanceof Error
+            ? error.message
+            : "Não foi possível abrir a imagem.",
+          "error",
+        );
+      } finally {
+        libraryVariantTargetRef.current = null;
       }
     },
     [patchLibraryToken, showToast],
@@ -2781,7 +2921,11 @@ function EditorApp() {
         return;
       }
       const num = parseInt(event.key, 10);
-      if (num >= 1 && num <= 9 && selectedTokenId) {
+      if (
+        num >= 1 &&
+        num <= MAX_TOKEN_IMAGE_VARIANTS &&
+        selectedTokenId
+      ) {
         const token = tabletop.tokens.find((t) => t.id === selectedTokenId);
         if (token && token.variants.length >= num) {
           patchToken(
@@ -3557,6 +3701,11 @@ function EditorApp() {
               setSelectedLibraryId(itemId);
               libraryInputRef.current?.click();
             }}
+            onChooseVariant={(itemId) => {
+              libraryVariantTargetRef.current = itemId;
+              setSelectedLibraryId(itemId);
+              libraryVariantInputRef.current?.click();
+            }}
           />
         ) : !presentation && panel === "object-library" ? (
           <ObjectLibraryPanel
@@ -3613,9 +3762,11 @@ function EditorApp() {
                 (t) => t.id === selectedTokenId,
               );
               if (token) {
-                const newVariants = [...token.variants];
-                newVariants.splice(index, 1);
-                patchToken(token.id, { variants: newVariants }, true);
+                patchToken(
+                  token.id,
+                  removeTokenImageVariant(token, index),
+                  true,
+                );
               }
             }}
             onApplyTokenVariant={(index) => {
@@ -3710,6 +3861,22 @@ function EditorApp() {
             void handleLibraryImageFile(file);
           } else {
             libraryImageTargetRef.current = null;
+          }
+        }}
+      />
+      <input
+        ref={libraryVariantInputRef}
+        className="visually-hidden"
+        type="file"
+        aria-label="Adicionar variante à biblioteca"
+        accept="image/png,image/jpeg,image/webp,image/gif"
+        onChange={(event: ChangeEvent<HTMLInputElement>) => {
+          const file = event.target.files?.[0];
+          event.target.value = "";
+          if (file) {
+            void handleLibraryVariantImageFile(file);
+          } else {
+            libraryVariantTargetRef.current = null;
           }
         }}
       />
