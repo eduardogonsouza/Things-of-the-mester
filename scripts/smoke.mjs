@@ -82,15 +82,47 @@ async function worldPointOnScreen(page, point) {
   return page
     .locator(".canvas-area > .stage-host")
     .evaluate((stage, worldPoint) => {
-    const bounds = stage.getBoundingClientRect();
-    const viewportX = Number(stage.getAttribute("data-viewport-x"));
-    const viewportY = Number(stage.getAttribute("data-viewport-y"));
-    const viewportScale = Number(stage.getAttribute("data-viewport-scale"));
-    return {
-      x: bounds.left + viewportX + worldPoint.x * viewportScale,
-      y: bounds.top + viewportY + worldPoint.y * viewportScale,
-    };
+      const bounds = stage.getBoundingClientRect();
+      const viewportX = Number(stage.getAttribute("data-viewport-x"));
+      const viewportY = Number(stage.getAttribute("data-viewport-y"));
+      const viewportScale = Number(stage.getAttribute("data-viewport-scale"));
+      return {
+        x: bounds.left + viewportX + worldPoint.x * viewportScale,
+        y: bounds.top + viewportY + worldPoint.y * viewportScale,
+      };
     }, point);
+}
+
+async function dropImageAt(page, point, file) {
+  await page.locator(".canvas-area > .stage-host").evaluate(
+    (stage, payload) => {
+      const dataTransfer = new DataTransfer();
+      dataTransfer.items.add(
+        new File([new Uint8Array(payload.bytes)], payload.name, {
+          type: payload.mimeType,
+        }),
+      );
+      const target = document.elementFromPoint(
+        payload.point.x,
+        payload.point.y,
+      );
+      (target ?? stage).dispatchEvent(
+        new DragEvent("drop", {
+          bubbles: true,
+          cancelable: true,
+          clientX: payload.point.x,
+          clientY: payload.point.y,
+          dataTransfer,
+        }),
+      );
+    },
+    {
+      point,
+      name: file.name,
+      mimeType: file.mimeType,
+      bytes: Array.from(file.buffer),
+    },
+  );
 }
 
 async function visibleWorldGesture(page, horizontalOffset = 0) {
@@ -135,7 +167,7 @@ async function inspectGestureTargets(page, gesture) {
         target:
           target instanceof HTMLElement
             ? `${target.tagName}.${target.className}`
-            : target?.nodeName ?? "nenhum",
+            : (target?.nodeName ?? "nenhum"),
       };
     };
     return {
@@ -322,23 +354,26 @@ try {
 
   await page.getByRole("button", { name: "Efeitos", exact: true }).click();
   await page.getByRole("heading", { name: "Efeitos visuais" }).waitFor();
-  await assertPanelDoesNotCoverStage(page, ".effects-panel", "O painel de efeitos");
+  await assertPanelDoesNotCoverStage(
+    page,
+    ".effects-panel",
+    "O painel de efeitos",
+  );
   await page.getByRole("button", { name: "Adicionar efeito" }).click();
   await page.getByRole("menuitem", { name: /Chuva/ }).click();
   await page.locator('.stage-host[data-effect-count="1"]').waitFor();
   await page.locator(".pixi-effects-overlay canvas").waitFor();
   assert(
-    (await page.locator(".pixi-effects-overlay").evaluate(
-      (overlay) => getComputedStyle(overlay).pointerEvents,
-    )) === "none",
+    (await page
+      .locator(".pixi-effects-overlay")
+      .evaluate((overlay) => getComputedStyle(overlay).pointerEvents)) ===
+      "none",
     "O overlay Pixi está interceptando eventos de ponteiro.",
   );
   await page.getByRole("switch", { name: "Desativar Chuva" }).click();
   await page.waitForTimeout(250);
   if (browserErrors.length > 0) {
-    throw new Error(
-      `Erros ao desativar efeito:\n${browserErrors.join("\n")}`,
-    );
+    throw new Error(`Erros ao desativar efeito:\n${browserErrors.join("\n")}`);
   }
   await page.getByRole("switch", { name: "Ativar Chuva" }).click();
   await page.waitForTimeout(250);
@@ -366,7 +401,10 @@ try {
   await page.locator('.stage-host[data-effect-count="2"]').waitFor();
   await page.getByRole("button", { name: "Posicionar", exact: true }).click();
   const effectStageBounds = await page.locator(".stage-host").boundingBox();
-  assert(effectStageBounds, "A mesa não foi encontrada para posicionar o efeito.");
+  assert(
+    effectStageBounds,
+    "A mesa não foi encontrada para posicionar o efeito.",
+  );
   await page.mouse.click(
     effectStageBounds.x + effectStageBounds.width * 0.32,
     effectStageBounds.y + effectStageBounds.height * 0.34,
@@ -427,7 +465,7 @@ try {
       name: "token-animado.gif",
       mimeType: "image/gif",
       buffer: animatedGif,
-  });
+    });
   await page.locator('.stage-host[data-animated-token-count="1"]').waitFor();
   await page.waitForFunction(
     () =>
@@ -528,7 +566,10 @@ try {
   const playerMonitor = page.locator(".player-monitor");
   await playerMonitor.waitFor();
   await playerMonitor.locator(".stage-host").waitFor();
-  const monitorPointerPoint = await worldPointOnScreen(page, { x: 300, y: 300 });
+  const monitorPointerPoint = await worldPointOnScreen(page, {
+    x: 300,
+    y: 300,
+  });
   await page.mouse.move(monitorPointerPoint.x, monitorPointerPoint.y);
   const monitorCursor = playerMonitor.locator(".player-monitor-cursor");
   assert(
@@ -679,8 +720,66 @@ try {
   await page.getByRole("button", { name: "Excluir", exact: true }).click();
   await playerPage.locator('.player-view[data-token-count="1"]').waitFor();
 
+  await page.getByRole("button", { name: "Objeto (O)" }).click();
+  const objectPlacementPoint = await worldPointOnScreen(page, {
+    x: 1_150,
+    y: 720,
+  });
+  await dropImageAt(page, objectPlacementPoint, {
+    name: "Porta.png",
+    mimeType: "image/png",
+    buffer: tokenPng,
+  });
+  await page.getByRole("heading", { name: "Porta" }).waitFor();
+  await playerPage
+    .locator(
+      '.player-view[data-object-count="1"][data-visible-object-count="1"]',
+    )
+    .waitFor();
+  await page.getByLabel("Nome da instância").fill("Porta secreta");
+  await page.getByLabel("Largura do objeto").fill("160");
+  await page.getByRole("button", { name: "Acima", exact: true }).click();
+
+  const objectPositionBefore = await playerPage
+    .locator(".player-view")
+    .getAttribute("data-visible-object-positions");
+  const objectDragStart = {
+    x: Number(await page.getByLabel("X do objeto").inputValue()),
+    y: Number(await page.getByLabel("Y do objeto").inputValue()),
+  };
+  const objectDragPoint = await worldPointOnScreen(page, objectDragStart);
+  await page.mouse.move(objectDragPoint.x, objectDragPoint.y);
+  await page.mouse.down();
+  await page.mouse.move(objectDragPoint.x - 75, objectDragPoint.y - 45, {
+    steps: 10,
+  });
+  await playerPage.waitForFunction(
+    (before) =>
+      document
+        .querySelector(".player-view")
+        ?.getAttribute("data-visible-object-positions") !== before,
+    objectPositionBefore,
+  );
+  await page.mouse.up();
+
+  await page.getByRole("switch", { name: "Visível na apresentação" }).click();
+  await playerPage
+    .locator('.player-view[data-visible-object-count="0"]')
+    .waitFor();
+  await page.getByRole("switch", { name: "Visível na apresentação" }).click();
+  await playerPage
+    .locator('.player-view[data-visible-object-count="1"]')
+    .waitFor();
+  await page.getByRole("button", { name: "Objetos", exact: true }).click();
+  await page.getByRole("heading", { name: "Biblioteca" }).waitFor();
+  await page.getByRole("button", { name: "Editar Porta" }).waitFor();
+  await page
+    .getByRole("button", { name: "Fechar biblioteca de objetos" })
+    .click();
+
   await page.getByRole("button", { name: "Adicionar cena" }).click();
   await playerPage.locator('.player-view[data-token-count="0"]').waitFor();
+  await playerPage.locator('.player-view[data-object-count="0"]').waitFor();
   await page.getByLabel("Nome da cena 2").fill("Masmorra");
   await page.getByRole("button", { name: "Biblioteca", exact: true }).click();
   await page
@@ -691,6 +790,7 @@ try {
   await playerPage.locator('.player-view[data-token-count="0"]').waitFor();
   await page.getByRole("button", { name: "Cena 1", exact: true }).click();
   await playerPage.locator('.player-view[data-token-count="1"]').waitFor();
+  await playerPage.locator('.player-view[data-object-count="1"]').waitFor();
   await page.getByLabel("Nome da cena 1").waitFor();
   const playerScreenshot = join(tmpdir(), "mester-tabletop-players.png");
   await playerPage.screenshot({ path: playerScreenshot, fullPage: true });
@@ -774,13 +874,16 @@ try {
   await page.mouse.move(rectangle.start.x, rectangle.start.y);
   await page.mouse.down();
   await page.mouse.move(rectangle.end.x, rectangle.end.y, { steps: 12 });
-  await playerPage.locator('.stage-host[data-fog-preview="rectangle"]').waitFor();
+  await playerPage
+    .locator('.stage-host[data-fog-preview="rectangle"]')
+    .waitFor();
   await page.mouse.up();
   await page.keyboard.up("Shift");
   await page.waitForTimeout(250);
   assert(
-    (await page.locator(".stage-host").getAttribute("data-fog-stroke-count")) ===
-      "1",
+    (await page
+      .locator(".stage-host")
+      .getAttribute("data-fog-stroke-count")) === "1",
     `A névoa retangular não foi criada: ${JSON.stringify(rectangleTargets)}.`,
   );
 
@@ -792,7 +895,8 @@ try {
   const ellipse = await visibleWorldGesture(page, 0.15);
   const ellipseTargets = await inspectGestureTargets(page, ellipse);
   assert(
-    ellipseTargets.startTarget.insideStage && ellipseTargets.endTarget.insideStage,
+    ellipseTargets.startTarget.insideStage &&
+      ellipseTargets.endTarget.insideStage,
     `O menu flutuante bloqueou o gesto elíptico: ${JSON.stringify(ellipseTargets)}.`,
   );
   await page.mouse.move(ellipse.start.x, ellipse.start.y);
@@ -802,8 +906,9 @@ try {
   await page.mouse.up();
   await page.waitForTimeout(250);
   assert(
-    (await page.locator(".stage-host").getAttribute("data-fog-stroke-count")) ===
-      "2",
+    (await page
+      .locator(".stage-host")
+      .getAttribute("data-fog-stroke-count")) === "2",
     `A névoa elíptica não foi criada: ${JSON.stringify(ellipseTargets)}.`,
   );
   await playerPage.close();
@@ -829,11 +934,14 @@ try {
       }),
   );
 
+  assert(saved?.version === 2, "A mesa não foi migrada para a versão 2.");
   assert(saved?.tokens?.length === 1, "O token não foi persistido.");
+  assert(saved?.objects?.length === 1, "O objeto não foi persistido.");
   assert(saved?.scenes?.length === 2, "As cenas não foram persistidas.");
   assert(
     saved?.scenes?.[1]?.name === "Masmorra" &&
-      saved?.scenes?.[1]?.tokens?.length === 0,
+      saved?.scenes?.[1]?.tokens?.length === 0 &&
+      saved?.scenes?.[1]?.objects?.length === 0,
     "O conteúdo independente da segunda cena não foi persistido.",
   );
   assert(
@@ -848,6 +956,18 @@ try {
   assert(
     saved?.tokens?.[0]?.libraryId === saved?.tokenLibrary?.[0]?.id,
     "A ligação do token com a biblioteca não foi persistida.",
+  );
+  assert(
+    saved?.objectLibrary?.length === 1 &&
+      saved.objects[0]?.libraryId === saved.objectLibrary[0]?.id,
+    "A biblioteca ou a ligação do objeto não foi persistida.",
+  );
+  assert(
+    saved?.objects?.[0]?.name === "Porta secreta" &&
+      saved.objects[0]?.width === 160 &&
+      saved.objects[0]?.layer === "above-tokens" &&
+      saved.objects[0]?.visible === true,
+    "As propriedades editadas do objeto não foram persistidas.",
   );
   assert(
     saved?.grid?.metersPerCell === 1.5,
@@ -1059,6 +1179,9 @@ try {
           "positioned effects and live player sync",
           "scene tabs and isolated content",
           "reusable token library",
+          "reusable object library and scene placement",
+          "object resizing, layer ordering and visibility",
+          "live object dragging",
           "live token dragging",
           "dragging selected and unselected tokens",
           "non-overlapping inspector and library panels",

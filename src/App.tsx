@@ -79,6 +79,8 @@ import {
 } from "./components/Icons";
 import { EffectsPanel } from "./components/EffectsPanel";
 import { PlayerMonitor } from "./components/PlayerMonitor";
+import { ObjectInspector } from "./components/ObjectInspector";
+import { ObjectLibraryPanel } from "./components/ObjectLibraryPanel";
 import { TokenLibraryPanel } from "./components/TokenLibraryPanel";
 import { TabletopStage, type Viewport } from "./components/TabletopStage";
 import {
@@ -97,6 +99,8 @@ import {
   type FogShape,
   type SceneEffect,
   type SceneEffectType,
+  type ObjectEntity,
+  type ObjectLibraryItem,
   type TabletopDocument,
   type TabletopScene,
   type TokenEntity,
@@ -116,6 +120,7 @@ import { usePerformanceMode } from "./usePerformanceMode";
 import {
   createLiveSyncChannel,
   type LiveMeasurementOverlay,
+  type LiveObjectMoveMessage,
   type LiveOverlayMessage,
   type LivePlayerStatusMessage,
   type LiveStateMessage,
@@ -123,7 +128,7 @@ import {
   type LiveTokenMoveMessage,
 } from "./liveSync";
 
-type SidePanel = "background" | "library" | "effects" | null;
+type SidePanel = "background" | "library" | "object-library" | "effects" | null;
 type SaveStatus = "loading" | "saved" | "saving" | "error";
 type ToastTone = "neutral" | "success" | "warning" | "error";
 
@@ -183,6 +188,52 @@ const BACKGROUND_PRESETS = [
 ];
 
 const MAX_HISTORY = 60;
+const STATIC_OBJECT_IMAGE_TYPES = new Set([
+  "image/png",
+  "image/jpeg",
+  "image/webp",
+]);
+
+function validateObjectImageFile(file: File): void {
+  if (!STATIC_OBJECT_IMAGE_TYPES.has(file.type.trim().toLowerCase())) {
+    throw new Error("Use uma imagem PNG, JPEG ou WebP para objetos.");
+  }
+}
+
+function readImageDimensions(
+  dataUrl: string,
+): Promise<{ width: number; height: number }> {
+  return new Promise((resolve, reject) => {
+    const image = new Image();
+    image.onload = () => {
+      if (image.naturalWidth > 0 && image.naturalHeight > 0) {
+        resolve({ width: image.naturalWidth, height: image.naturalHeight });
+      } else {
+        reject(new Error("A imagem do objeto não possui dimensões válidas."));
+      }
+    };
+    image.onerror = () =>
+      reject(new Error("Não foi possível ler as dimensões da imagem."));
+    image.src = dataUrl;
+  });
+}
+
+function fitObjectImageToGrid(
+  image: { width: number; height: number },
+  gridSize: number,
+): { width: number; height: number } {
+  const longestSide = Math.max(24, gridSize * 2);
+  const scale = longestSide / Math.max(image.width, image.height);
+  return {
+    width: Math.max(12, image.width * scale),
+    height: Math.max(12, image.height * scale),
+  };
+}
+
+function objectNameFromFile(file: File, fallback: string): string {
+  const withoutExtension = file.name.replace(/\.[^.]+$/, "").trim();
+  return (withoutExtension || fallback).slice(0, 48);
+}
 
 function libraryItemFromToken(
   token: TokenEntity,
@@ -204,6 +255,44 @@ function libraryItemFromToken(
   };
 }
 
+function objectFromLibraryItem(
+  item: ObjectLibraryItem,
+  document: TabletopDocument,
+  point?: Point,
+): ObjectEntity {
+  const offset = (document.objects.length % 6) * 18;
+  const rawPoint = point ?? {
+    x: document.world.width / 2 + offset,
+    y: document.world.height / 2 + offset,
+  };
+
+  return {
+    id: createId("object"),
+    libraryId: item.id,
+    name: item.name || "Objeto",
+    x: clamp(
+      snapValue(rawPoint.x, document.grid.size, document.grid.snap),
+      0,
+      document.world.width,
+    ),
+    y: clamp(
+      snapValue(rawPoint.y, document.grid.size, document.grid.snap),
+      0,
+      document.world.height,
+    ),
+    width: item.defaultWidth,
+    height: item.defaultHeight,
+    rotation: 0,
+    visible: true,
+    locked: false,
+    opacity: 1,
+    mirrorX: false,
+    mirrorY: false,
+    lockAspectRatio: item.lockAspectRatio,
+    layer: item.defaultLayer,
+  };
+}
+
 function duplicateSceneSnapshot(
   scene: TabletopScene,
   name: string,
@@ -215,6 +304,10 @@ function duplicateSceneSnapshot(
     world: { ...scene.world },
     background: { ...scene.background },
     grid: { ...scene.grid },
+    objects: scene.objects.map((object) => ({
+      ...object,
+      id: createId("object"),
+    })),
     tokens: scene.tokens.map((token) => ({
       ...token,
       variants: [...token.variants],
@@ -1032,9 +1125,13 @@ function EditorApp() {
   const [tool, setTool] = useState<Tool>("select");
   const [spacePanning, setSpacePanning] = useState(false);
   const [selectedTokenId, setSelectedTokenId] = useState<string | null>(null);
+  const [selectedObjectId, setSelectedObjectId] = useState<string | null>(null);
   const [selectedLibraryId, setSelectedLibraryId] = useState<string | null>(
     null,
   );
+  const [selectedObjectLibraryId, setSelectedObjectLibraryId] = useState<
+    string | null
+  >(null);
   const [panel, setPanel] = useState<SidePanel>(null);
   const [positioningEffectId, setPositioningEffectId] = useState<string | null>(
     null,
@@ -1066,21 +1163,24 @@ function EditorApp() {
   const variantInputRef = useRef<HTMLInputElement | null>(null);
   const libraryInputRef = useRef<HTMLInputElement | null>(null);
   const libraryImageTargetRef = useRef<string | null>(null);
+  const objectInputRef = useRef<HTMLInputElement | null>(null);
+  const objectImageTargetRef = useRef<string | null>(null);
   const importInputRef = useRef<HTMLInputElement | null>(null);
   const appRef = useRef<HTMLDivElement | null>(null);
   const liveChannelRef = useRef<BroadcastChannel | null>(null);
   const playerLastSeenRef = useRef(0);
   const tokenMoveFrameRef = useRef<number | null>(null);
   const pendingTokenMoveRef = useRef<LiveTokenMoveMessage | null>(null);
+  const objectMoveFrameRef = useRef<number | null>(null);
+  const pendingObjectMoveRef = useRef<LiveObjectMoveMessage | null>(null);
   const playerPointerRef = useRef<Point | null>(null);
   const pointerSubscribersRef = useRef(
     new Set<(point: Point | null) => void>(),
   );
   const overlayFrameRef = useRef<number | null>(null);
-  const liveOverlayRef = useRef<Pick<
-    LiveOverlayMessage,
-    "measurement" | "fogStroke"
-  >>({ measurement: null, fogStroke: null });
+  const liveOverlayRef = useRef<
+    Pick<LiveOverlayMessage, "measurement" | "fogStroke">
+  >({ measurement: null, fogStroke: null });
 
   const showToast = useCallback(
     (message: string, tone: ToastTone = "neutral") => {
@@ -1110,9 +1210,7 @@ function EditorApp() {
             playerLastSeenRef.current = 0;
             setPlayerStatus(null);
             playerPointerRef.current = null;
-            pointerSubscribersRef.current.forEach((listener) =>
-              listener(null),
-            );
+            pointerSubscribersRef.current.forEach((listener) => listener(null));
           }
           return;
         }
@@ -1157,11 +1255,16 @@ function EditorApp() {
         window.cancelAnimationFrame(tokenMoveFrameRef.current);
         tokenMoveFrameRef.current = null;
       }
+      if (objectMoveFrameRef.current !== null) {
+        window.cancelAnimationFrame(objectMoveFrameRef.current);
+        objectMoveFrameRef.current = null;
+      }
       if (overlayFrameRef.current !== null) {
         window.cancelAnimationFrame(overlayFrameRef.current);
         overlayFrameRef.current = null;
       }
       pendingTokenMoveRef.current = null;
+      pendingObjectMoveRef.current = null;
       if (channel) {
         channel.onmessage = null;
         channel.close();
@@ -1329,6 +1432,7 @@ function EditorApp() {
     tabletopRef.current = previous;
     setTabletop(previous);
     setSelectedTokenId(null);
+    setSelectedObjectId(null);
     setHistoryRevision((value) => value + 1);
   }, []);
 
@@ -1345,6 +1449,7 @@ function EditorApp() {
     tabletopRef.current = next;
     setTabletop(next);
     setSelectedTokenId(null);
+    setSelectedObjectId(null);
     setHistoryRevision((value) => value + 1);
   }, []);
 
@@ -1353,6 +1458,7 @@ function EditorApp() {
     setMoreOpen(false);
     if (nextTool !== "select") {
       setSelectedTokenId(null);
+      setSelectedObjectId(null);
     }
     if (nextTool !== "select") {
       setPanel(null);
@@ -1401,6 +1507,7 @@ function EditorApp() {
         ...document,
         tokens: [...document.tokens, token],
       }));
+      setSelectedObjectId(null);
       setSelectedTokenId(id);
       setTool("select");
       setPanel(null);
@@ -1448,8 +1555,83 @@ function EditorApp() {
     [],
   );
 
+  const addObject = useCallback(
+    (point?: Point) => {
+      const current = tabletopRef.current;
+      const item: ObjectLibraryItem = {
+        id: createId("object-library"),
+        name: `Objeto ${current.objectLibrary.length + 1}`,
+        imageDataUrl: null,
+        defaultWidth: current.grid.size * 2,
+        defaultHeight: current.grid.size * 2,
+        defaultLayer: "below-tokens",
+        lockAspectRatio: true,
+      };
+      const object = objectFromLibraryItem(item, current, point);
+
+      applyChange((document) => ({
+        ...document,
+        objectLibrary: [...document.objectLibrary, item],
+        objects: [...document.objects, object],
+      }));
+      setSelectedTokenId(null);
+      setSelectedObjectId(object.id);
+      setSelectedObjectLibraryId(item.id);
+      setTool("select");
+      setPanel(null);
+    },
+    [applyChange],
+  );
+
+  const patchObject = useCallback(
+    (objectId: string, patch: Partial<ObjectEntity>, recordHistory = true) => {
+      applyChange(
+        (document) => ({
+          ...document,
+          objects: document.objects.map((object) =>
+            object.id === objectId ? { ...object, ...patch } : object,
+          ),
+        }),
+        recordHistory,
+      );
+    },
+    [applyChange],
+  );
+
+  const previewObjectMove = useCallback(
+    (objectId: string, position: Pick<ObjectEntity, "x" | "y">) => {
+      pendingObjectMoveRef.current = {
+        type: "object-move",
+        objectId,
+        x: position.x,
+        y: position.y,
+      };
+
+      if (objectMoveFrameRef.current !== null) {
+        return;
+      }
+
+      objectMoveFrameRef.current = window.requestAnimationFrame(() => {
+        objectMoveFrameRef.current = null;
+        const message = pendingObjectMoveRef.current;
+        pendingObjectMoveRef.current = null;
+        if (message && liveChannelRef.current) {
+          liveChannelRef.current.postMessage(message);
+        }
+      });
+    },
+    [],
+  );
+
   const selectedToken =
     tabletop.tokens.find((token) => token.id === selectedTokenId) ?? null;
+  const selectedObject =
+    tabletop.objects.find((object) => object.id === selectedObjectId) ?? null;
+  const selectedObjectDefinition = selectedObject
+    ? (tabletop.objectLibrary.find(
+        (item) => item.id === selectedObject.libraryId,
+      ) ?? null)
+    : null;
 
   const duplicateSelectedToken = useCallback(() => {
     const selected = tabletopRef.current.tokens.find(
@@ -1481,6 +1663,7 @@ function EditorApp() {
       ...document,
       tokens: [...document.tokens, duplicate],
     }));
+    setSelectedObjectId(null);
     setSelectedTokenId(id);
     showToast("Token duplicado.", "success");
   }, [applyChange, selectedTokenId, showToast]);
@@ -1498,6 +1681,80 @@ function EditorApp() {
     showToast("Token removido.");
   }, [applyChange, selectedTokenId, showToast]);
 
+  const duplicateSelectedObject = useCallback(() => {
+    const selected = tabletopRef.current.objects.find(
+      (object) => object.id === selectedObjectId,
+    );
+    if (!selected) {
+      return;
+    }
+
+    const duplicate: ObjectEntity = {
+      ...selected,
+      id: createId("object"),
+      name: `${selected.name} cópia`,
+      x: clamp(selected.x + 35, 0, tabletopRef.current.world.width),
+      y: clamp(selected.y + 35, 0, tabletopRef.current.world.height),
+      locked: false,
+    };
+    applyChange((document) => ({
+      ...document,
+      objects: [...document.objects, duplicate],
+    }));
+    setSelectedTokenId(null);
+    setSelectedObjectId(duplicate.id);
+    showToast("Objeto duplicado.", "success");
+  }, [applyChange, selectedObjectId, showToast]);
+
+  const deleteSelectedObject = useCallback(() => {
+    if (!selectedObjectId) {
+      return;
+    }
+    applyChange((document) => ({
+      ...document,
+      objects: document.objects.filter(
+        (object) => object.id !== selectedObjectId,
+      ),
+    }));
+    setSelectedObjectId(null);
+    showToast("Objeto removido.");
+  }, [applyChange, selectedObjectId, showToast]);
+
+  const moveSelectedObject = useCallback(
+    (direction: "backward" | "forward") => {
+      if (!selectedObjectId) {
+        return;
+      }
+      applyChange((document) => {
+        const index = document.objects.findIndex(
+          (object) => object.id === selectedObjectId,
+        );
+        if (index < 0) {
+          return document;
+        }
+        const current = document.objects[index];
+        const sameLayerIndexes = document.objects
+          .map((object, objectIndex) => ({ object, objectIndex }))
+          .filter(({ object }) => object.layer === current.layer)
+          .map(({ objectIndex }) => objectIndex);
+        const layerPosition = sameLayerIndexes.indexOf(index);
+        const targetLayerPosition =
+          direction === "forward" ? layerPosition + 1 : layerPosition - 1;
+        const targetIndex = sameLayerIndexes[targetLayerPosition];
+        if (targetIndex === undefined) {
+          return document;
+        }
+        const objects = [...document.objects];
+        [objects[index], objects[targetIndex]] = [
+          objects[targetIndex],
+          objects[index],
+        ];
+        return { ...document, objects };
+      });
+    },
+    [applyChange, selectedObjectId],
+  );
+
   const switchScene = useCallback(
     (sceneId: string) => {
       if (sceneId === tabletopRef.current.activeSceneId) {
@@ -1506,6 +1763,7 @@ function EditorApp() {
 
       applyChange((document) => projectScene(document, sceneId), false);
       setSelectedTokenId(null);
+      setSelectedObjectId(null);
       setPanel(null);
       setTool("select");
       setFitRequest((value) => value + 1);
@@ -1526,6 +1784,7 @@ function EditorApp() {
       );
     });
     setSelectedTokenId(null);
+    setSelectedObjectId(null);
     setPanel(null);
     setTool("select");
     setFitRequest((value) => value + 1);
@@ -1550,6 +1809,7 @@ function EditorApp() {
       );
     });
     setSelectedTokenId(null);
+    setSelectedObjectId(null);
     setPanel(null);
     setTool("select");
     setFitRequest((value) => value + 1);
@@ -1605,6 +1865,7 @@ function EditorApp() {
             );
           });
           setSelectedTokenId(null);
+          setSelectedObjectId(null);
           setPanel(null);
           setTool("select");
           setFitRequest((value) => value + 1);
@@ -1639,6 +1900,7 @@ function EditorApp() {
     setSelectedLibraryId(item.id);
     setPanel("library");
     setSelectedTokenId(null);
+    setSelectedObjectId(null);
     showToast("Token criado na biblioteca.", "success");
   }, [applyChange, showToast]);
 
@@ -1707,6 +1969,7 @@ function EditorApp() {
         ...document,
         tokens: [...document.tokens, token],
       }));
+      setSelectedObjectId(null);
       setSelectedTokenId(id);
       setPanel(null);
       setTool("select");
@@ -1818,6 +2081,110 @@ function EditorApp() {
     [applyChange, showToast],
   );
 
+  const createObjectLibraryItem = useCallback(() => {
+    const current = tabletopRef.current;
+    const item: ObjectLibraryItem = {
+      id: createId("object-library"),
+      name: `Objeto ${current.objectLibrary.length + 1}`,
+      imageDataUrl: null,
+      defaultWidth: current.grid.size * 2,
+      defaultHeight: current.grid.size * 2,
+      defaultLayer: "below-tokens",
+      lockAspectRatio: true,
+    };
+    applyChange((document) => ({
+      ...document,
+      objectLibrary: [...document.objectLibrary, item],
+    }));
+    setSelectedObjectLibraryId(item.id);
+    setSelectedTokenId(null);
+    setSelectedObjectId(null);
+    setPanel("object-library");
+    showToast("Objeto criado na biblioteca.", "success");
+  }, [applyChange, showToast]);
+
+  const patchObjectLibraryItem = useCallback(
+    (itemId: string, patch: Partial<ObjectLibraryItem>) => {
+      applyChange(
+        (document) => ({
+          ...document,
+          objectLibrary: document.objectLibrary.map((item) =>
+            item.id === itemId ? { ...item, ...patch } : item,
+          ),
+        }),
+        false,
+      );
+    },
+    [applyChange],
+  );
+
+  const placeObjectLibraryItem = useCallback(
+    (itemId: string) => {
+      const current = tabletopRef.current;
+      const item = current.objectLibrary.find((entry) => entry.id === itemId);
+      if (!item) {
+        return;
+      }
+      const object = objectFromLibraryItem(item, current);
+      applyChange((document) => ({
+        ...document,
+        objects: [...document.objects, object],
+      }));
+      setSelectedTokenId(null);
+      setSelectedObjectId(object.id);
+      setSelectedObjectLibraryId(item.id);
+      setPanel(null);
+      setTool("select");
+      showToast(`${object.name} colocado na cena.`, "success");
+    },
+    [applyChange, showToast],
+  );
+
+  const deleteObjectLibraryItem = useCallback(
+    (itemId: string) => {
+      const current = tabletopRef.current;
+      const item = current.objectLibrary.find((entry) => entry.id === itemId);
+      if (!item) {
+        return;
+      }
+      const usedCount = current.scenes.reduce(
+        (total, scene) =>
+          total +
+          scene.objects.filter((object) => object.libraryId === itemId).length,
+        0,
+      );
+      setConfirmation({
+        title: "Excluir objeto da biblioteca",
+        description:
+          usedCount > 0
+            ? `“${item.name}” e ${usedCount} ${usedCount === 1 ? "instância colocada" : "instâncias colocadas"} serão removidos.`
+            : `“${item.name}” será removido da biblioteca.`,
+        actionLabel: "Excluir objeto",
+        action: () => {
+          const keepOtherObjects = (object: ObjectEntity) =>
+            object.libraryId !== itemId;
+          applyChange((document) => ({
+            ...document,
+            objectLibrary: document.objectLibrary.filter(
+              (entry) => entry.id !== itemId,
+            ),
+            objects: document.objects.filter(keepOtherObjects),
+            scenes: document.scenes.map((scene) => ({
+              ...scene,
+              objects: scene.objects.filter(keepOtherObjects),
+            })),
+          }));
+          setSelectedObjectId(null);
+          setSelectedObjectLibraryId((currentId) =>
+            currentId === itemId ? null : currentId,
+          );
+          showToast("Objeto excluído da biblioteca.");
+        },
+      });
+    },
+    [applyChange, showToast],
+  );
+
   const patchBackground = useCallback(
     (patch: Partial<TabletopDocument["background"]>, recordHistory = true) => {
       applyChange(
@@ -1864,11 +2231,7 @@ function EditorApp() {
   );
 
   const patchEffect = useCallback(
-    (
-      effectId: string,
-      patch: Partial<SceneEffect>,
-      recordHistory = true,
-    ) => {
+    (effectId: string, patch: Partial<SceneEffect>, recordHistory = true) => {
       applyChange(
         (document) => ({
           ...document,
@@ -1900,6 +2263,7 @@ function EditorApp() {
       current === effectId ? null : effectId,
     );
     setSelectedTokenId(null);
+    setSelectedObjectId(null);
     setTool("select");
   }, []);
 
@@ -2023,6 +2387,77 @@ function EditorApp() {
     [patchLibraryToken, showToast],
   );
 
+  const handleObjectImageFile = useCallback(
+    async (file: File) => {
+      const itemId = objectImageTargetRef.current;
+      if (!itemId) {
+        return;
+      }
+
+      try {
+        validateObjectImageFile(file);
+        const dataUrl = await readImageFile(file);
+        patchObjectLibraryItem(itemId, { imageDataUrl: dataUrl });
+        showToast("Imagem do objeto atualizada.", "success");
+      } catch (error) {
+        showToast(
+          error instanceof Error
+            ? error.message
+            : "Não foi possível abrir a imagem.",
+          "error",
+        );
+      } finally {
+        objectImageTargetRef.current = null;
+      }
+    },
+    [patchObjectLibraryItem, showToast],
+  );
+
+  const handleDroppedObjectFile = useCallback(
+    async (file: File, point: Point) => {
+      try {
+        validateObjectImageFile(file);
+        const dataUrl = await readImageFile(file);
+        const imageSize = await readImageDimensions(dataUrl);
+        const current = tabletopRef.current;
+        const dimensions = fitObjectImageToGrid(imageSize, current.grid.size);
+        const item: ObjectLibraryItem = {
+          id: createId("object-library"),
+          name: objectNameFromFile(
+            file,
+            `Objeto ${current.objectLibrary.length + 1}`,
+          ),
+          imageDataUrl: dataUrl,
+          defaultWidth: dimensions.width,
+          defaultHeight: dimensions.height,
+          defaultLayer: "below-tokens",
+          lockAspectRatio: true,
+        };
+        const object = objectFromLibraryItem(item, current, point);
+
+        applyChange((document) => ({
+          ...document,
+          objectLibrary: [...document.objectLibrary, item],
+          objects: [...document.objects, object],
+        }));
+        setSelectedTokenId(null);
+        setSelectedObjectId(object.id);
+        setSelectedObjectLibraryId(item.id);
+        setPanel(null);
+        setTool("select");
+        showToast(`${object.name} colocado na cena.`, "success");
+      } catch (error) {
+        showToast(
+          error instanceof Error
+            ? error.message
+            : "Não foi possível criar o objeto com essa imagem.",
+          "error",
+        );
+      }
+    },
+    [applyChange, showToast],
+  );
+
   const exportTabletop = useCallback(() => {
     downloadJson(safeFileName(tabletopRef.current.title), tabletopRef.current);
     setMoreOpen(false);
@@ -2037,7 +2472,7 @@ function EditorApp() {
           typeof raw !== "object" ||
           raw === null ||
           !("version" in raw) ||
-          (raw as { version?: unknown }).version !== 1
+          ![1, 2].includes((raw as { version?: number }).version ?? -1)
         ) {
           throw new Error("Este arquivo não é uma mesa compatível.");
         }
@@ -2045,6 +2480,7 @@ function EditorApp() {
         const imported = normalizeImportedDocument(raw);
         applyChange(() => imported, true);
         setSelectedTokenId(null);
+        setSelectedObjectId(null);
         setPanel(null);
         setFitRequest((value) => value + 1);
         setMoreOpen(false);
@@ -2071,6 +2507,7 @@ function EditorApp() {
       action: () => {
         applyChange(() => createInitialDocument(), true);
         setSelectedTokenId(null);
+        setSelectedObjectId(null);
         setPanel(null);
         setTool("select");
         setFitRequest((value) => value + 1);
@@ -2130,6 +2567,7 @@ function EditorApp() {
     }
 
     setSelectedTokenId(null);
+    setSelectedObjectId(null);
     setPanel(null);
     setMoreOpen(false);
     setPresentation(true);
@@ -2198,10 +2636,14 @@ function EditorApp() {
 
       if (
         (event.key === "Delete" || event.key === "Backspace") &&
-        selectedTokenId
+        (selectedTokenId || selectedObjectId)
       ) {
         event.preventDefault();
-        deleteSelectedToken();
+        if (selectedObjectId) {
+          deleteSelectedObject();
+        } else {
+          deleteSelectedToken();
+        }
         return;
       }
 
@@ -2210,6 +2652,7 @@ function EditorApp() {
           togglePresentation();
         } else {
           setSelectedTokenId(null);
+          setSelectedObjectId(null);
           setPanel(null);
           setMoreOpen(false);
           setTool("select");
@@ -2222,6 +2665,7 @@ function EditorApp() {
         v: "select",
         h: "pan",
         t: "token",
+        o: "object",
         f: "fog-hide",
         r: "fog-reveal",
         m: "measure",
@@ -2237,9 +2681,23 @@ function EditorApp() {
         duplicateSelectedToken();
         return;
       }
+      if (shortcut === "d" && selectedObjectId && !presentation) {
+        event.preventDefault();
+        duplicateSelectedObject();
+        return;
+      }
       if (shortcut === "l" && selectedToken && !presentation) {
         event.preventDefault();
         patchToken(selectedToken.id, { locked: !selectedToken.locked }, true);
+        return;
+      }
+      if (shortcut === "l" && selectedObject && !presentation) {
+        event.preventDefault();
+        patchObject(
+          selectedObject.id,
+          { locked: !selectedObject.locked },
+          true,
+        );
         return;
       }
       if (tools[shortcut] && !presentation) {
@@ -2264,16 +2722,21 @@ function EditorApp() {
       window.removeEventListener("blur", handleWindowBlur);
     };
   }, [
+    deleteSelectedObject,
     deleteSelectedToken,
+    duplicateSelectedObject,
     duplicateSelectedToken,
     exportTabletop,
     patchGrid,
+    patchObject,
     patchToken,
     presentation,
     redo,
     selectTool,
     selectedToken,
     selectedTokenId,
+    selectedObject,
+    selectedObjectId,
     togglePresentation,
     undo,
   ]);
@@ -2300,6 +2763,7 @@ function EditorApp() {
   const effectiveTool: Tool = presentation || spacePanning ? "pan" : tool;
   const hasContent =
     Boolean(tabletop.background.imageDataUrl) ||
+    tabletop.objects.length > 0 ||
     tabletop.tokens.length > 0 ||
     tabletop.fog.baseHidden ||
     tabletop.fog.strokes.length > 0 ||
@@ -2336,7 +2800,9 @@ function EditorApp() {
     <div
       ref={appRef}
       className={`app-shell${presentation ? " is-presenting" : ""}${
-        !presentation && (selectedToken || panel) ? " has-side-panel" : ""
+        !presentation && (selectedToken || selectedObject || panel)
+          ? " has-side-panel"
+          : ""
       }${menusCollapsed ? " menus-collapsed" : ""}`}
       onDragOver={(event) => {
         if (!presentation) {
@@ -2353,7 +2819,34 @@ function EditorApp() {
           item.type.startsWith("image/"),
         );
         if (file) {
-          void handleBackgroundFile(file);
+          const stage = appRef.current?.querySelector<HTMLElement>(
+            ".canvas-area > .stage-host",
+          );
+          const bounds = stage?.getBoundingClientRect();
+          const droppedOnStage =
+            bounds !== undefined &&
+            event.clientX >= bounds.left &&
+            event.clientX <= bounds.right &&
+            event.clientY >= bounds.top &&
+            event.clientY <= bounds.bottom;
+
+          if (tool === "object" && droppedOnStage && bounds) {
+            const point = {
+              x: clamp(
+                (event.clientX - bounds.left - viewport.x) / viewport.scale,
+                0,
+                tabletop.world.width,
+              ),
+              y: clamp(
+                (event.clientY - bounds.top - viewport.y) / viewport.scale,
+                0,
+                tabletop.world.height,
+              ),
+            };
+            void handleDroppedObjectFile(file, point);
+          } else {
+            void handleBackgroundFile(file);
+          }
         }
       }}
     >
@@ -2561,6 +3054,13 @@ function EditorApp() {
                 onClick={() => selectTool("token")}
               />
               <ToolButton
+                active={tool === "object"}
+                label="Objeto"
+                shortcut="O"
+                icon={<RectangleIcon />}
+                onClick={() => selectTool("object")}
+              />
+              <ToolButton
                 active={tool === "fog-hide"}
                 label="Ocultar"
                 shortcut="F"
@@ -2600,6 +3100,7 @@ function EditorApp() {
                 icon={<LibraryIcon />}
                 onClick={() => {
                   setSelectedTokenId(null);
+                  setSelectedObjectId(null);
                   setPanel((current) =>
                     current === "library" ? null : "library",
                   );
@@ -2611,11 +3112,29 @@ function EditorApp() {
                 }}
               />
               <ToolButton
+                active={panel === "object-library"}
+                label="Objetos"
+                icon={<ImageIcon />}
+                onClick={() => {
+                  setSelectedTokenId(null);
+                  setSelectedObjectId(null);
+                  setPanel((current) =>
+                    current === "object-library" ? null : "object-library",
+                  );
+                  setSelectedObjectLibraryId(
+                    (current) =>
+                      current ?? tabletop.objectLibrary[0]?.id ?? null,
+                  );
+                  setTool("select");
+                }}
+              />
+              <ToolButton
                 active={panel === "background"}
                 label="Fundo"
                 icon={<ImageIcon />}
                 onClick={() => {
                   setSelectedTokenId(null);
+                  setSelectedObjectId(null);
                   setPanel((current) =>
                     current === "background" ? null : "background",
                   );
@@ -2628,6 +3147,7 @@ function EditorApp() {
                 icon={<Sparkles size={20} strokeWidth={1.8} />}
                 onClick={() => {
                   setSelectedTokenId(null);
+                  setSelectedObjectId(null);
                   setPanel((current) =>
                     current === "effects" ? null : "effects",
                   );
@@ -2740,6 +3260,7 @@ function EditorApp() {
             brushSize={brushSize}
             fogShape={fogShape}
             selectedTokenId={selectedTokenId}
+            selectedObjectId={selectedObjectId}
             presentation={presentation}
             viewport={viewport}
             fitRequest={fitRequest}
@@ -2748,12 +3269,25 @@ function EditorApp() {
             onSelectToken={(tokenId) => {
               setSelectedTokenId(tokenId);
               if (tokenId) {
+                setSelectedObjectId(null);
+                setPanel(null);
+              }
+            }}
+            onSelectObject={(objectId) => {
+              setSelectedObjectId(objectId);
+              if (objectId) {
+                setSelectedTokenId(null);
                 setPanel(null);
               }
             }}
             onAddToken={addToken}
+            onAddObject={addObject}
             onUpdateToken={(tokenId, patch) => patchToken(tokenId, patch, true)}
+            onUpdateObject={(objectId, patch) =>
+              patchObject(objectId, patch, true)
+            }
             onPreviewToken={previewTokenMove}
+            onPreviewObject={previewObjectMove}
             onPlaceEffect={placeEffect}
             onAddFogStroke={(stroke) =>
               applyChange((document) => ({
@@ -3024,6 +3558,39 @@ function EditorApp() {
               libraryInputRef.current?.click();
             }}
           />
+        ) : !presentation && panel === "object-library" ? (
+          <ObjectLibraryPanel
+            items={tabletop.objectLibrary}
+            selectedId={selectedObjectLibraryId}
+            onSelect={setSelectedObjectLibraryId}
+            onClose={() => setPanel(null)}
+            onCreate={createObjectLibraryItem}
+            onPatch={patchObjectLibraryItem}
+            onPlace={placeObjectLibraryItem}
+            onDelete={deleteObjectLibraryItem}
+            onChooseImage={(itemId) => {
+              objectImageTargetRef.current = itemId;
+              setSelectedObjectLibraryId(itemId);
+              objectInputRef.current?.click();
+            }}
+          />
+        ) : !presentation && selectedObject ? (
+          <ObjectInspector
+            tabletop={tabletop}
+            object={selectedObject}
+            definition={selectedObjectDefinition}
+            onClose={() => setSelectedObjectId(null)}
+            onPatch={patchObject}
+            onChooseImage={() => {
+              objectImageTargetRef.current = selectedObject.libraryId;
+              setSelectedObjectLibraryId(selectedObject.libraryId);
+              objectInputRef.current?.click();
+            }}
+            onDuplicate={duplicateSelectedObject}
+            onMoveBackward={() => moveSelectedObject("backward")}
+            onMoveForward={() => moveSelectedObject("forward")}
+            onDelete={deleteSelectedObject}
+          />
         ) : !presentation ? (
           <Inspector
             tabletop={tabletop}
@@ -3032,6 +3599,7 @@ function EditorApp() {
             onClose={() => {
               setPanel(null);
               setSelectedTokenId(null);
+              setSelectedObjectId(null);
             }}
             onPatchToken={patchToken}
             onDuplicateToken={duplicateSelectedToken}
@@ -3142,6 +3710,22 @@ function EditorApp() {
             void handleLibraryImageFile(file);
           } else {
             libraryImageTargetRef.current = null;
+          }
+        }}
+      />
+      <input
+        ref={objectInputRef}
+        className="visually-hidden"
+        type="file"
+        aria-label="Selecionar imagem do objeto"
+        accept="image/png,image/jpeg,image/webp"
+        onChange={(event: ChangeEvent<HTMLInputElement>) => {
+          const file = event.target.files?.[0];
+          event.target.value = "";
+          if (file) {
+            void handleObjectImageFile(file);
+          } else {
+            objectImageTargetRef.current = null;
           }
         }}
       />

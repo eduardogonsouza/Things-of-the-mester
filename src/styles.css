@@ -3999,6 +3999,13 @@ input[type="range"]:focus-visible {
   gap: 10px;
 }
 
+.object-library-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  align-items: start;
+  gap: 10px;
+}
+
 .library-grid-virtual {
   position: relative;
   display: block;
@@ -4153,6 +4160,21 @@ input[type="range"]:focus-visible {
   height: 100%;
   border-radius: inherit;
   object-fit: cover;
+}
+
+.library-token-preview.object-library-preview {
+  border-radius: 9px;
+  background: rgba(99, 102, 241, 0.12);
+  color: #c7d2fe;
+}
+
+.library-token-preview.object-library-preview img,
+.token-preview.object-preview img {
+  object-fit: contain;
+}
+
+.object-size-row input {
+  min-width: 0;
 }
 
 .library-token-preview.frame-none img {
@@ -4486,6 +4508,10 @@ input[type="range"]:focus-visible {
     grid-template-columns: repeat(3, minmax(0, 1fr));
   }
 
+  .object-library-grid {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+
   .library-create,
   .library-close,
   .library-clear-search,
@@ -4537,6 +4563,11 @@ input[type="range"]:focus-visible {
   }
 
   .library-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 8px;
+  }
+
+  .object-library-grid {
     grid-template-columns: repeat(2, minmax(0, 1fr));
     gap: 8px;
   }

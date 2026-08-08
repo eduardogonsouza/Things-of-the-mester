@@ -18,6 +18,13 @@ export interface LiveTokenMoveMessage {
   y: number;
 }
 
+export interface LiveObjectMoveMessage {
+  type: "object-move";
+  objectId: string;
+  x: number;
+  y: number;
+}
+
 export interface LiveViewportMessage {
   type: "viewport";
   x: number;
@@ -58,6 +65,7 @@ export type LiveSyncMessage =
   | LiveStateMessage
   | LiveReadyMessage
   | LiveTokenMoveMessage
+  | LiveObjectMoveMessage
   | LiveViewportMessage
   | LivePlayerStatusMessage
   | LiveOverlayMessage

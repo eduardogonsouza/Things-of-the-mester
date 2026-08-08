@@ -2,26 +2,28 @@
 
 ## 1. Documento principal
 
-O arquivo exportado representa `TabletopDocument` e usa `version: 1`.
+O arquivo exportado representa `TabletopDocument` e usa `version: 2`.
 
 ```json
 {
-  "version": 1,
+  "version": 2,
   "title": "Nome da mesa",
   "world": { "width": 1600, "height": 1000 },
   "background": {},
   "grid": {},
+  "objects": [],
   "tokens": [],
   "fog": { "baseHidden": false, "strokes": [] },
   "effects": [],
   "scenes": [],
   "activeSceneId": "scene-...",
   "tokenLibrary": [],
+  "objectLibrary": [],
   "updatedAt": "2026-08-03T12:00:00.000Z"
 }
 ```
 
-Os campos `background`, `grid`, `tokens`, `fog` e `effects` na raiz são a projeção da cena ativa. Eles coexistem com `scenes` para facilitar a edição. O aplicativo mantém a projeção e a cena ativa sincronizadas antes de salvar alterações.
+Os campos `background`, `grid`, `objects`, `tokens`, `fog` e `effects` na raiz são a projeção da cena ativa. Eles coexistem com `scenes` para facilitar a edição. O aplicativo mantém a projeção e a cena ativa sincronizadas antes de salvar alterações.
 
 ## 2. Fundo
 
@@ -37,7 +39,7 @@ Os campos `background`, `grid`, `tokens`, `fog` e `effects` na raiz são a proje
 | Campo | Tipo | Faixa normalizada | Descrição |
 | --- | --- | --- | --- |
 | `visible` | boolean | — | Controla a renderização. |
-| `snap` | boolean | — | Alinha tokens durante o movimento. |
+| `snap` | boolean | — | Alinha tokens e objetos durante o movimento. |
 | `size` | number | 8 a 400 | Tamanho lógico da célula. |
 | `color` | string | `#rrggbb` | Cor das linhas. |
 | `opacity` | number | 0 a 1 | Opacidade das linhas. |
@@ -69,7 +71,28 @@ Os campos `background`, `grid`, `tokens`, `fog` e `effects` na raiz são a proje
 
 O item não contém posição, visibilidade nem bloqueio, pois essas propriedades pertencem a cada instância colocada.
 
-## 6. Névoa
+## 6. Objeto de cena
+
+| Campo | Tipo | Descrição |
+| --- | --- | --- |
+| `id` | string | Identificador único na cena. |
+| `libraryId` | string | Referência obrigatória à definição em `objectLibrary`. |
+| `name` | string | Nome da instância exibido no inspetor. |
+| `x`, `y` | number | Centro do objeto dentro do mundo. |
+| `width`, `height` | number | Dimensões independentes, normalizadas a partir de 12 unidades. |
+| `rotation` | number | Rotação normalizada no intervalo de 0 a menos de 360 graus. |
+| `visible` | boolean | Define a presença na visão dos jogadores. |
+| `locked` | boolean | Impede transformação direta na mesa. |
+| `opacity` | number | Valor entre 0,1 e 1. |
+| `mirrorX`, `mirrorY` | boolean | Espelhamento visual nos eixos. |
+| `lockAspectRatio` | boolean | Mantém a proporção durante o redimensionamento. |
+| `layer` | `below-tokens` ou `above-tokens` | Posiciona o objeto abaixo ou acima dos tokens. |
+
+## 7. Definição da biblioteca de objetos
+
+`ObjectLibraryItem` contém `id`, `name`, `imageDataUrl`, `defaultWidth`, `defaultHeight`, `defaultLayer` e `lockAspectRatio`. As instâncias referenciam essa definição em vez de copiar a imagem. Alterar a imagem da definição atualiza todas as suas instâncias; excluí-la também remove as instâncias relacionadas, após confirmação.
+
+## 8. Névoa
 
 O objeto `fog` possui:
 
@@ -86,7 +109,7 @@ Cada `FogStroke` contém:
 | `points` | `{x, y}[]` | Trajeto do pincel ou dois extremos da forma. |
 | `size` | number | Espessura do pincel, normalizada entre 1 e 800. |
 
-## 7. Efeitos visuais
+## 9. Efeitos visuais
 
 Cada cena aceita até 20 registros em `effects`. O formato de `SceneEffect` é:
 
@@ -105,16 +128,17 @@ Tipos aceitos: `fire`, `rain`, `snow`, `smoke`, `sparkle`, `light`, `embers`, `f
 
 Fogo e brasas sem posição nascem ao longo da borda inferior; luz e portal sem posição usam o centro da cena. Chuva, neve, poeira, folhas, bolhas, relâmpagos e aurora cobrem o mundo. Fogo, luz, brasas, vagalumes, portal, ondulações e morcegos podem ser posicionados pelo próximo clique na mesa após acionar **Posicionar** no painel.
 
-## 8. Cena
+## 10. Cena
 
-Cada `TabletopScene` contém `id`, `name`, `world`, `background`, `grid`, `tokens`, `fog` e `effects`. O campo `activeSceneId` do documento identifica a cena projetada na raiz.
+Cada `TabletopScene` contém `id`, `name`, `world`, `background`, `grid`, `objects`, `tokens`, `fog` e `effects`. O campo `activeSceneId` do documento identifica a cena projetada na raiz.
 
-## 9. Limites de normalização
+## 11. Limites de normalização
 
 | Recurso | Limite |
 | --- | ---: |
 | Cenas | 200 por documento |
 | Tokens | 1.000 por cena |
+| Objetos | 2.000 por cena |
 | Itens da biblioteca | 1.000 por documento |
 | Traços de névoa | 5.000 por cena |
 | Efeitos visuais | 20 por cena |
@@ -122,11 +146,11 @@ Cada `TabletopScene` contém `id`, `name`, `world`, `background`, `grid`, `token
 | Variantes por token | 10 |
 | Texto normalizado | 160 caracteres |
 
-Os controles da interface podem impor limites menores, como 48 caracteres para nomes de cenas e tokens e 64 para o título da mesa.
+Os controles da interface podem impor limites menores, como 48 caracteres para nomes de cenas, tokens e objetos e 64 para o título da mesa.
 
-## 10. Compatibilidade e migração
+## 12. Compatibilidade e migração
 
-A importação exige explicitamente a versão 1. Campos desconhecidos são ignorados. Campos ausentes ou inválidos recebem valores padrão quando possível. Não existe, no estado atual, rotina de migração entre versões.
+A importação aceita versões 1 e 2. Documentos versão 1 são migrados automaticamente para a versão 2 com `objects` e `objectLibrary` vazios. Campos desconhecidos são ignorados e campos ausentes ou inválidos recebem valores padrão quando possível.
 
 Para introduzir uma nova versão de documento, é necessário:
 

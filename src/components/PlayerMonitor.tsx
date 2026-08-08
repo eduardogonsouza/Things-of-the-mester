@@ -362,14 +362,18 @@ export function PlayerMonitor({
             tool="pan"
             brushSize={120}
             selectedTokenId={null}
+            selectedObjectId={null}
             presentation
             viewport={viewport}
             fitRequest={0}
             fitMode="cover"
             onViewportChange={NOOP}
             onSelectToken={NOOP}
+            onSelectObject={NOOP}
             onAddToken={NOOP}
+            onAddObject={NOOP}
             onUpdateToken={NOOP}
+            onUpdateObject={NOOP}
             onAddFogStroke={NOOP}
           />
           <span

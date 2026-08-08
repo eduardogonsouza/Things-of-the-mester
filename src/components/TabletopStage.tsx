@@ -29,6 +29,7 @@ import {
   snapValue,
   type FogStroke,
   type FogShape,
+  type ObjectEntity,
   type Point,
   type SceneEffect,
   type TabletopDocument,
@@ -63,6 +64,7 @@ interface TabletopStageProps {
   tool: Tool;
   brushSize: number;
   selectedTokenId: string | null;
+  selectedObjectId: string | null;
   presentation: boolean;
   viewport: Viewport;
   fitRequest: number;
@@ -71,11 +73,18 @@ interface TabletopStageProps {
   effectPlacementId?: string | null;
   onViewportChange: (viewport: Viewport) => void;
   onSelectToken: (tokenId: string | null) => void;
+  onSelectObject: (objectId: string | null) => void;
   onAddToken: (point: Point) => void;
+  onAddObject: (point: Point) => void;
   onUpdateToken: (tokenId: string, patch: Partial<TokenEntity>) => void;
+  onUpdateObject: (objectId: string, patch: Partial<ObjectEntity>) => void;
   onPreviewToken?: (
     tokenId: string,
     position: Pick<TokenEntity, "x" | "y">,
+  ) => void;
+  onPreviewObject?: (
+    objectId: string,
+    position: Pick<ObjectEntity, "x" | "y">,
   ) => void;
   onAddFogStroke: (stroke: FogStroke) => void;
   onMeasurementChange?: (measurement: LiveMeasurementOverlay | null) => void;
@@ -102,6 +111,22 @@ interface TokenNodeProps {
   onSelect: () => void;
   onUpdate: (patch: Partial<TokenEntity>) => void;
   onPreview: (position: Pick<TokenEntity, "x" | "y">) => void;
+  onNodeReady: (node: Konva.Group | null) => void;
+}
+
+interface ObjectNodeProps {
+  object: ObjectEntity;
+  imageDataUrl: string | null;
+  selected: boolean;
+  presentation: boolean;
+  tool: Tool;
+  worldWidth: number;
+  worldHeight: number;
+  gridSize: number;
+  snapToGrid: boolean;
+  onSelect: () => void;
+  onUpdate: (patch: Partial<ObjectEntity>) => void;
+  onPreview: (position: Pick<ObjectEntity, "x" | "y">) => void;
   onNodeReady: (node: Konva.Group | null) => void;
 }
 
@@ -179,41 +204,41 @@ function TokenNode({
   const groupRef = useRef<Konva.Group | null>(null);
   const imageNodeRef = useRef<Konva.Image | null>(null);
   const animatedFrameVersionRef = useRef(0);
-  const redrawImageFrame = useCallback((
-    frameCanvas: HTMLCanvasElement,
-    frameIndex: number,
-  ) => {
-    const group = groupRef.current;
-    if (!group) {
-      return;
-    }
+  const redrawImageFrame = useCallback(
+    (frameCanvas: HTMLCanvasElement, frameIndex: number) => {
+      const group = groupRef.current;
+      if (!group) {
+        return;
+      }
 
-    imageNodeRef.current?.image(frameCanvas);
-    const layer = group.getLayer();
-    if (!layer) {
-      return;
-    }
+      imageNodeRef.current?.image(frameCanvas);
+      const layer = group.getLayer();
+      if (!layer) {
+        return;
+      }
 
-    const reportRenderedFrame = import.meta.env.DEV
-      ? () => {
-          animatedFrameVersionRef.current += 1;
-          const stageHost = group
-            .getStage()
-            ?.container()
-            .closest<HTMLElement>(".stage-host");
-          stageHost?.setAttribute(
-            "data-animated-frame-version",
-            String(animatedFrameVersionRef.current),
-          );
-          stageHost?.setAttribute(
-            "data-animated-frame-index",
-            String(frameIndex),
-          );
-        }
-      : undefined;
+      const reportRenderedFrame = import.meta.env.DEV
+        ? () => {
+            animatedFrameVersionRef.current += 1;
+            const stageHost = group
+              .getStage()
+              ?.container()
+              .closest<HTMLElement>(".stage-host");
+            stageHost?.setAttribute(
+              "data-animated-frame-version",
+              String(animatedFrameVersionRef.current),
+            );
+            stageHost?.setAttribute(
+              "data-animated-frame-index",
+              String(frameIndex),
+            );
+          }
+        : undefined;
 
-    scheduleAnimatedLayerDraw(layer, reportRenderedFrame);
-  }, []);
+      scheduleAnimatedLayerDraw(layer, reportRenderedFrame);
+    },
+    [],
+  );
   const image = useRenderableImage(
     token.imageDataUrl,
     redrawImageFrame,
@@ -553,6 +578,208 @@ function tokenNodePropsEqual(
 
 const MemoTokenNode = memo(TokenNode, tokenNodePropsEqual);
 
+function ObjectNode({
+  object,
+  imageDataUrl,
+  selected,
+  presentation,
+  tool,
+  worldWidth,
+  worldHeight,
+  gridSize,
+  snapToGrid,
+  onSelect,
+  onUpdate,
+  onPreview,
+  onNodeReady,
+}: ObjectNodeProps) {
+  const groupRef = useRef<Konva.Group | null>(null);
+  const image = useLoadedImage(imageDataUrl);
+  const canInteract = !presentation && tool === "select" && !object.locked;
+
+  useEffect(() => {
+    onNodeReady(groupRef.current);
+    return () => onNodeReady(null);
+  }, [onNodeReady]);
+
+  if (presentation && !object.visible) {
+    return null;
+  }
+
+  return (
+    <Group
+      ref={(node) => {
+        groupRef.current = node;
+      }}
+      x={object.x}
+      y={object.y}
+      rotation={object.rotation}
+      draggable={canInteract}
+      opacity={object.opacity * (!presentation && !object.visible ? 0.42 : 1)}
+      onClick={(event) => {
+        event.cancelBubble = true;
+        if (!presentation && tool === "select") {
+          onSelect();
+        }
+      }}
+      onTap={(event) => {
+        event.cancelBubble = true;
+        if (!presentation && tool === "select") {
+          onSelect();
+        }
+      }}
+      onDragMove={(event) => {
+        onPreview({
+          x: clamp(event.target.x(), 0, worldWidth),
+          y: clamp(event.target.y(), 0, worldHeight),
+        });
+      }}
+      onDragEnd={(event) => {
+        const x = clamp(
+          snapValue(event.target.x(), gridSize, snapToGrid),
+          0,
+          worldWidth,
+        );
+        const y = clamp(
+          snapValue(event.target.y(), gridSize, snapToGrid),
+          0,
+          worldHeight,
+        );
+        event.target.position({ x, y });
+        onUpdate({ x, y });
+        if (!selected) {
+          onSelect();
+        }
+      }}
+      onTransformEnd={() => {
+        const node = groupRef.current;
+        if (!node) {
+          return;
+        }
+
+        const width = clamp(
+          object.width * Math.abs(node.scaleX()),
+          12,
+          worldWidth,
+        );
+        const height = clamp(
+          object.height * Math.abs(node.scaleY()),
+          12,
+          worldHeight,
+        );
+        const x = clamp(node.x(), 0, worldWidth);
+        const y = clamp(node.y(), 0, worldHeight);
+        const rotation = ((node.rotation() % 360) + 360) % 360;
+
+        node.scale({ x: 1, y: 1 });
+        node.position({ x, y });
+        onUpdate({ width, height, x, y, rotation });
+      }}
+    >
+      <Rect
+        x={-object.width / 2}
+        y={-object.height / 2}
+        width={object.width}
+        height={object.height}
+        fill={image ? "rgba(255,255,255,0.001)" : "rgba(99, 102, 241, 0.2)"}
+        stroke={!image ? "rgba(199, 210, 254, 0.8)" : undefined}
+        strokeWidth={!image ? 2 : undefined}
+        dash={!image ? [8, 6] : undefined}
+      />
+      {image ? (
+        <Group
+          scaleX={object.mirrorX ? -1 : 1}
+          scaleY={object.mirrorY ? -1 : 1}
+          listening={false}
+        >
+          <KonvaImage
+            image={image}
+            x={-object.width / 2}
+            y={-object.height / 2}
+            width={object.width}
+            height={object.height}
+            shadowColor="#000000"
+            shadowBlur={8}
+            shadowOpacity={0.24}
+            shadowOffsetY={3}
+            listening={false}
+          />
+        </Group>
+      ) : (
+        <Text
+          x={-object.width / 2 + 8}
+          y={-7}
+          width={Math.max(1, object.width - 16)}
+          text={presentation ? "Objeto" : object.name}
+          align="center"
+          fill="#e0e7ff"
+          fontFamily="Inter, Arial, sans-serif"
+          fontSize={12}
+          ellipsis
+          wrap="none"
+          listening={false}
+        />
+      )}
+      {selected && !presentation ? (
+        <Rect
+          x={-object.width / 2 - 5}
+          y={-object.height / 2 - 5}
+          width={object.width + 10}
+          height={object.height + 10}
+          fill="rgba(255,255,255,0.001)"
+          stroke="#a5b4fc"
+          strokeWidth={3}
+          dash={[7, 5]}
+          shadowColor="#000000"
+          shadowBlur={14}
+          shadowOpacity={0.45}
+          listening={false}
+        />
+      ) : null}
+      {!object.visible && !presentation ? (
+        <Group
+          x={object.width / 2 - 8}
+          y={-object.height / 2 + 8}
+          rotation={-object.rotation}
+          listening={false}
+        >
+          <Circle
+            radius={11}
+            fill="#111318"
+            stroke="#ffffff"
+            strokeWidth={1.5}
+          />
+          <Line
+            points={[-5, -5, 5, 5]}
+            stroke="#ffffff"
+            strokeWidth={1.8}
+            lineCap="round"
+          />
+        </Group>
+      ) : null}
+    </Group>
+  );
+}
+
+function objectNodePropsEqual(
+  previous: ObjectNodeProps,
+  next: ObjectNodeProps,
+): boolean {
+  return (
+    previous.object === next.object &&
+    previous.imageDataUrl === next.imageDataUrl &&
+    previous.selected === next.selected &&
+    previous.presentation === next.presentation &&
+    previous.tool === next.tool &&
+    previous.worldWidth === next.worldWidth &&
+    previous.worldHeight === next.worldHeight &&
+    previous.gridSize === next.gridSize &&
+    previous.snapToGrid === next.snapToGrid
+  );
+}
+
+const MemoObjectNode = memo(ObjectNode, objectNodePropsEqual);
+
 export function TabletopStage({
   document,
   effects,
@@ -564,6 +791,7 @@ export function TabletopStage({
   tool,
   brushSize,
   selectedTokenId,
+  selectedObjectId,
   presentation,
   viewport,
   fitRequest,
@@ -572,9 +800,13 @@ export function TabletopStage({
   effectPlacementId = null,
   onViewportChange,
   onSelectToken,
+  onSelectObject,
   onAddToken,
+  onAddObject,
   onUpdateToken,
+  onUpdateObject,
   onPreviewToken,
+  onPreviewObject,
   onAddFogStroke,
   onMeasurementChange,
   onFogPreviewChange,
@@ -584,7 +816,10 @@ export function TabletopStage({
   const hostRef = useRef<HTMLDivElement | null>(null);
   const stageRef = useRef<Konva.Stage | null>(null);
   const transformerRef = useRef<Konva.Transformer | null>(null);
+  const belowObjectTransformerRef = useRef<Konva.Transformer | null>(null);
+  const aboveObjectTransformerRef = useRef<Konva.Transformer | null>(null);
   const tokenNodesRef = useRef(new Map<string, Konva.Group>());
+  const objectNodesRef = useRef(new Map<string, Konva.Group>());
   const drawingRef = useRef(false);
   const measuringRef = useRef(false);
   const measurementRef = useRef<LiveMeasurementOverlay | null>(null);
@@ -600,8 +835,9 @@ export function TabletopStage({
   const lastFitRequestRef = useRef<number | null>(null);
   const [size, setSize] = useState<StageSize>({ width: 0, height: 0 });
   const [draftStroke, setDraftStroke] = useState<FogStroke | null>(null);
-  const [measurement, setMeasurement] =
-    useState<LiveMeasurementOverlay | null>(null);
+  const [measurement, setMeasurement] = useState<LiveMeasurementOverlay | null>(
+    null,
+  );
   const [rightPanning, setRightPanning] = useState(false);
   const backgroundImage = useLoadedImage(document.background.imageDataUrl);
 
@@ -703,6 +939,48 @@ export function TabletopStage({
     );
     transformer.getLayer()?.batchDraw();
   }, [document.tokens, selectedTokenId]);
+
+  useEffect(() => {
+    const belowTransformer = belowObjectTransformerRef.current;
+    const aboveTransformer = aboveObjectTransformerRef.current;
+    const selectedObject = selectedObjectId
+      ? document.objects.find((object) => object.id === selectedObjectId)
+      : null;
+    const selectedNode = selectedObjectId
+      ? objectNodesRef.current.get(selectedObjectId)
+      : null;
+
+    belowTransformer?.nodes(
+      selectedNode &&
+        selectedObject &&
+        !selectedObject.locked &&
+        selectedObject.layer === "below-tokens"
+        ? [selectedNode]
+        : [],
+    );
+    aboveTransformer?.nodes(
+      selectedNode &&
+        selectedObject &&
+        !selectedObject.locked &&
+        selectedObject.layer === "above-tokens"
+        ? [selectedNode]
+        : [],
+    );
+    belowTransformer?.getLayer()?.batchDraw();
+    aboveTransformer?.getLayer()?.batchDraw();
+  }, [document.objects, selectedObjectId]);
+
+  const selectedObject = selectedObjectId
+    ? (document.objects.find((object) => object.id === selectedObjectId) ??
+      null)
+    : null;
+  const objectImages = useMemo(
+    () =>
+      new Map(
+        document.objectLibrary.map((item) => [item.id, item.imageDataUrl]),
+      ),
+    [document.objectLibrary],
+  );
 
   const gridLines = useMemo(() => {
     if (!document.grid.visible) {
@@ -820,6 +1098,7 @@ export function TabletopStage({
       if (!point) {
         if (tool === "select") {
           onSelectToken(null);
+          onSelectObject(null);
         }
         return;
       }
@@ -832,6 +1111,11 @@ export function TabletopStage({
 
       if (tool === "token" && !presentation) {
         onAddToken(point);
+        return;
+      }
+
+      if (tool === "object" && !presentation) {
+        onAddObject(point);
         return;
       }
 
@@ -870,6 +1154,7 @@ export function TabletopStage({
         event.target.name() === "stage-background";
       if (tool === "select" && !presentation && selectedBackground) {
         onSelectToken(null);
+        onSelectObject(null);
       }
     },
     [
@@ -877,11 +1162,13 @@ export function TabletopStage({
       effectPlacementId,
       fogShape,
       onAddToken,
+      onAddObject,
       onPlaceEffect,
       onFogPreviewChange,
       onMeasurementChange,
       onPointerWorldChange,
       onSelectToken,
+      onSelectObject,
       pointerInWorld,
       presentation,
       tool,
@@ -1147,23 +1434,28 @@ export function TabletopStage({
       });
       pinchRef.current = { center, distance };
     },
-    [continueDrawing, onFogPreviewChange, onMeasurementChange, onViewportChange],
+    [
+      continueDrawing,
+      onFogPreviewChange,
+      onMeasurementChange,
+      onViewportChange,
+    ],
   );
 
   const cursor = rightPanning
     ? "grabbing"
     : effectPlacementId && !presentation
       ? "crosshair"
-    : tool === "pan" || presentation
-      ? "grab"
-      : tool === "token"
-        ? "copy"
-        : tool === "fog-hide" ||
-            tool === "fog-reveal" ||
-            tool === "measure" ||
-            tool === "measure-area"
-          ? "crosshair"
-          : "default";
+      : tool === "pan" || presentation
+        ? "grab"
+        : tool === "token" || tool === "object"
+          ? "copy"
+          : tool === "fog-hide" ||
+              tool === "fog-reveal" ||
+              tool === "measure" ||
+              tool === "measure-area"
+            ? "crosshair"
+            : "default";
   const displayedFogPreview = draftStroke ?? fogPreviewOverlay;
   const displayedStrokes = displayedFogPreview
     ? [...document.fog.strokes, displayedFogPreview]
@@ -1201,11 +1493,7 @@ export function TabletopStage({
         height,
       )} m · ${formatMeasure(width * height)} m²`,
     };
-  }, [
-    displayedMeasurement,
-    document.grid.metersPerCell,
-    document.grid.size,
-  ]);
+  }, [displayedMeasurement, document.grid.metersPerCell, document.grid.size]);
 
   return (
     <div
@@ -1218,6 +1506,7 @@ export function TabletopStage({
       data-world-width={document.world.width}
       data-world-height={document.world.height}
       data-token-count={document.tokens.length}
+      data-object-count={document.objects.length}
       data-animated-token-count={
         document.tokens.filter((token) => isGifImageSource(token.imageDataUrl))
           .length
@@ -1342,6 +1631,62 @@ export function TabletopStage({
           </Layer>
 
           <Layer>
+            {document.objects
+              .filter((object) => object.layer === "below-tokens")
+              .map((object) => (
+                <MemoObjectNode
+                  key={object.id}
+                  object={object}
+                  imageDataUrl={objectImages.get(object.libraryId) ?? null}
+                  selected={object.id === selectedObjectId}
+                  presentation={presentation}
+                  tool={tool}
+                  worldWidth={document.world.width}
+                  worldHeight={document.world.height}
+                  gridSize={document.grid.size}
+                  snapToGrid={document.grid.snap}
+                  onSelect={() => onSelectObject(object.id)}
+                  onUpdate={(patch) => onUpdateObject(object.id, patch)}
+                  onPreview={(position) =>
+                    onPreviewObject?.(object.id, position)
+                  }
+                  onNodeReady={(node) => {
+                    if (node) {
+                      objectNodesRef.current.set(object.id, node);
+                    } else {
+                      objectNodesRef.current.delete(object.id);
+                    }
+                  }}
+                />
+              ))}
+            {!presentation ? (
+              <Transformer
+                ref={belowObjectTransformerRef}
+                rotateEnabled
+                keepRatio={selectedObject?.lockAspectRatio ?? false}
+                flipEnabled={false}
+                enabledAnchors={[
+                  "top-left",
+                  "top-center",
+                  "top-right",
+                  "middle-left",
+                  "middle-right",
+                  "bottom-left",
+                  "bottom-center",
+                  "bottom-right",
+                ]}
+                anchorFill="#e0e7ff"
+                anchorStroke="#312e81"
+                anchorStrokeWidth={2}
+                anchorSize={11}
+                borderStroke="#a5b4fc"
+                borderStrokeWidth={1.5}
+                borderDash={[5, 4]}
+              />
+            ) : null}
+          </Layer>
+
+          <Layer>
             {document.tokens.map((token) => (
               <MemoTokenNode
                 key={token.id}
@@ -1391,6 +1736,62 @@ export function TabletopStage({
                     ? oldBox
                     : newBox
                 }
+              />
+            ) : null}
+          </Layer>
+
+          <Layer>
+            {document.objects
+              .filter((object) => object.layer === "above-tokens")
+              .map((object) => (
+                <MemoObjectNode
+                  key={object.id}
+                  object={object}
+                  imageDataUrl={objectImages.get(object.libraryId) ?? null}
+                  selected={object.id === selectedObjectId}
+                  presentation={presentation}
+                  tool={tool}
+                  worldWidth={document.world.width}
+                  worldHeight={document.world.height}
+                  gridSize={document.grid.size}
+                  snapToGrid={document.grid.snap}
+                  onSelect={() => onSelectObject(object.id)}
+                  onUpdate={(patch) => onUpdateObject(object.id, patch)}
+                  onPreview={(position) =>
+                    onPreviewObject?.(object.id, position)
+                  }
+                  onNodeReady={(node) => {
+                    if (node) {
+                      objectNodesRef.current.set(object.id, node);
+                    } else {
+                      objectNodesRef.current.delete(object.id);
+                    }
+                  }}
+                />
+              ))}
+            {!presentation ? (
+              <Transformer
+                ref={aboveObjectTransformerRef}
+                rotateEnabled
+                keepRatio={selectedObject?.lockAspectRatio ?? false}
+                flipEnabled={false}
+                enabledAnchors={[
+                  "top-left",
+                  "top-center",
+                  "top-right",
+                  "middle-left",
+                  "middle-right",
+                  "bottom-left",
+                  "bottom-center",
+                  "bottom-right",
+                ]}
+                anchorFill="#e0e7ff"
+                anchorStroke="#312e81"
+                anchorStrokeWidth={2}
+                anchorSize={11}
+                borderStroke="#a5b4fc"
+                borderStrokeWidth={1.5}
+                borderDash={[5, 4]}
               />
             ) : null}
           </Layer>

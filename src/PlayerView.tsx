@@ -1,13 +1,11 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { CloseIcon, ExpandIcon } from "./components/Icons";
-import {
-  TabletopStage,
-  type Viewport,
-} from "./components/TabletopStage";
+import { TabletopStage, type Viewport } from "./components/TabletopStage";
 import {
   createLiveSyncChannel,
   type LiveMeasurementOverlay,
+  type LiveObjectMoveMessage,
   type LivePlayerPointerMessage,
   type LivePlayerStatusMessage,
   type LiveReadyMessage,
@@ -42,7 +40,7 @@ function readStateDocument(message: unknown): unknown | null {
     typeof document !== "object" ||
     document === null ||
     !("version" in document) ||
-    document.version !== 1
+    (document.version !== 1 && document.version !== 2)
   ) {
     return null;
   }
@@ -50,9 +48,34 @@ function readStateDocument(message: unknown): unknown | null {
   return document;
 }
 
-function readTokenMoveMessage(
-  message: unknown,
-): LiveTokenMoveMessage | null {
+function readObjectMoveMessage(message: unknown): LiveObjectMoveMessage | null {
+  if (
+    typeof message !== "object" ||
+    message === null ||
+    !("type" in message) ||
+    message.type !== "object-move" ||
+    !("objectId" in message) ||
+    typeof message.objectId !== "string" ||
+    message.objectId.trim().length === 0 ||
+    !("x" in message) ||
+    typeof message.x !== "number" ||
+    !Number.isFinite(message.x) ||
+    !("y" in message) ||
+    typeof message.y !== "number" ||
+    !Number.isFinite(message.y)
+  ) {
+    return null;
+  }
+
+  return {
+    type: "object-move",
+    objectId: message.objectId,
+    x: message.x,
+    y: message.y,
+  };
+}
+
+function readTokenMoveMessage(message: unknown): LiveTokenMoveMessage | null {
   if (
     typeof message !== "object" ||
     message === null ||
@@ -79,9 +102,7 @@ function readTokenMoveMessage(
   };
 }
 
-function readViewportMessage(
-  message: unknown,
-): LiveViewportMessage | null {
+function readViewportMessage(message: unknown): LiveViewportMessage | null {
   if (
     typeof message !== "object" ||
     message === null ||
@@ -132,8 +153,9 @@ export function PlayerView() {
   const [fullscreen, setFullscreen] = useState(false);
   const [measurementOverlay, setMeasurementOverlay] =
     useState<LiveMeasurementOverlay | null>(null);
-  const [fogPreviewOverlay, setFogPreviewOverlay] =
-    useState<FogStroke | null>(null);
+  const [fogPreviewOverlay, setFogPreviewOverlay] = useState<FogStroke | null>(
+    null,
+  );
   const [performanceMode] = usePerformanceMode();
   const [viewport, setViewport] = useState<Viewport>({
     x: 0,
@@ -279,6 +301,35 @@ export function PlayerView() {
           return;
         }
 
+        const objectMove = readObjectMoveMessage(event.data);
+        if (objectMove !== null) {
+          setTabletop((current) => {
+            if (
+              current === null ||
+              objectMove.x < 0 ||
+              objectMove.y < 0 ||
+              objectMove.x > current.world.width ||
+              objectMove.y > current.world.height ||
+              !current.objects.some(
+                (object) => object.id === objectMove.objectId,
+              )
+            ) {
+              return current;
+            }
+
+            return {
+              ...current,
+              objects: current.objects.map((object) =>
+                object.id === objectMove.objectId
+                  ? { ...object, x: objectMove.x, y: objectMove.y }
+                  : object,
+              ),
+            };
+          });
+          setLive(true);
+          return;
+        }
+
         const viewportMove = readViewportMessage(event.data);
         if (viewportMove !== null) {
           setViewport({
@@ -288,8 +339,6 @@ export function PlayerView() {
           });
           return;
         }
-
-
       };
 
       const readyMessage: LiveReadyMessage = { type: "ready" };
@@ -369,6 +418,19 @@ export function PlayerView() {
       ref={viewRef}
       className="player-view"
       data-token-count={tabletop?.tokens.length ?? 0}
+      data-object-count={tabletop?.objects.length ?? 0}
+      data-visible-object-count={
+        tabletop?.objects.filter((object) => object.visible).length ?? 0
+      }
+      data-visible-object-positions={
+        tabletop?.objects
+          .filter((object) => object.visible)
+          .map(
+            (object) =>
+              `${object.id}:${object.x.toFixed(1)},${object.y.toFixed(1)}`,
+          )
+          .join("|") ?? ""
+      }
       data-document-updated-at={tabletop?.updatedAt ?? ""}
       data-visible-token-positions={
         tabletop?.tokens
@@ -411,14 +473,18 @@ export function PlayerView() {
           tool="pan"
           brushSize={120}
           selectedTokenId={null}
+          selectedObjectId={null}
           presentation
           viewport={viewport}
           fitRequest={fitRequest}
           fitMode="cover"
           onViewportChange={setViewport}
           onSelectToken={NOOP}
+          onSelectObject={NOOP}
           onAddToken={NOOP}
+          onAddObject={NOOP}
           onUpdateToken={NOOP}
+          onUpdateObject={NOOP}
           onAddFogStroke={NOOP}
           onPointerWorldChange={publishPlayerPointer}
         />

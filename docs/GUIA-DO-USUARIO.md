@@ -35,14 +35,14 @@ O painel **Fundo** oferece:
 
 ## 3. Cenas
 
-Cada cena possui fundo, grade, tokens e névoa próprios. A biblioteca de tokens e o título pertencem à mesa inteira.
+Cada cena possui fundo, grade, tokens, objetos e névoa próprios. As bibliotecas e o título pertencem à mesa inteira.
 
 Na barra de cenas é possível:
 
 - selecionar uma cena;
 - renomear a cena ativa;
 - adicionar uma cena vazia;
-- duplicar a cena ativa, incluindo mapa, grade, tokens e névoa;
+- duplicar a cena ativa, incluindo mapa, grade, tokens, objetos e névoa;
 - fechar uma cena após confirmação.
 
 Confirmações rotineiras são refletidas diretamente na interface; mensagens temporárias ficam reservadas para erros e impedimentos que exigem atenção.
@@ -86,7 +86,15 @@ O cabeçalho informa a quantidade total de itens. O catálogo aceita até 1.000 
 
 Salvar um token selecionado cria uma ligação com o item da biblioteca. Um salvamento posterior atualiza esse item. **Retirar da tela** salva ou atualiza o item e remove a instância da cena. Excluir um item da biblioteca não exclui suas instâncias já colocadas; apenas remove a ligação delas com o catálogo.
 
-## 5. Névoa de guerra
+## 5. Objetos de cenário
+
+Selecione **Objeto** ou pressione `O` e clique na mesa para criar uma nova instância. O objeto também é incluído automaticamente na biblioteca; clique em sua prévia no inspetor para escolher uma imagem PNG, JPEG ou WebP. Com essa ferramenta ativa, também é possível arrastar uma dessas imagens diretamente para a posição desejada na mesa; fora dela, uma imagem solta continua sendo usada como fundo.
+
+O inspetor permite alterar nome, largura, altura, rotação, opacidade, espelhamento, posição e proporção. Objetos podem ficar **Abaixo** ou **Acima** dos tokens e ser enviados para frente ou para trás dentro da própria camada. As opções de visibilidade e bloqueio funcionam como nos tokens.
+
+O botão **Objetos** abre a biblioteca reutilizável. Criar um item na biblioteca não o coloca imediatamente na cena; use **Colocar na mesa** ou o botão de adição do cartão. A imagem pertence à definição da biblioteca e é compartilhada por todas as instâncias, enquanto tamanho, posição, camada e visibilidade pertencem a cada instância. Excluir uma definição também exclui suas instâncias, após confirmação.
+
+## 6. Névoa de guerra
 
 Use **Ocultar** para acrescentar névoa e **Revelar** para remover partes dela. Estão disponíveis três formas:
 
@@ -98,13 +106,13 @@ Ao desenhar retângulos ou elipses, mantenha `Shift` pressionado para criar, res
 
 **Ocultar tudo** substitui a névoa atual por uma base totalmente oculta. **Limpar** remove toda a névoa e deixa o mapa revelado. Ambas as operações descartam os traços anteriores e podem ser revertidas pelo histórico enquanto permanecerem entre as 60 operações mantidas.
 
-## 6. Medições
+## 7. Medições
 
 **Trena** mede a distância entre dois pontos. **Medir área** calcula a área do retângulo delimitado pelo arraste. Os resultados usam a configuração **Metros por célula** e o tamanho atual da grade.
 
 A medição é visual e temporária: não integra o documento salvo e é substituída pela próxima medição.
 
-## 7. Navegação na mesa
+## 8. Navegação na mesa
 
 - Use **Mover** e arraste para deslocar a visualização.
 - Mantenha a barra de espaço pressionada para mover temporariamente, independentemente da ferramenta selecionada.
@@ -115,16 +123,16 @@ A medição é visual e temporária: não integra o documento salvo e é substit
 
 O intervalo de zoom interno é de 15% a 400%.
 
-## 8. Tela dos jogadores
+## 9. Tela dos jogadores
 
 O botão **Jogadores** abre uma janela com o parâmetro `?view=players`. Essa janela:
 
 - mostra apenas a cena ativa;
-- omite tokens marcados como não visíveis;
+- omite tokens e objetos marcados como não visíveis;
 - aplica a névoa de guerra;
 - não oferece os controles do mestre;
 - pode ser colocada em tela cheia;
-- acompanha alterações da mesa e movimentos de tokens.
+- acompanha alterações da mesa e movimentos de tokens ou objetos.
 
 A atualização imediata usa `BroadcastChannel` e exige que as duas janelas pertençam à mesma origem e ao mesmo perfil do navegador. Como contingência, a tela dos jogadores consulta o salvamento local a cada 1,5 segundo. O navegador deve permitir a abertura de pop-ups.
 
@@ -132,7 +140,7 @@ Ative **Sincronizar Visão** para enviar também o enquadramento e o zoom do mes
 
 O botão **Apresentar** é diferente da tela dos jogadores: ele oculta os controles na própria janela do mestre e solicita tela cheia.
 
-## 9. Salvamento, importação e exportação
+## 10. Salvamento, importação e exportação
 
 O cabeçalho informa os estados **Abrindo**, **Salvando**, **Salvo neste navegador** ou **Não salvo**. O salvamento é local e automático.
 
@@ -144,23 +152,24 @@ No menu de opções:
 
 A criação de uma mesa vazia entra no histórico e pode ser desfeita na sessão atual. Ainda assim, a exportação é a proteção adequada contra limpeza de dados do navegador ou perda da sessão.
 
-## 10. Atalhos de teclado
+## 11. Atalhos de teclado
 
 | Atalho | Ação |
 | --- | --- |
 | `V` | Selecionar. |
 | `H` | Mover a visualização. |
 | `T` | Criar token. |
+| `O` | Criar objeto. |
 | `F` | Ocultar com névoa. |
 | `R` | Revelar névoa. |
 | `M` | Medir distância. |
 | `A` | Medir área. |
 | `G` | Exibir ou ocultar a grade. |
-| `D` | Duplicar o token selecionado. |
-| `L` | Bloquear ou desbloquear a posição do token selecionado. |
+| `D` | Duplicar o token ou objeto selecionado. |
+| `L` | Bloquear ou desbloquear a entidade selecionada. |
 | `1` a `9` | Aplicar a variante correspondente ao token selecionado. |
 | `Espaço` | Ativar temporariamente o deslocamento da visualização. |
-| `Delete` ou `Backspace` | Excluir o token selecionado. |
+| `Delete` ou `Backspace` | Excluir o token ou objeto selecionado. |
 | `Ctrl+S` ou `Command+S` | Exportar a mesa para um arquivo JSON. |
 | `Ctrl+Z` ou `Command+Z` | Desfazer. |
 | `Ctrl+Shift+Z` ou `Command+Shift+Z` | Refazer. |
@@ -169,7 +178,7 @@ A criação de uma mesa vazia entra no histórico e pode ser desfeita na sessão
 
 Os atalhos de ferramenta e de variantes não são executados enquanto o foco está em um campo de texto.
 
-## 11. Limitações operacionais
+## 12. Limitações operacionais
 
 - A sincronização não conecta navegadores, dispositivos ou origens diferentes.
 - Não há contas, permissões por usuário ou sessões remotas.

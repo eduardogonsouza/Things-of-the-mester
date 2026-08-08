@@ -18,7 +18,7 @@ index.html
 EditorApp
   |-> estado TabletopDocument
   |-> TabletopStage
-  |-> Inspector ou TokenLibraryPanel
+  |-> Inspector, ObjectInspector e bibliotecas de tokens/objetos
   |-> IndexedDB, com fallback para localStorage
   `-> BroadcastChannel para a janela dos jogadores
 ```
@@ -33,14 +33,16 @@ O componente `EditorApp` concentra o estado da mesa e aplica alterações imutá
 | `lib/utils.ts` | Composição de classes usada pelos componentes do shadcn/ui. |
 | `components.json` | Configuração do registro, aliases e tema do shadcn/ui. |
 | `src/main.tsx` | Inicialização da raiz React e carregamento dos estilos. |
-| `src/App.tsx` | Estado do editor, histórico, comandos, painéis, arquivos, cenas, tokens e apresentação. |
+| `src/App.tsx` | Estado do editor, histórico, comandos, painéis, arquivos, cenas, tokens, objetos e apresentação. |
 | `src/PlayerView.tsx` | Visualização restrita dos jogadores e recepção das atualizações locais. |
-| `src/components/TabletopStage.tsx` | Renderização Canvas, transformação do viewport, tokens, grade, névoa e medições. |
+| `src/components/TabletopStage.tsx` | Renderização Canvas, transformação do viewport, tokens, objetos, grade, névoa e medições. |
 | `src/components/PixiEffectsOverlay.tsx` | Canvas PixiJS transparente, sincronização do viewport e ciclo dos renderizadores de efeitos. |
 | `src/components/EffectsPanel.tsx` | Inclusão, configuração, posicionamento e remoção dos efeitos da cena ativa. |
 | `src/effects/*` | Fábrica e renderizadores animados dos 16 tipos de efeito visual. |
 | `src/hooks/usePixiApp.ts` | Inicialização, redimensionamento e descarte seguro da aplicação PixiJS. |
 | `src/components/TokenLibraryPanel.tsx` | Catálogo virtualizado, pesquisa e edição dos modelos reutilizáveis de token. |
+| `src/components/ObjectLibraryPanel.tsx` | Catálogo, pesquisa, edição e colocação das definições reutilizáveis de objeto. |
+| `src/components/ObjectInspector.tsx` | Aparência, dimensões, posição, camada, ordem e visibilidade da instância selecionada. |
 | `src/components/Icons.tsx` | Ícones vetoriais usados pela interface. |
 | `src/model.ts` | Tipos, valores padrão, identificadores, cenas, normalização e limites dos dados. |
 | `src/storage.ts` | Leitura, gravação e exclusão no IndexedDB ou `localStorage`. |
@@ -73,13 +75,17 @@ O histórico mantém até 60 documentos anteriores. Algumas alterações contín
 
 - fundo e imagem do mapa;
 - linhas da grade;
+- objetos configurados abaixo dos tokens;
 - tokens e transformador do token selecionado;
+- objetos configurados acima dos tokens;
 - névoa de guerra;
 - indicação temporária de medição.
 
 As coordenadas do documento pertencem ao mundo fixo de 1.600 por 1.000 unidades. O viewport converte essas coordenadas em posição e escala do Canvas. O ajuste inicial pode conter ou cobrir a área disponível; a tela dos jogadores usa cobertura.
 
 A névoa revelada usa composição `destination-out`, enquanto a névoa adicionada usa `source-over`. Retângulos e elipses são calculados a partir de dois pontos; o pincel conserva uma sequência de pontos.
+
+Cada instância de objeto referencia uma definição em `objectLibrary`. A definição mantém a imagem uma única vez; a instância conserva posição, dimensões, rotação, opacidade, espelhamento, visibilidade, bloqueio e camada. Essa separação evita duplicar a mesma Data URL quando o mestre espalha várias cópias de um elemento pela cena.
 
 ### 5.1 Camada de efeitos PixiJS
 
@@ -140,6 +146,7 @@ O canal `mester-tabletop-live-v1` transporta quatro tipos de mensagem:
 | `ready` | sem dados adicionais | A tela dos jogadores solicita o estado corrente. |
 | `state` | documento completo | Atualiza cena, propriedades e conteúdo. |
 | `token-move` | identificador, X e Y | Atualiza o arraste antes da próxima persistência completa. |
+| `object-move` | identificador, X e Y | Atualiza o arraste de um objeto antes da próxima persistência completa. |
 | `viewport` | X, Y e escala | Sincroniza a visualização quando a opção está ativa. |
 
 Na ausência de `BroadcastChannel`, `PlayerView` consulta o armazenamento a cada 1.500 ms. Esse mecanismo é uma contingência local, não um protocolo de rede.

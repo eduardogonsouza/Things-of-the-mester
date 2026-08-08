@@ -19,12 +19,12 @@ import {
 } from "./model";
 
 describe("createInitialDocument", () => {
-  it("creates an independent v1 tabletop with the expected defaults", () => {
+  it("creates an independent v2 tabletop with the expected defaults", () => {
     const first = createInitialDocument();
     const second = createInitialDocument();
 
     expect(first).toMatchObject({
-      version: 1,
+      version: 2,
       title: "Nova mesa",
       world: { width: 1600, height: 1000 },
       background: {
@@ -42,9 +42,11 @@ describe("createInitialDocument", () => {
         metersPerCell: 1.5,
       },
       tokens: [],
+      objects: [],
       fog: { baseHidden: false, strokes: [] },
       effects: [],
       tokenLibrary: [],
+      objectLibrary: [],
     });
     expect(first.scenes).toHaveLength(1);
     expect(first.scenes[0].name).toBe("Cena 1");
@@ -190,7 +192,7 @@ describe("normalizeImportedDocument", () => {
   it("falls back safely for a completely invalid import", () => {
     const document = normalizeImportedDocument("not a document");
 
-    expect(document.version).toBe(1);
+    expect(document.version).toBe(2);
     expect(document.world).toEqual({ width: WORLD_WIDTH, height: WORLD_HEIGHT });
     expect(document.tokens).toEqual([]);
     expect(document.fog.strokes).toEqual([]);
@@ -257,7 +259,7 @@ describe("normalizeImportedDocument", () => {
     });
 
     expect(document).toMatchObject({
-      version: 1,
+      version: 2,
       title: "Floresta Sombria",
       world: { width: 1600, height: 1000 },
       background: {
@@ -542,6 +544,82 @@ describe("normalizeImportedDocument", () => {
         showLabel: false,
       },
     ]);
+  });
+
+  it("migrates v1 data and normalizes reusable scene objects", () => {
+    const document = normalizeImportedDocument({
+      version: 1,
+      activeSceneId: "room",
+      objectLibrary: [
+        {
+          id: "door",
+          name: "  Porta  ",
+          imageDataUrl: "data:image/webp;base64,AAAA",
+          defaultWidth: 5_000,
+          defaultHeight: 1,
+          defaultLayer: "invalid",
+          lockAspectRatio: false,
+        },
+      ],
+      scenes: [
+        {
+          id: "room",
+          name: "Sala",
+          objects: [
+            {
+              id: "door-instance",
+              libraryId: "door",
+              name: "Porta norte",
+              x: -20,
+              y: 2_000,
+              width: 5_000,
+              height: -1,
+              rotation: -45,
+              opacity: 0,
+              mirrorX: true,
+              layer: "above-tokens",
+            },
+            {
+              id: "orphan",
+              libraryId: "missing",
+            },
+          ],
+        },
+      ],
+    });
+
+    expect(document.version).toBe(2);
+    expect(document.objectLibrary).toEqual([
+      {
+        id: "door",
+        name: "Porta",
+        imageDataUrl: "data:image/webp;base64,AAAA",
+        defaultWidth: 1_600,
+        defaultHeight: 12,
+        defaultLayer: "below-tokens",
+        lockAspectRatio: false,
+      },
+    ]);
+    expect(document.objects).toEqual([
+      {
+        id: "door-instance",
+        libraryId: "door",
+        name: "Porta norte",
+        x: 0,
+        y: 1_000,
+        width: 1_600,
+        height: 12,
+        rotation: 315,
+        visible: true,
+        locked: false,
+        opacity: 0.1,
+        mirrorX: true,
+        mirrorY: false,
+        lockAspectRatio: true,
+        layer: "above-tokens",
+      },
+    ]);
+    expect(document.scenes[0].objects).toEqual(document.objects);
   });
 
   it("falls back to the first normalized scene when the active id is invalid", () => {

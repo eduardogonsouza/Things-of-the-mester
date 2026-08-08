@@ -2,6 +2,7 @@ export type Tool =
   | "select"
   | "pan"
   | "token"
+  | "object"
   | "fog-hide"
   | "fog-reveal"
   | "measure"
@@ -9,6 +10,7 @@ export type Tool =
 
 export type BackgroundFit = "cover" | "contain" | "stretch";
 export type TokenFrame = "circle" | "square" | "none";
+export type ObjectLayer = "below-tokens" | "above-tokens";
 export type FogShape = "brush" | "rectangle" | "ellipse";
 
 export interface Point {
@@ -81,6 +83,24 @@ export interface TokenEntity {
   libraryId: string | null;
 }
 
+export interface ObjectEntity {
+  id: string;
+  libraryId: string;
+  name: string;
+  x: number;
+  y: number;
+  width: number;
+  height: number;
+  rotation: number;
+  visible: boolean;
+  locked: boolean;
+  opacity: number;
+  mirrorX: boolean;
+  mirrorY: boolean;
+  lockAspectRatio: boolean;
+  layer: ObjectLayer;
+}
+
 export interface FogStroke {
   id: string;
   mode: "hide" | "reveal";
@@ -98,6 +118,7 @@ export interface TabletopScene {
   };
   background: BackgroundSettings;
   grid: GridSettings;
+  objects: ObjectEntity[];
   tokens: TokenEntity[];
   fog: {
     baseHidden: boolean;
@@ -121,8 +142,18 @@ export interface TokenLibraryItem {
   showLabel: boolean;
 }
 
+export interface ObjectLibraryItem {
+  id: string;
+  name: string;
+  imageDataUrl: string | null;
+  defaultWidth: number;
+  defaultHeight: number;
+  defaultLayer: ObjectLayer;
+  lockAspectRatio: boolean;
+}
+
 export interface TabletopDocument {
-  version: 1;
+  version: 2;
   title: string;
   world: {
     width: 1600;
@@ -130,6 +161,7 @@ export interface TabletopDocument {
   };
   background: BackgroundSettings;
   grid: GridSettings;
+  objects: ObjectEntity[];
   tokens: TokenEntity[];
   fog: {
     baseHidden: boolean;
@@ -139,6 +171,7 @@ export interface TabletopDocument {
   scenes: TabletopScene[];
   activeSceneId: string;
   tokenLibrary: TokenLibraryItem[];
+  objectLibrary: ObjectLibraryItem[];
   updatedAt: string;
 }
 
@@ -313,6 +346,7 @@ const DEFAULT_GRID: GridSettings = {
 };
 
 const MAX_TOKENS = 1_000;
+const MAX_OBJECTS = 2_000;
 const MAX_SCENES = 200;
 const MAX_LIBRARY_ITEMS = 1_000;
 const MAX_FOG_STROKES = 5_000;
@@ -325,12 +359,13 @@ export function createInitialDocument(): TabletopDocument {
   const scene = createBlankScene("Cena 1");
 
   return {
-    version: 1,
+    version: 2,
     title: "Nova mesa",
     ...cloneSceneProjection(scene),
     scenes: [cloneScene(scene)],
     activeSceneId: scene.id,
     tokenLibrary: [],
+    objectLibrary: [],
     updatedAt: new Date().toISOString(),
   };
 }
@@ -345,6 +380,7 @@ export function createBlankScene(name = "Nova cena"): TabletopScene {
     },
     background: { ...DEFAULT_BACKGROUND },
     grid: { ...DEFAULT_GRID },
+    objects: [],
     tokens: [],
     fog: {
       baseHidden: false,
@@ -381,7 +417,9 @@ export function projectScene(
   sceneId: string,
 ): TabletopDocument {
   const synchronized = syncActiveScene(document);
-  const scene = synchronized.scenes.find((candidate) => candidate.id === sceneId);
+  const scene = synchronized.scenes.find(
+    (candidate) => candidate.id === sceneId,
+  );
 
   if (scene === undefined) {
     return synchronized;
@@ -458,6 +496,7 @@ export function normalizeTabletopDocument(input: unknown): TabletopDocument {
   );
 
   normalized.tokenLibrary = normalizeTokenLibrary(input.tokenLibrary);
+  normalized.objectLibrary = normalizeObjectLibrary(input.objectLibrary);
 
   const usedSceneIds = new Set<string>();
   const importedScenes = Array.isArray(input.scenes)
@@ -479,8 +518,14 @@ export function normalizeTabletopDocument(input: unknown): TabletopDocument {
         ];
 
   const libraryIds = new Set(normalized.tokenLibrary.map((item) => item.id));
+  const objectLibraryIds = new Set(
+    normalized.objectLibrary.map((item) => item.id),
+  );
   normalized.scenes = normalized.scenes.map((scene) => ({
     ...scene,
+    objects: scene.objects.filter((object) =>
+      objectLibraryIds.has(object.libraryId),
+    ),
     tokens: scene.tokens.map((token) =>
       token.libraryId === null || libraryIds.has(token.libraryId)
         ? token
@@ -522,11 +567,11 @@ function normalizeProjection(
   input: UnknownRecord,
   fallback: Pick<
     TabletopScene,
-    "world" | "background" | "grid" | "tokens" | "fog" | "effects"
+    "world" | "background" | "grid" | "objects" | "tokens" | "fog" | "effects"
   >,
 ): Pick<
   TabletopScene,
-  "world" | "background" | "grid" | "tokens" | "fog" | "effects"
+  "world" | "background" | "grid" | "objects" | "tokens" | "fog" | "effects"
 > {
   return {
     world: {
@@ -535,6 +580,7 @@ function normalizeProjection(
     },
     background: normalizeBackground(input.background, fallback.background),
     grid: normalizeGrid(input.grid, fallback.grid),
+    objects: normalizeObjects(input.objects, fallback.objects),
     tokens: normalizeTokens(input.tokens, fallback.tokens),
     fog: normalizeFog(input.fog, fallback.fog),
     effects: normalizeEffects(input.effects, fallback.effects),
@@ -554,8 +600,8 @@ export function normalizeEffect(
   const normalizedPosition =
     input.position === null
       ? null
-      : normalizePoint(input.position) ??
-        (defaults.position ? { ...defaults.position } : null);
+      : (normalizePoint(input.position) ??
+        (defaults.position ? { ...defaults.position } : null));
 
   return {
     id: readUniqueId(input.id, `effect-${index + 1}`, usedIds),
@@ -601,8 +647,7 @@ function normalizeBackground(
   return {
     color: readColor(input.color, fallback.color),
     imageDataUrl,
-    imageName:
-      imageDataUrl === null ? null : readOptionalText(input.imageName),
+    imageName: imageDataUrl === null ? null : readOptionalText(input.imageName),
     fit: readBackgroundFit(input.fit, fallback.fit),
   };
 }
@@ -627,7 +672,10 @@ function normalizeGrid(input: unknown, fallback: GridSettings): GridSettings {
   };
 }
 
-function normalizeTokens(input: unknown, fallback: TokenEntity[]): TokenEntity[] {
+function normalizeTokens(
+  input: unknown,
+  fallback: TokenEntity[],
+): TokenEntity[] {
   if (!Array.isArray(input)) {
     return fallback.map(cloneToken);
   }
@@ -637,6 +685,21 @@ function normalizeTokens(input: unknown, fallback: TokenEntity[]): TokenEntity[]
     .slice(0, MAX_TOKENS)
     .map((token, index) => normalizeToken(token, index, usedIds))
     .filter((token): token is TokenEntity => token !== null);
+}
+
+function normalizeObjects(
+  input: unknown,
+  fallback: ObjectEntity[],
+): ObjectEntity[] {
+  if (!Array.isArray(input)) {
+    return fallback.map(cloneObject);
+  }
+
+  const usedIds = new Set<string>();
+  return input
+    .slice(0, MAX_OBJECTS)
+    .map((object, index) => normalizeObject(object, index, usedIds))
+    .filter((object): object is ObjectEntity => object !== null);
 }
 
 function normalizeFog(
@@ -671,6 +734,38 @@ function normalizeTokenLibrary(input: unknown): TokenLibraryItem[] {
     .slice(0, MAX_LIBRARY_ITEMS)
     .map((item, index) => normalizeTokenLibraryItem(item, index, usedIds))
     .filter((item): item is TokenLibraryItem => item !== null);
+}
+
+function normalizeObjectLibrary(input: unknown): ObjectLibraryItem[] {
+  if (!Array.isArray(input)) {
+    return [];
+  }
+
+  const usedIds = new Set<string>();
+  return input
+    .slice(0, MAX_LIBRARY_ITEMS)
+    .map((item, index) => normalizeObjectLibraryItem(item, index, usedIds))
+    .filter((item): item is ObjectLibraryItem => item !== null);
+}
+
+function normalizeObjectLibraryItem(
+  input: unknown,
+  index: number,
+  usedIds: Set<string>,
+): ObjectLibraryItem | null {
+  if (!isRecord(input)) {
+    return null;
+  }
+
+  return {
+    id: readUniqueId(input.id, `object-library-${index + 1}`, usedIds),
+    name: readText(input.name, `Objeto ${index + 1}`),
+    imageDataUrl: readImageDataUrl(input.imageDataUrl),
+    defaultWidth: readBoundedNumber(input.defaultWidth, 100, 12, 1_600),
+    defaultHeight: readBoundedNumber(input.defaultHeight, 100, 12, 1_000),
+    defaultLayer: readObjectLayer(input.defaultLayer, "below-tokens"),
+    lockAspectRatio: readBoolean(input.lockAspectRatio, true),
+  };
 }
 
 function normalizeTokenLibraryItem(
@@ -728,6 +823,39 @@ function normalizeToken(
     frame: readTokenFrame(input.frame, "circle"),
     showLabel: readBoolean(input.showLabel, false),
     libraryId: readOptionalText(input.libraryId),
+  };
+}
+
+function normalizeObject(
+  input: unknown,
+  index: number,
+  usedIds: Set<string>,
+): ObjectEntity | null {
+  if (!isRecord(input)) {
+    return null;
+  }
+
+  const libraryId = readOptionalText(input.libraryId);
+  if (libraryId === null) {
+    return null;
+  }
+
+  return {
+    id: readUniqueId(input.id, `object-${index + 1}`, usedIds),
+    libraryId,
+    name: readText(input.name, `Objeto ${index + 1}`),
+    x: readBoundedNumber(input.x, WORLD_WIDTH / 2, 0, WORLD_WIDTH),
+    y: readBoundedNumber(input.y, WORLD_HEIGHT / 2, 0, WORLD_HEIGHT),
+    width: readBoundedNumber(input.width, 100, 12, WORLD_WIDTH),
+    height: readBoundedNumber(input.height, 100, 12, WORLD_HEIGHT),
+    rotation: normalizeRotation(readFiniteNumber(input.rotation, 0)),
+    visible: readBoolean(input.visible, true),
+    locked: readBoolean(input.locked, false),
+    opacity: readBoundedNumber(input.opacity, 1, 0.1, 1),
+    mirrorX: readBoolean(input.mirrorX, false),
+    mirrorY: readBoolean(input.mirrorY, false),
+    lockAspectRatio: readBoolean(input.lockAspectRatio, true),
+    layer: readObjectLayer(input.layer, "below-tokens"),
   };
 }
 
@@ -797,12 +925,13 @@ function cloneDocumentProjection(
   document: TabletopDocument,
 ): Pick<
   TabletopScene,
-  "world" | "background" | "grid" | "tokens" | "fog" | "effects"
+  "world" | "background" | "grid" | "objects" | "tokens" | "fog" | "effects"
 > {
   return {
     world: { ...document.world },
     background: { ...document.background },
     grid: { ...document.grid },
+    objects: document.objects.map(cloneObject),
     tokens: document.tokens.map(cloneToken),
     fog: cloneFog(document.fog),
     effects: document.effects.map(cloneEffect),
@@ -813,12 +942,13 @@ function cloneSceneProjection(
   scene: TabletopScene,
 ): Pick<
   TabletopScene,
-  "world" | "background" | "grid" | "tokens" | "fog" | "effects"
+  "world" | "background" | "grid" | "objects" | "tokens" | "fog" | "effects"
 > {
   return {
     world: { ...scene.world },
     background: { ...scene.background },
     grid: { ...scene.grid },
+    objects: scene.objects.map(cloneObject),
     tokens: scene.tokens.map(cloneToken),
     fog: cloneFog(scene.fog),
     effects: scene.effects.map(cloneEffect),
@@ -835,6 +965,10 @@ function cloneScene(scene: TabletopScene): TabletopScene {
 
 function cloneToken(token: TokenEntity): TokenEntity {
   return { ...token, variants: [...token.variants] };
+}
+
+function cloneObject(object: ObjectEntity): ObjectEntity {
+  return { ...object };
 }
 
 function cloneEffect(effect: SceneEffect): SceneEffect {
@@ -898,10 +1032,7 @@ function readOptionalText(value: unknown): string | null {
 }
 
 function readColor(value: unknown, fallback: string): string {
-  if (
-    typeof value === "string" &&
-    /^#[\da-f]{6}$/i.test(value.trim())
-  ) {
+  if (typeof value === "string" && /^#[\da-f]{6}$/i.test(value.trim())) {
     return value.trim().toLowerCase();
   }
 
@@ -930,6 +1061,12 @@ function readBackgroundFit(
 
 function readTokenFrame(value: unknown, fallback: TokenFrame): TokenFrame {
   return value === "circle" || value === "square" || value === "none"
+    ? value
+    : fallback;
+}
+
+function readObjectLayer(value: unknown, fallback: ObjectLayer): ObjectLayer {
+  return value === "below-tokens" || value === "above-tokens"
     ? value
     : fallback;
 }
