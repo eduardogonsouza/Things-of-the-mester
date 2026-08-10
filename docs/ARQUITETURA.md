@@ -67,7 +67,7 @@ A função central de alteração:
 5. registra o documento anterior no histórico, quando solicitado;
 6. limpa a fila de refazer e publica o novo estado.
 
-O histórico mantém até 60 documentos anteriores. Algumas alterações contínuas, como digitação e pré-visualização do movimento, evitam criar uma entrada para cada evento.
+O histórico mantém até 60 documentos anteriores. Um orçamento adicional de mídia impede que versões antigas de imagens incorporadas ultrapassem 160 MiB estimados; uma mesa que já exceda esse valor continua funcionando, mas não acumula snapshots para desfazer até voltar ao limite. Algumas alterações contínuas, como digitação e pré-visualização do movimento, evitam criar uma entrada para cada evento.
 
 ## 5. Renderização da mesa
 
@@ -91,7 +91,7 @@ Cada instância de objeto referencia uma definição em `objectLibrary`. A defin
 
 `TabletopStage` mantém o Canvas Konva no nível visual 1 e monta `PixiEffectsOverlay` no nível 2. O overlay cobre a mesma área, tem fundo transparente e usa `pointer-events: none`; clique, arraste, roda, toque e pinça continuam sendo processados exclusivamente pelo Konva.
 
-Tokens com fonte GIF são convertidos em um canvas animado por `useRenderableImage`. O `gifuct-js` descomprime os quadros e seus tempos; o hook compõe transparência e métodos de descarte antes de pedir o redesenho do layer do Konva.
+`useLoadedImage` mantém um cache com contagem de referências, de modo que mapa, objetos e tokens com a mesma fonte compartilhem a imagem decodificada enquanto estiverem montados. Para GIFs, `useRenderableImage` mantém uma única reprodução por fonte: usa a decodificação incremental nativa por WebCodecs quando disponível e um fallback compartilhado com orçamento de memória nos demais navegadores. Os quadros deixam de ser descomprimidos integralmente e repetidos dentro do heap JavaScript para cada instância ou prévia.
 
 O overlay contém um `Container` de mundo. A posição e a escala desse container recebem os mesmos valores `{x, y, scale}` do viewport Konva, de modo que efeitos localizados permanecem presos às coordenadas da cena durante pan e zoom. O próprio elemento do overlay recorta o conteúdo que sair da área visível.
 
@@ -149,7 +149,7 @@ O canal `mester-tabletop-live-v1` transporta quatro tipos de mensagem:
 | `object-move` | identificador, X e Y | Atualiza o arraste de um objeto antes da próxima persistência completa. |
 | `viewport` | X, Y e escala | Sincroniza a visualização quando a opção está ativa. |
 
-Na ausência de `BroadcastChannel`, `PlayerView` consulta o armazenamento a cada 1.500 ms. Esse mecanismo é uma contingência local, não um protocolo de rede.
+Na ausência de `BroadcastChannel`, `PlayerView` consulta o armazenamento a cada 1.500 ms. Quando o canal está disponível, o polling permanece desligado e os estados completos enviados pelo editor são agrupados em uma janela curta; movimentos ao vivo continuam usando mensagens pequenas por quadro. Esse mecanismo é uma contingência local, não um protocolo de rede.
 
 ## 8. Importação e defesa de dados
 

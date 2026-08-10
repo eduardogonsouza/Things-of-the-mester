@@ -189,11 +189,78 @@ const BACKGROUND_PRESETS = [
 ];
 
 const MAX_HISTORY = 60;
+const MAX_HISTORY_MEDIA_BYTES = 160 * 1024 * 1024;
+const LIVE_STATE_SYNC_DELAY = 100;
 const STATIC_OBJECT_IMAGE_TYPES = new Set([
   "image/png",
   "image/jpeg",
   "image/webp",
 ]);
+
+function documentImageSources(document: TabletopDocument): Set<string> {
+  const sources = new Set<string>();
+  const add = (source: string | null) => {
+    if (source) {
+      sources.add(source);
+    }
+  };
+  const addTokens = (
+    tokens: Array<Pick<TokenEntity, "imageDataUrl" | "variants">>,
+  ) => {
+    for (const token of tokens) {
+      add(token.imageDataUrl);
+      token.variants.forEach(add);
+    }
+  };
+
+  add(document.background.imageDataUrl);
+  addTokens(document.tokens);
+  for (const scene of document.scenes) {
+    add(scene.background.imageDataUrl);
+    addTokens(scene.tokens);
+  }
+  addTokens(document.tokenLibrary);
+  document.objectLibrary.forEach((item) => add(item.imageDataUrl));
+  return sources;
+}
+
+function trimHistoryForMediaBudget(
+  history: TabletopDocument[],
+  current: TabletopDocument,
+): TabletopDocument[] {
+  const retainedSources = documentImageSources(current);
+  let retainedBytes = 0;
+  for (const source of retainedSources) {
+    // Data URLs são ASCII, mas a estimativa de dois bytes por caractere também
+    // cobre engines que promovam a string para UTF-16.
+    retainedBytes += source.length * 2;
+  }
+  if (retainedBytes > MAX_HISTORY_MEDIA_BYTES) {
+    return [];
+  }
+
+  const retained: TabletopDocument[] = [];
+  for (let index = history.length - 1; index >= 0; index -= 1) {
+    const document = history[index];
+    const sources = documentImageSources(document);
+    let additionalBytes = 0;
+    for (const source of sources) {
+      if (!retainedSources.has(source)) {
+        additionalBytes += source.length * 2;
+      }
+    }
+    if (retainedBytes + additionalBytes > MAX_HISTORY_MEDIA_BYTES) {
+      break;
+    }
+
+    for (const source of sources) {
+      retainedSources.add(source);
+    }
+    retainedBytes += additionalBytes;
+    retained.unshift(document);
+  }
+  return retained;
+}
 
 function validateObjectImageFile(file: File): void {
   if (!STATIC_OBJECT_IMAGE_TYPES.has(file.type.trim().toLowerCase())) {
@@ -1237,6 +1304,7 @@ function EditorApp() {
   const appRef = useRef<HTMLDivElement | null>(null);
   const liveChannelRef = useRef<BroadcastChannel | null>(null);
   const playerLastSeenRef = useRef(0);
+  const liveStateTimerRef = useRef<number | null>(null);
   const tokenMoveFrameRef = useRef<number | null>(null);
   const pendingTokenMoveRef = useRef<LiveTokenMoveMessage | null>(null);
   const objectMoveFrameRef = useRef<number | null>(null);
@@ -1249,6 +1317,9 @@ function EditorApp() {
   const liveOverlayRef = useRef<
     Pick<LiveOverlayMessage, "measurement" | "fogStroke">
   >({ measurement: null, fogStroke: null });
+  const pendingSaveRef = useRef<TabletopDocument | null>(null);
+  const saveRunningRef = useRef(false);
+  const editorActiveRef = useRef(true);
 
   const showToast = useCallback(
     (message: string, tone: ToastTone = "neutral") => {
@@ -1264,6 +1335,7 @@ function EditorApp() {
   );
 
   useEffect(() => {
+    editorActiveRef.current = true;
     const channel = createLiveSyncChannel();
     liveChannelRef.current = channel;
 
@@ -1331,14 +1403,43 @@ function EditorApp() {
         window.cancelAnimationFrame(overlayFrameRef.current);
         overlayFrameRef.current = null;
       }
+      if (liveStateTimerRef.current !== null) {
+        window.clearTimeout(liveStateTimerRef.current);
+        liveStateTimerRef.current = null;
+      }
       pendingTokenMoveRef.current = null;
       pendingObjectMoveRef.current = null;
+      pendingSaveRef.current = null;
+      editorActiveRef.current = false;
       if (channel) {
         channel.onmessage = null;
         channel.close();
       }
       liveChannelRef.current = null;
     };
+  }, []);
+
+  const queueLiveState = useCallback(() => {
+    if (
+      liveStateTimerRef.current !== null ||
+      !liveChannelRef.current ||
+      playerLastSeenRef.current <= 0
+    ) {
+      return;
+    }
+
+    liveStateTimerRef.current = window.setTimeout(() => {
+      liveStateTimerRef.current = null;
+      const channel = liveChannelRef.current;
+      if (!channel || playerLastSeenRef.current <= 0) {
+        return;
+      }
+
+      channel.postMessage({
+        type: "state",
+        document: tabletopRef.current,
+      } satisfies LiveStateMessage);
+    }, LIVE_STATE_SYNC_DELAY);
   }, []);
 
   const queueLiveOverlay = useCallback(
@@ -1428,6 +1529,33 @@ function EditorApp() {
     };
   }, [showToast]);
 
+  const flushPendingSave = useCallback(async () => {
+    if (saveRunningRef.current) {
+      return;
+    }
+
+    saveRunningRef.current = true;
+    try {
+      while (pendingSaveRef.current !== null) {
+        const documentToSave = pendingSaveRef.current;
+        pendingSaveRef.current = null;
+        await saveDocument(documentToSave);
+      }
+
+      if (editorActiveRef.current) {
+        setSaveStatus("saved");
+      }
+    } catch {
+      pendingSaveRef.current = null;
+      if (editorActiveRef.current) {
+        setSaveStatus("error");
+        showToast("O navegador não conseguiu salvar a mesa.", "error");
+      }
+    } finally {
+      saveRunningRef.current = false;
+    }
+  }, [showToast]);
+
   useEffect(() => {
     if (!hydrated) {
       return;
@@ -1435,28 +1563,19 @@ function EditorApp() {
 
     setSaveStatus("saving");
     const timer = window.setTimeout(() => {
-      void saveDocument(tabletop)
-        .then(() => setSaveStatus("saved"))
-        .catch(() => {
-          setSaveStatus("error");
-          showToast("O navegador não conseguiu salvar a mesa.", "error");
-        });
+      pendingSaveRef.current = tabletop;
+      void flushPendingSave();
     }, 450);
 
     return () => window.clearTimeout(timer);
-  }, [hydrated, showToast, tabletop]);
+  }, [flushPendingSave, hydrated, tabletop]);
 
   useEffect(() => {
-    if (!hydrated || !liveChannelRef.current) {
+    if (!hydrated) {
       return;
     }
-
-    const message: LiveStateMessage = {
-      type: "state",
-      document: tabletop,
-    };
-    liveChannelRef.current.postMessage(message);
-  }, [hydrated, tabletop]);
+    queueLiveState();
+  }, [hydrated, queueLiveState, tabletop]);
 
   const applyChange = useCallback(
     (
@@ -1475,7 +1594,10 @@ function EditorApp() {
       });
 
       if (recordHistory) {
-        pastRef.current = [...pastRef.current, current].slice(-MAX_HISTORY);
+        pastRef.current = trimHistoryForMediaBudget(
+          [...pastRef.current, current].slice(-MAX_HISTORY),
+          next,
+        );
         futureRef.current = [];
       }
 

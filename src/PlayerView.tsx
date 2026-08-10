@@ -347,10 +347,12 @@ export function PlayerView() {
     }
 
     void applyStoredDocument();
-    const pollingTimer = window.setInterval(
-      () => void applyStoredDocument(),
-      POLLING_INTERVAL,
-    );
+    const pollingTimer = channel
+      ? null
+      : window.setInterval(
+          () => void applyStoredDocument(),
+          POLLING_INTERVAL,
+        );
     const presenceTimer = window.setInterval(
       () => postPlayerStatus(true),
       4_000,
@@ -360,7 +362,9 @@ export function PlayerView() {
 
     return () => {
       active = false;
-      window.clearInterval(pollingTimer);
+      if (pollingTimer !== null) {
+        window.clearInterval(pollingTimer);
+      }
       window.clearInterval(presenceTimer);
       window.removeEventListener("pagehide", handlePageHide);
       if (channel) {

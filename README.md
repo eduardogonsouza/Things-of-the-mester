@@ -17,7 +17,7 @@ O projeto funciona integralmente no navegador. Não há servidor de aplicação,
 - Camadas de objetos abaixo ou acima dos tokens, ordenação, bloqueio e visibilidade para jogadores.
 - Névoa de guerra por pincel, retângulo ou elipse.
 - Medição de distância e área conforme a escala da grade.
-- Histórico local de até 60 operações para desfazer e refazer.
+- Histórico local de até 60 operações para desfazer e refazer, com limite de memória para versões antigas de imagens.
 - Visualização dos jogadores em outra janela, sincronizada no mesmo navegador.
 - Modo de apresentação em tela cheia.
 - Salvamento automático local e importação ou exportação em JSON.

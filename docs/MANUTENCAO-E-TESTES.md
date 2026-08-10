@@ -49,7 +49,7 @@ npm run test:browser
 - biblioteca reutilizável;
 - biblioteca, camadas, visibilidade, persistência e movimento ao vivo de objetos;
 - biblioteca virtualizada com 1.000 itens e quantidade limitada de cartões montados;
-- movimentação sincronizada de tokens e objetos;
+- movimentação sincronizada de tokens e objetos, sem abrir o inspetor ao apenas arrastar uma entidade não selecionada;
 - janela dos jogadores;
 - deslocamento com botão direito;
 - medição de distância e área;

@@ -55,7 +55,7 @@ A mesa deve conservar pelo menos uma cena. Ao excluir a cena ativa, o aplicativo
 
 Selecione **Token** e clique em um ponto da mesa. O novo token recebe nome, cor e tamanho padrão. Se o encaixe estiver ativo, seu centro será alinhado à grade.
 
-No modo **Selecionar**, clique em um token para abrir suas propriedades. Tokens bloqueados podem ser selecionados, mas não podem ser arrastados ou redimensionados diretamente na mesa.
+No modo **Selecionar**, clique em um token para abrir suas propriedades. Arrastar diretamente um token que não está selecionado apenas muda sua posição, sem abrir o painel; um clique continua selecionando-o para edição. Tokens bloqueados podem ser selecionados, mas não podem ser arrastados ou redimensionados diretamente na mesa.
 
 ### 4.2 Propriedades
 

@@ -732,6 +732,9 @@ try {
     y: Number(await page.getByLabel("Y", { exact: true }).inputValue()),
   };
   await page.getByRole("button", { name: "Fechar propriedades" }).click();
+  const unselectedPlayerPositionBefore = await playerPage
+    .locator(".player-view")
+    .getAttribute("data-visible-token-positions");
   const unselectedDragPoint = await worldPointOnScreen(
     page,
     unselectedDragStart,
@@ -744,13 +747,29 @@ try {
     { steps: 10 },
   );
   await page.mouse.up();
+  await playerPage.waitForFunction(
+    (before) =>
+      document
+        .querySelector(".player-view")
+        ?.getAttribute("data-visible-token-positions") !== before,
+    unselectedPlayerPositionBefore,
+  );
+  assert(
+    !(await page
+      .locator(".app-shell")
+      .evaluate((element) => element.classList.contains("has-side-panel"))),
+    "Mover um token não selecionado abriu o inspetor de propriedades.",
+  );
+  assert(
+    (await page.getByRole("heading", { name: "Investigador" }).count()) === 0,
+    "Mover um token não selecionado selecionou o token para edição.",
+  );
+
+  await page.mouse.click(
+    unselectedDragPoint.x + 48,
+    unselectedDragPoint.y + 36,
+  );
   await page.getByRole("heading", { name: "Investigador" }).waitFor();
-  await page.waitForFunction(({ x, y }) => {
-    const fields = Array.from(
-      document.querySelectorAll('.coordinate-row input[type="number"]'),
-    );
-    return fields[0]?.value !== String(x) || fields[1]?.value !== String(y);
-  }, unselectedDragStart);
   await assertPanelDoesNotCoverStage(page, ".inspector", "O inspetor");
 
   await page.getByRole("button", { name: "Guardar", exact: true }).click();

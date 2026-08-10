@@ -205,13 +205,13 @@ function TokenNode({
   const imageNodeRef = useRef<Konva.Image | null>(null);
   const animatedFrameVersionRef = useRef(0);
   const redrawImageFrame = useCallback(
-    (frameCanvas: HTMLCanvasElement, frameIndex: number) => {
+    (frameImage: CanvasImageSource, frameIndex: number) => {
       const group = groupRef.current;
       if (!group) {
         return;
       }
 
-      imageNodeRef.current?.image(frameCanvas);
+      imageNodeRef.current?.image(frameImage);
       const layer = group.getLayer();
       if (!layer) {
         return;
@@ -320,9 +320,6 @@ function TokenNode({
 
         event.target.position({ x, y });
         onUpdate({ x, y });
-        if (!selected) {
-          onSelect();
-        }
       }}
       onTransformEnd={() => {
         const node = groupRef.current;
@@ -647,9 +644,6 @@ function ObjectNode({
         );
         event.target.position({ x, y });
         onUpdate({ x, y });
-        if (!selected) {
-          onSelect();
-        }
       }}
       onTransformEnd={() => {
         const node = groupRef.current;
