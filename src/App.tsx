@@ -1214,7 +1214,7 @@ function Inspector({
           <div className="section-heading">
             <div>
               <strong>Grade</strong>
-              <p>Referência visual e encaixe dos tokens.</p>
+              <p>Referência visual e encaixe opcional dos objetos.</p>
             </div>
             <Button
               type="button"
@@ -1297,8 +1297,8 @@ function Inspector({
           </Label>
           <Toggle
             checked={tabletop.grid.snap}
-            label="Encaixar elementos"
-            description="Opcional: alinha tokens e objetos à grade."
+            label="Encaixar objetos"
+            description="Opcional: alinha objetos à grade. Tokens permanecem livres."
             onChange={(snap) => onPatchGrid({ snap }, true)}
           />
         </section>
@@ -1721,7 +1721,6 @@ function EditorApp() {
       const current = tabletopRef.current;
       const id = createId("token");
       const index = current.tokens.length;
-      const gridSize = current.grid.size;
       const rawPoint = point ?? {
         x: current.world.width / 2,
         y: current.world.height / 2,
@@ -1730,16 +1729,8 @@ function EditorApp() {
         id,
         libraryId: null,
         name: `Token ${index + 1}`,
-        x: clamp(
-          snapValue(rawPoint.x, gridSize, current.grid.snap),
-          40,
-          current.world.width - 40,
-        ),
-        y: clamp(
-          snapValue(rawPoint.y, gridSize, current.grid.snap),
-          40,
-          current.world.height - 40,
-        ),
+        x: clamp(rawPoint.x, 40, current.world.width - 40),
+        y: clamp(rawPoint.y, 40, current.world.height - 40),
         size: 80,
         rotation: 0,
         color: TOKEN_COLORS[index % TOKEN_COLORS.length],
@@ -2211,20 +2202,12 @@ function EditorApp() {
         libraryId: item.id,
         name: item.name || "Token",
         x: clamp(
-          snapValue(
-            current.world.width / 2,
-            current.grid.size,
-            current.grid.snap,
-          ),
+          current.world.width / 2,
           item.defaultSize / 2,
           current.world.width - item.defaultSize / 2,
         ),
         y: clamp(
-          snapValue(
-            current.world.height / 2,
-            current.grid.size,
-            current.grid.snap,
-          ),
+          current.world.height / 2,
           item.defaultSize / 2,
           current.world.height - item.defaultSize / 2,
         ),

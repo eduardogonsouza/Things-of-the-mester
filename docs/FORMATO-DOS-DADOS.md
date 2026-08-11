@@ -39,7 +39,7 @@ Os campos `background`, `grid`, `objects`, `tokens`, `fog` e `effects` na raiz s
 | Campo | Tipo | Faixa normalizada | Descrição |
 | --- | --- | --- | --- |
 | `visible` | boolean | — | Controla a renderização. |
-| `snap` | boolean | — | Alinha tokens e objetos durante o movimento. |
+| `snap` | boolean | — | Alinha objetos durante o movimento; tokens usam posicionamento livre. |
 | `size` | number | 8 a 400 | Tamanho lógico da célula. |
 | `color` | string | `#rrggbb` | Cor das linhas. |
 | `opacity` | number | 0 a 1 | Opacidade das linhas. |

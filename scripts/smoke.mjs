@@ -368,6 +368,7 @@ try {
       buffer: mapPng,
     });
   await page.getByRole("heading", { name: "Fundo da mesa" }).waitFor();
+  await page.getByRole("switch", { name: "Encaixar objetos" }).click();
   await page.getByRole("button", { name: "Fechar configurações" }).click();
 
   await page.getByRole("button", { name: "Efeitos", exact: true }).click();
@@ -462,11 +463,24 @@ try {
   const tokenStage = page.locator(".konvajs-content");
   const tokenBounds = await tokenStage.boundingBox();
   assert(tokenBounds, "A área da mesa não foi encontrada para criar o token.");
-  await page.mouse.click(
-    tokenBounds.x + tokenBounds.width / 2,
-    tokenBounds.y + tokenBounds.height / 2,
+  const preciseTokenPlacement = { x: 813, y: 517 };
+  const preciseTokenPoint = await worldPointOnScreen(
+    page,
+    preciseTokenPlacement,
   );
+  await page.mouse.click(preciseTokenPoint.x, preciseTokenPoint.y);
   await page.getByRole("heading", { name: "Token 1" }).waitFor();
+  const preciseTokenActual = {
+    x: Number(await page.getByLabel("X", { exact: true }).inputValue()),
+    y: Number(await page.getByLabel("Y", { exact: true }).inputValue()),
+  };
+  assert(
+    Math.abs(preciseTokenActual.x - preciseTokenPlacement.x) <= 1 &&
+      Math.abs(preciseTokenActual.y - preciseTokenPlacement.y) <= 1 &&
+      preciseTokenActual.x % 50 !== 0 &&
+      preciseTokenActual.y % 50 !== 0,
+    `O token não manteve a coordenada exata de criação com o encaixe dos objetos ativo: esperado ${preciseTokenPlacement.x},${preciseTokenPlacement.y}; recebido ${preciseTokenActual.x},${preciseTokenActual.y}.`,
+  );
   await assertPanelDoesNotCoverStage(page, ".inspector", "O inspetor");
   const selectedBounds = await tokenStage.boundingBox();
   assert(selectedBounds, "A mesa desapareceu ao selecionar o token.");
@@ -707,7 +721,9 @@ try {
       .evaluate((element) => element.classList.contains("has-side-panel")),
     "O token foi desmarcado ao pressioná-lo para iniciar o arraste.",
   );
-  await page.mouse.move(tokenDragPoint.x + 110, tokenDragPoint.y + 65, {
+  const preciseTokenDrag = { x: 947, y: 583 };
+  const preciseTokenDragPoint = await worldPointOnScreen(page, preciseTokenDrag);
+  await page.mouse.move(preciseTokenDragPoint.x, preciseTokenDragPoint.y, {
     steps: 14,
   });
   await playerPage.waitForFunction(
@@ -726,6 +742,17 @@ try {
       index === 0 ? field.value !== x : index === 1 ? field.value !== y : false,
     );
   }, tokenPositionBefore);
+  const preciseTokenDragActual = {
+    x: Number(await page.getByLabel("X", { exact: true }).inputValue()),
+    y: Number(await page.getByLabel("Y", { exact: true }).inputValue()),
+  };
+  assert(
+    Math.abs(preciseTokenDragActual.x - preciseTokenDrag.x) <= 1 &&
+      Math.abs(preciseTokenDragActual.y - preciseTokenDrag.y) <= 1 &&
+      preciseTokenDragActual.x % 50 !== 0 &&
+      preciseTokenDragActual.y % 50 !== 0,
+    `O token não manteve a coordenada exata depois do arraste: esperado ${preciseTokenDrag.x},${preciseTokenDrag.y}; recebido ${preciseTokenDragActual.x},${preciseTokenDragActual.y}.`,
+  );
 
   const unselectedDragStart = {
     x: Number(await page.getByLabel("X", { exact: true }).inputValue()),
@@ -1334,6 +1361,7 @@ try {
           "object resizing, layer ordering and visibility",
           "live object dragging",
           "live token dragging",
+          "free token placement independent of object grid snapping",
           "dragging selected and unselected tokens",
           "non-overlapping inspector and library panels",
           "floating live player monitor",

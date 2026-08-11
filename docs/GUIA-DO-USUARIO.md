@@ -31,7 +31,7 @@ O painel **Fundo** oferece:
 - exibição ou ocultação da grade;
 - tamanho das células entre 16 e 160 unidades na interface;
 - escala em metros por célula;
-- encaixe opcional do centro de tokens e objetos na grade, desligado por padrão.
+- encaixe opcional do centro dos objetos na grade, desligado por padrão; tokens usam posicionamento livre.
 
 ## 3. Cenas
 
@@ -53,7 +53,7 @@ A mesa deve conservar pelo menos uma cena. Ao excluir a cena ativa, o aplicativo
 
 ### 4.1 Criação e seleção
 
-Selecione **Token** e clique em um ponto da mesa. O novo token recebe nome, cor e tamanho padrão. Se o encaixe estiver ativo, seu centro será alinhado à grade.
+Selecione **Token** e clique em um ponto da mesa. O novo token recebe nome, cor e tamanho padrão e mantém exatamente a posição escolhida, independentemente do encaixe de objetos.
 
 No modo **Selecionar**, clique em um token para abrir suas propriedades. Arrastar diretamente um token que não está selecionado apenas muda sua posição, sem abrir o painel; um clique continua selecionando-o para edição. Tokens bloqueados podem ser selecionados, mas não podem ser arrastados ou redimensionados diretamente na mesa.
 

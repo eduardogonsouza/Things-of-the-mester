@@ -107,8 +107,6 @@ interface TokenNodeProps {
   tool: Tool;
   worldWidth: number;
   worldHeight: number;
-  gridSize: number;
-  snapToGrid: boolean;
   onSelect: () => void;
   onUpdate: (patch: Partial<TokenEntity>) => void;
   onPreview: (position: Pick<TokenEntity, "x" | "y">) => void;
@@ -195,8 +193,6 @@ function TokenNode({
   tool,
   worldWidth,
   worldHeight,
-  gridSize,
-  snapToGrid,
   onSelect,
   onUpdate,
   onPreview,
@@ -308,16 +304,8 @@ function TokenNode({
       }}
       onDragEnd={(event) => {
         const half = token.size / 2;
-        const x = clamp(
-          snapValue(event.target.x(), gridSize, snapToGrid),
-          half,
-          worldWidth - half,
-        );
-        const y = clamp(
-          snapValue(event.target.y(), gridSize, snapToGrid),
-          half,
-          worldHeight - half,
-        );
+        const x = clamp(event.target.x(), half, worldWidth - half);
+        const y = clamp(event.target.y(), half, worldHeight - half);
 
         event.target.position({ x, y });
         onUpdate({ x, y });
@@ -568,9 +556,7 @@ function tokenNodePropsEqual(
     previous.presentation === next.presentation &&
     previous.tool === next.tool &&
     previous.worldWidth === next.worldWidth &&
-    previous.worldHeight === next.worldHeight &&
-    previous.gridSize === next.gridSize &&
-    previous.snapToGrid === next.snapToGrid
+    previous.worldHeight === next.worldHeight
   );
 }
 
@@ -1632,8 +1618,6 @@ export function TabletopStage({
                     tool={tool}
                     worldWidth={document.world.width}
                     worldHeight={document.world.height}
-                    gridSize={document.grid.size}
-                    snapToGrid={document.grid.snap}
                     onSelect={() => onSelectToken(token.id)}
                     onUpdate={(patch) => onUpdateToken(token.id, patch)}
                     onPreview={(position) =>
