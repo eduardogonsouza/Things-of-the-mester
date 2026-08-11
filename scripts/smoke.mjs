@@ -820,6 +820,9 @@ try {
   await playerPage.locator('.player-view[data-token-count="1"]').waitFor();
   await page.getByRole("heading", { name: "Investigador" }).waitFor();
   await page.getByRole("button", { name: "Aplicar variante 3" }).waitFor();
+  await page
+    .getByRole("button", { name: "Trazer para frente", exact: true })
+    .waitFor();
 
   await page.getByRole("button", { name: "Duplicar", exact: true }).click();
   await playerPage.locator('.player-view[data-token-count="2"]').waitFor();
@@ -844,7 +847,27 @@ try {
     .waitFor();
   await page.getByLabel("Nome da instância").fill("Porta secreta");
   await page.getByLabel("Largura do objeto").fill("160");
-  await page.getByRole("button", { name: "Acima", exact: true }).click();
+  const stageHostWithStack = page.locator(".canvas-area > .stage-host");
+  const stackBefore = await stageHostWithStack.getAttribute("data-stack-order");
+  assert(
+    stackBefore?.startsWith("object:") && stackBefore.includes(",token:"),
+    `O objeto novo não começou atrás do token: ${stackBefore}.`,
+  );
+  await page
+    .getByRole("button", { name: "Trazer para frente", exact: true })
+    .click();
+  await page.waitForFunction(
+    (before) =>
+      document
+        .querySelector(".canvas-area > .stage-host")
+        ?.getAttribute("data-stack-order") !== before,
+    stackBefore,
+  );
+  const stackAfter = await stageHostWithStack.getAttribute("data-stack-order");
+  assert(
+    stackAfter?.startsWith("token:") && stackAfter.includes(",object:"),
+    `O objeto não avançou sobre o token: ${stackAfter}.`,
+  );
 
   const objectPositionBefore = await playerPage
     .locator(".player-view")
@@ -1083,7 +1106,8 @@ try {
   assert(
     saved?.objects?.[0]?.name === "Porta secreta" &&
       saved.objects[0]?.width === 160 &&
-      saved.objects[0]?.layer === "above-tokens" &&
+      Number.isFinite(saved.objects[0]?.stackOrder) &&
+      saved.objects[0].stackOrder > saved.tokens[0]?.stackOrder &&
       saved.objects[0]?.visible === true,
     "As propriedades editadas do objeto não foram persistidas.",
   );

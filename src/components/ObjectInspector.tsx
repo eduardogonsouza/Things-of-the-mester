@@ -4,7 +4,6 @@ import { Label } from "@/components/ui/label";
 import { ScrollArea } from "@/components/ui/scroll-area";
 import { Slider } from "@/components/ui/slider";
 import { Switch } from "@/components/ui/switch";
-import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group";
 import {
   CloseIcon,
   DuplicateIcon,
@@ -298,24 +297,11 @@ export function ObjectInspector({
         </section>
 
         <section className="inspector-section">
-          <div className="field">
-            <span>Camada</span>
-            <ToggleGroup
-              className="segmented"
-              aria-label="Camada do objeto"
-              value={[object.layer]}
-              onValueChange={(value) => {
-                const layer = value[0];
-                if (layer === "below-tokens" || layer === "above-tokens") {
-                  onPatch(object.id, { layer }, true);
-                }
-              }}
-              variant="outline"
-              spacing={0}
-            >
-              <ToggleGroupItem value="below-tokens">Abaixo</ToggleGroupItem>
-              <ToggleGroupItem value="above-tokens">Acima</ToggleGroupItem>
-            </ToggleGroup>
+          <div className="section-heading">
+            <div>
+              <strong>Ordem na mesa</strong>
+              <p>Posicione entre outros tokens e objetos.</p>
+            </div>
           </div>
           <div className="mirror-actions">
             <Button

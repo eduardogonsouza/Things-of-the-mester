@@ -26,6 +26,7 @@ import {
 import {
   clamp,
   createId,
+  getTabletopStackEntries,
   snapValue,
   type FogStroke,
   type FogShape,
@@ -810,8 +811,7 @@ export function TabletopStage({
   const hostRef = useRef<HTMLDivElement | null>(null);
   const stageRef = useRef<Konva.Stage | null>(null);
   const transformerRef = useRef<Konva.Transformer | null>(null);
-  const belowObjectTransformerRef = useRef<Konva.Transformer | null>(null);
-  const aboveObjectTransformerRef = useRef<Konva.Transformer | null>(null);
+  const objectTransformerRef = useRef<Konva.Transformer | null>(null);
   const tokenNodesRef = useRef(new Map<string, Konva.Group>());
   const objectNodesRef = useRef(new Map<string, Konva.Group>());
   const drawingRef = useRef(false);
@@ -935,8 +935,7 @@ export function TabletopStage({
   }, [document.tokens, selectedTokenId]);
 
   useEffect(() => {
-    const belowTransformer = belowObjectTransformerRef.current;
-    const aboveTransformer = aboveObjectTransformerRef.current;
+    const objectTransformer = objectTransformerRef.current;
     const selectedObject = selectedObjectId
       ? document.objects.find((object) => object.id === selectedObjectId)
       : null;
@@ -944,24 +943,12 @@ export function TabletopStage({
       ? objectNodesRef.current.get(selectedObjectId)
       : null;
 
-    belowTransformer?.nodes(
-      selectedNode &&
-        selectedObject &&
-        !selectedObject.locked &&
-        selectedObject.layer === "below-tokens"
+    objectTransformer?.nodes(
+      selectedNode && selectedObject && !selectedObject.locked
         ? [selectedNode]
         : [],
     );
-    aboveTransformer?.nodes(
-      selectedNode &&
-        selectedObject &&
-        !selectedObject.locked &&
-        selectedObject.layer === "above-tokens"
-        ? [selectedNode]
-        : [],
-    );
-    belowTransformer?.getLayer()?.batchDraw();
-    aboveTransformer?.getLayer()?.batchDraw();
+    objectTransformer?.getLayer()?.batchDraw();
   }, [document.objects, selectedObjectId]);
 
   const selectedObject = selectedObjectId
@@ -974,6 +961,10 @@ export function TabletopStage({
         document.objectLibrary.map((item) => [item.id, item.imageDataUrl]),
       ),
     [document.objectLibrary],
+  );
+  const stackEntries = useMemo(
+    () => getTabletopStackEntries(document),
+    [document.objects, document.tokens],
   );
 
   const gridLines = useMemo(() => {
@@ -1501,6 +1492,9 @@ export function TabletopStage({
       data-world-height={document.world.height}
       data-token-count={document.tokens.length}
       data-object-count={document.objects.length}
+      data-stack-order={stackEntries
+        .map((entry) => `${entry.kind}:${entry.entity.id}`)
+        .join(",")}
       data-animated-token-count={
         document.tokens.filter((token) => isGifImageSource(token.imageDataUrl))
           .length
@@ -1625,11 +1619,41 @@ export function TabletopStage({
           </Layer>
 
           <Layer>
-            {document.objects
-              .filter((object) => object.layer === "below-tokens")
-              .map((object) => (
+            {stackEntries.map((entry) => {
+              if (entry.kind === "token") {
+                const token = entry.entity;
+                return (
+                  <MemoTokenNode
+                    key={`token-${token.id}`}
+                    token={token}
+                    animationFps={animationFps}
+                    selected={token.id === selectedTokenId}
+                    presentation={presentation}
+                    tool={tool}
+                    worldWidth={document.world.width}
+                    worldHeight={document.world.height}
+                    gridSize={document.grid.size}
+                    snapToGrid={document.grid.snap}
+                    onSelect={() => onSelectToken(token.id)}
+                    onUpdate={(patch) => onUpdateToken(token.id, patch)}
+                    onPreview={(position) =>
+                      onPreviewToken?.(token.id, position)
+                    }
+                    onNodeReady={(node) => {
+                      if (node) {
+                        tokenNodesRef.current.set(token.id, node);
+                      } else {
+                        tokenNodesRef.current.delete(token.id);
+                      }
+                    }}
+                  />
+                );
+              }
+
+              const object = entry.entity;
+              return (
                 <MemoObjectNode
-                  key={object.id}
+                  key={`object-${object.id}`}
                   object={object}
                   imageDataUrl={objectImages.get(object.libraryId) ?? null}
                   selected={object.id === selectedObjectId}
@@ -1652,141 +1676,59 @@ export function TabletopStage({
                     }
                   }}
                 />
-              ))}
+              );
+            })}
             {!presentation ? (
-              <Transformer
-                ref={belowObjectTransformerRef}
-                rotateEnabled
-                keepRatio={selectedObject?.lockAspectRatio ?? false}
-                flipEnabled={false}
-                enabledAnchors={[
-                  "top-left",
-                  "top-center",
-                  "top-right",
-                  "middle-left",
-                  "middle-right",
-                  "bottom-left",
-                  "bottom-center",
-                  "bottom-right",
-                ]}
-                anchorFill="#e0e7ff"
-                anchorStroke="#312e81"
-                anchorStrokeWidth={2}
-                anchorSize={11}
-                borderStroke="#a5b4fc"
-                borderStrokeWidth={1.5}
-                borderDash={[5, 4]}
-              />
-            ) : null}
-          </Layer>
-
-          <Layer>
-            {document.tokens.map((token) => (
-              <MemoTokenNode
-                key={token.id}
-                token={token}
-                animationFps={animationFps}
-                selected={token.id === selectedTokenId}
-                presentation={presentation}
-                tool={tool}
-                worldWidth={document.world.width}
-                worldHeight={document.world.height}
-                gridSize={document.grid.size}
-                snapToGrid={document.grid.snap}
-                onSelect={() => onSelectToken(token.id)}
-                onUpdate={(patch) => onUpdateToken(token.id, patch)}
-                onPreview={(position) => onPreviewToken?.(token.id, position)}
-                onNodeReady={(node) => {
-                  if (node) {
-                    tokenNodesRef.current.set(token.id, node);
-                  } else {
-                    tokenNodesRef.current.delete(token.id);
+              <>
+                <Transformer
+                  ref={transformerRef}
+                  rotateEnabled
+                  keepRatio
+                  flipEnabled={false}
+                  enabledAnchors={[
+                    "top-left",
+                    "top-right",
+                    "bottom-left",
+                    "bottom-right",
+                  ]}
+                  anchorFill="#f7f7f8"
+                  anchorStroke="#111318"
+                  anchorStrokeWidth={2}
+                  anchorSize={11}
+                  borderStroke="#f7f7f8"
+                  borderStrokeWidth={1.5}
+                  borderDash={[5, 4]}
+                  boundBoxFunc={(oldBox, newBox) =>
+                    Math.abs(newBox.width) < MIN_TOKEN_SIZE ||
+                    Math.abs(newBox.height) < MIN_TOKEN_SIZE
+                      ? oldBox
+                      : newBox
                   }
-                }}
-              />
-            ))}
-            {!presentation ? (
-              <Transformer
-                ref={transformerRef}
-                rotateEnabled
-                keepRatio
-                flipEnabled={false}
-                enabledAnchors={[
-                  "top-left",
-                  "top-right",
-                  "bottom-left",
-                  "bottom-right",
-                ]}
-                anchorFill="#f7f7f8"
-                anchorStroke="#111318"
-                anchorStrokeWidth={2}
-                anchorSize={11}
-                borderStroke="#f7f7f8"
-                borderStrokeWidth={1.5}
-                borderDash={[5, 4]}
-                boundBoxFunc={(oldBox, newBox) =>
-                  Math.abs(newBox.width) < MIN_TOKEN_SIZE ||
-                  Math.abs(newBox.height) < MIN_TOKEN_SIZE
-                    ? oldBox
-                    : newBox
-                }
-              />
-            ) : null}
-          </Layer>
-
-          <Layer>
-            {document.objects
-              .filter((object) => object.layer === "above-tokens")
-              .map((object) => (
-                <MemoObjectNode
-                  key={object.id}
-                  object={object}
-                  imageDataUrl={objectImages.get(object.libraryId) ?? null}
-                  selected={object.id === selectedObjectId}
-                  presentation={presentation}
-                  tool={tool}
-                  worldWidth={document.world.width}
-                  worldHeight={document.world.height}
-                  gridSize={document.grid.size}
-                  snapToGrid={document.grid.snap}
-                  onSelect={() => onSelectObject(object.id)}
-                  onUpdate={(patch) => onUpdateObject(object.id, patch)}
-                  onPreview={(position) =>
-                    onPreviewObject?.(object.id, position)
-                  }
-                  onNodeReady={(node) => {
-                    if (node) {
-                      objectNodesRef.current.set(object.id, node);
-                    } else {
-                      objectNodesRef.current.delete(object.id);
-                    }
-                  }}
                 />
-              ))}
-            {!presentation ? (
-              <Transformer
-                ref={aboveObjectTransformerRef}
-                rotateEnabled
-                keepRatio={selectedObject?.lockAspectRatio ?? false}
-                flipEnabled={false}
-                enabledAnchors={[
-                  "top-left",
-                  "top-center",
-                  "top-right",
-                  "middle-left",
-                  "middle-right",
-                  "bottom-left",
-                  "bottom-center",
-                  "bottom-right",
-                ]}
-                anchorFill="#e0e7ff"
-                anchorStroke="#312e81"
-                anchorStrokeWidth={2}
-                anchorSize={11}
-                borderStroke="#a5b4fc"
-                borderStrokeWidth={1.5}
-                borderDash={[5, 4]}
-              />
+                <Transformer
+                  ref={objectTransformerRef}
+                  rotateEnabled
+                  keepRatio={selectedObject?.lockAspectRatio ?? false}
+                  flipEnabled={false}
+                  enabledAnchors={[
+                    "top-left",
+                    "top-center",
+                    "top-right",
+                    "middle-left",
+                    "middle-right",
+                    "bottom-left",
+                    "bottom-center",
+                    "bottom-right",
+                  ]}
+                  anchorFill="#e0e7ff"
+                  anchorStroke="#312e81"
+                  anchorStrokeWidth={2}
+                  anchorSize={11}
+                  borderStroke="#a5b4fc"
+                  borderStrokeWidth={1.5}
+                  borderDash={[5, 4]}
+                />
+              </>
             ) : null}
           </Layer>
 

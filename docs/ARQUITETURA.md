@@ -42,7 +42,7 @@ O componente `EditorApp` concentra o estado da mesa e aplica alterações imutá
 | `src/hooks/usePixiApp.ts` | Inicialização, redimensionamento e descarte seguro da aplicação PixiJS. |
 | `src/components/TokenLibraryPanel.tsx` | Catálogo virtualizado, pesquisa e edição dos modelos reutilizáveis de token. |
 | `src/components/ObjectLibraryPanel.tsx` | Catálogo, pesquisa, edição e colocação das definições reutilizáveis de objeto. |
-| `src/components/ObjectInspector.tsx` | Aparência, dimensões, posição, camada, ordem e visibilidade da instância selecionada. |
+| `src/components/ObjectInspector.tsx` | Aparência, dimensões, posição, ordem compartilhada e visibilidade da instância selecionada. |
 | `src/components/Icons.tsx` | Ícones vetoriais usados pela interface. |
 | `src/model.ts` | Tipos, valores padrão, identificadores, cenas, normalização e limites dos dados. |
 | `src/storage.ts` | Leitura, gravação e exclusão no IndexedDB ou `localStorage`. |
@@ -75,9 +75,7 @@ O histórico mantém até 60 documentos anteriores. Um orçamento adicional de m
 
 - fundo e imagem do mapa;
 - linhas da grade;
-- objetos configurados abaixo dos tokens;
-- tokens e transformador do token selecionado;
-- objetos configurados acima dos tokens;
+- pilha compartilhada de tokens e objetos, ordenada por `stackOrder`, e transformadores da seleção;
 - névoa de guerra;
 - indicação temporária de medição.
 
@@ -85,7 +83,7 @@ As coordenadas do documento pertencem ao mundo fixo de 1.600 por 1.000 unidades.
 
 A névoa revelada usa composição `destination-out`, enquanto a névoa adicionada usa `source-over`. Retângulos e elipses são calculados a partir de dois pontos; o pincel conserva uma sequência de pontos.
 
-Cada instância de objeto referencia uma definição em `objectLibrary`. A definição mantém a imagem uma única vez; a instância conserva posição, dimensões, rotação, opacidade, espelhamento, visibilidade, bloqueio e camada. Essa separação evita duplicar a mesma Data URL quando o mestre espalha várias cópias de um elemento pela cena.
+Cada instância de objeto referencia uma definição em `objectLibrary`. A definição mantém a imagem uma única vez; a instância conserva posição, dimensões, rotação, opacidade, espelhamento, visibilidade, bloqueio e ordem visual. Essa separação evita duplicar a mesma Data URL quando o mestre espalha várias cópias de um elemento pela cena.
 
 ### 5.1 Camada de efeitos PixiJS
 

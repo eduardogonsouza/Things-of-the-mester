@@ -14,7 +14,7 @@ O projeto funciona integralmente no navegador. Não há servidor de aplicação,
 - Variantes visuais, molduras, opacidade, rotação, espelhamento e etiquetas.
 - Biblioteca reutilizável de até 1.000 tokens, com catálogo virtualizado.
 - Objetos reutilizáveis para portas, móveis e decoração, com largura e altura livres.
-- Camadas de objetos abaixo ou acima dos tokens, ordenação, bloqueio e visibilidade para jogadores.
+- Ordem livre de sobreposição entre tokens e objetos, bloqueio e visibilidade para jogadores.
 - Névoa de guerra por pincel, retângulo ou elipse.
 - Medição de distância e área conforme a escala da grade.
 - Histórico local de até 60 operações para desfazer e refazer, com limite de memória para versões antigas de imagens.

@@ -9,6 +9,7 @@ import {
   clamp,
   createBlankScene,
   createInitialDocument,
+  getTabletopStackEntries,
   normalizeImportedDocument,
   normalizeEffect,
   normalizeEffects,
@@ -36,7 +37,7 @@ describe("createInitialDocument", () => {
       },
       grid: {
         visible: true,
-        snap: true,
+        snap: false,
         size: 50,
         color: "#ffffff",
         opacity: 0.18,
@@ -90,6 +91,43 @@ describe("numeric helpers", () => {
     expect(snapValue(76, 50)).toBe(100);
     expect(snapValue(76, 50, false)).toBe(76);
     expect(snapValue(76, 0)).toBe(76);
+  });
+});
+
+describe("tabletop stack", () => {
+  it("mixes tokens and objects by their shared visual order", () => {
+    const document = normalizeImportedDocument({
+      objectLibrary: [{ id: "prop", name: "Prop" }],
+      tokens: [
+        { id: "middle-token", stackOrder: 1 },
+        { id: "front-token", stackOrder: 3 },
+      ],
+      objects: [
+        {
+          id: "back-object",
+          libraryId: "prop",
+          layer: "below-tokens",
+          stackOrder: 0,
+        },
+        {
+          id: "middle-object",
+          libraryId: "prop",
+          layer: "above-tokens",
+          stackOrder: 2,
+        },
+      ],
+    });
+
+    expect(
+      getTabletopStackEntries(document).map(
+        (entry) => `${entry.kind}:${entry.entity.id}`,
+      ),
+    ).toEqual([
+      "object:back-object",
+      "token:middle-token",
+      "object:middle-object",
+      "token:front-token",
+    ]);
   });
 });
 
@@ -271,7 +309,7 @@ describe("normalizeImportedDocument", () => {
       },
       grid: {
         visible: false,
-        snap: true,
+        snap: false,
         size: 8,
         color: "#abcdef",
         opacity: 1,
@@ -720,6 +758,7 @@ describe("normalizeImportedDocument", () => {
         mirrorY: false,
         lockAspectRatio: true,
         layer: "above-tokens",
+        stackOrder: 1_000,
       },
     ]);
     expect(document.scenes[0].objects).toEqual(document.objects);

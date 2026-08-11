@@ -64,6 +64,7 @@ Os campos `background`, `grid`, `objects`, `tokens`, `fog` e `effects` na raiz s
 | `frame` | `circle`, `square` ou `none` | Moldura ou recorte visual. |
 | `showLabel` | boolean | Exibição da etiqueta de nome. |
 | `libraryId` | string ou `null` | Referência opcional ao item da biblioteca. |
+| `stackOrder` | number | Ordem compartilhada com objetos; valores maiores aparecem na frente. |
 
 ## 5. Item da biblioteca
 
@@ -86,7 +87,10 @@ O item não contém posição, visibilidade nem bloqueio, pois essas propriedade
 | `opacity` | number | Valor entre 0,1 e 1. |
 | `mirrorX`, `mirrorY` | boolean | Espelhamento visual nos eixos. |
 | `lockAspectRatio` | boolean | Mantém a proporção durante o redimensionamento. |
-| `layer` | `below-tokens` ou `above-tokens` | Posiciona o objeto abaixo ou acima dos tokens. |
+| `layer` | `below-tokens` ou `above-tokens` | Preferência legada e padrão inicial vindo da biblioteca. |
+| `stackOrder` | number | Ordem compartilhada com tokens; valores maiores aparecem na frente. |
+
+Tokens e objetos são ordenados juntos por `stackOrder`. Em documentos antigos sem esse campo, o carregamento preserva o comportamento anterior: objetos `below-tokens`, depois tokens e, por fim, objetos `above-tokens`.
 
 ## 7. Definição da biblioteca de objetos
 

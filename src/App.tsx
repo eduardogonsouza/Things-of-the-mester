@@ -89,6 +89,7 @@ import {
   createId,
   createInitialDocument,
   EFFECT_DEFAULTS,
+  getTabletopStackEntries,
   MAX_EFFECTS_PER_SCENE,
   MAX_TOKEN_IMAGE_VARIANTS,
   normalizeImportedDocument,
@@ -152,6 +153,8 @@ interface InspectorProps {
     recordHistory?: boolean,
   ) => void;
   onDuplicateToken: () => void;
+  onMoveTokenBackward: () => void;
+  onMoveTokenForward: () => void;
   onDeleteToken: () => void;
   onSaveToken: () => void;
   onStashToken: () => void;
@@ -303,6 +306,34 @@ function objectNameFromFile(file: File, fallback: string): string {
   return (withoutExtension || fallback).slice(0, 48);
 }
 
+function nextFrontStackOrder(
+  document: Pick<TabletopDocument, "tokens" | "objects">,
+): number {
+  const entries = getTabletopStackEntries(document);
+  return entries.length === 0
+    ? 0
+    : Math.max(...entries.map((entry) => entry.order)) + 1;
+}
+
+function stackOrderForNewObject(
+  document: Pick<TabletopDocument, "tokens" | "objects">,
+  layer: ObjectEntity["layer"],
+): number {
+  const entries = getTabletopStackEntries(document);
+  if (layer === "above-tokens" || entries.length === 0) {
+    return entries.length === 0
+      ? 0
+      : Math.max(...entries.map((entry) => entry.order)) + 1;
+  }
+
+  const tokenOrders = entries
+    .filter((entry) => entry.kind === "token")
+    .map((entry) => entry.order);
+  return tokenOrders.length > 0
+    ? Math.min(...tokenOrders) - 1
+    : Math.max(...entries.map((entry) => entry.order)) + 1;
+}
+
 function libraryItemFromToken(
   token: TokenEntity,
   id = createId("library-token"),
@@ -421,6 +452,7 @@ function objectFromLibraryItem(
     mirrorY: false,
     lockAspectRatio: item.lockAspectRatio,
     layer: item.defaultLayer,
+    stackOrder: stackOrderForNewObject(document, item.defaultLayer),
   };
 }
 
@@ -527,6 +559,8 @@ function Inspector({
   onClose,
   onPatchToken,
   onDuplicateToken,
+  onMoveTokenBackward,
+  onMoveTokenForward,
   onDeleteToken,
   onSaveToken,
   onStashToken,
@@ -933,6 +967,33 @@ function Inspector({
             </div>
           </section>
 
+          <section className="inspector-section">
+            <div className="section-heading">
+              <div>
+                <strong>Ordem na mesa</strong>
+                <p>Posicione entre outros tokens e objetos.</p>
+              </div>
+            </div>
+            <div className="mirror-actions">
+              <Button
+                type="button"
+                variant="outline"
+                className="property-button"
+                onClick={onMoveTokenBackward}
+              >
+                Enviar para trás
+              </Button>
+              <Button
+                type="button"
+                variant="outline"
+                className="property-button"
+                onClick={onMoveTokenForward}
+              >
+                Trazer para frente
+              </Button>
+            </div>
+          </section>
+
           <section className="inspector-section compact">
             <Toggle
               checked={selectedToken.visible}
@@ -1236,8 +1297,8 @@ function Inspector({
           </Label>
           <Toggle
             checked={tabletop.grid.snap}
-            label="Encaixar tokens"
-            description="Alinha o centro do token ao mover."
+            label="Encaixar elementos"
+            description="Opcional: alinha tokens e objetos à grade."
             onChange={(snap) => onPatchGrid({ snap }, true)}
           />
         </section>
@@ -1691,6 +1752,7 @@ function EditorApp() {
         mirrorY: false,
         frame: "circle",
         showLabel: false,
+        stackOrder: nextFrontStackOrder(current),
       };
 
       applyChange((document) => ({
@@ -1847,6 +1909,7 @@ function EditorApp() {
         tabletopRef.current.world.height - selected.size / 2,
       ),
       locked: false,
+      stackOrder: nextFrontStackOrder(tabletopRef.current),
     };
 
     applyChange((document) => ({
@@ -1886,6 +1949,7 @@ function EditorApp() {
       x: clamp(selected.x + 35, 0, tabletopRef.current.world.width),
       y: clamp(selected.y + 35, 0, tabletopRef.current.world.height),
       locked: false,
+      stackOrder: nextFrontStackOrder(tabletopRef.current),
     };
     applyChange((document) => ({
       ...document,
@@ -1910,39 +1974,63 @@ function EditorApp() {
     showToast("Objeto removido.");
   }, [applyChange, selectedObjectId, showToast]);
 
-  const moveSelectedObject = useCallback(
-    (direction: "backward" | "forward") => {
-      if (!selectedObjectId) {
+  const moveSelectedEntity = useCallback(
+    (
+      kind: "token" | "object",
+      id: string | null,
+      direction: "backward" | "forward",
+    ) => {
+      if (!id) {
         return;
       }
+
       applyChange((document) => {
-        const index = document.objects.findIndex(
-          (object) => object.id === selectedObjectId,
+        const entries = getTabletopStackEntries(document);
+        const index = entries.findIndex(
+          (entry) => entry.kind === kind && entry.entity.id === id,
         );
-        if (index < 0) {
+        const targetIndex = direction === "forward" ? index + 1 : index - 1;
+        if (index < 0 || targetIndex < 0 || targetIndex >= entries.length) {
           return document;
         }
-        const current = document.objects[index];
-        const sameLayerIndexes = document.objects
-          .map((object, objectIndex) => ({ object, objectIndex }))
-          .filter(({ object }) => object.layer === current.layer)
-          .map(({ objectIndex }) => objectIndex);
-        const layerPosition = sameLayerIndexes.indexOf(index);
-        const targetLayerPosition =
-          direction === "forward" ? layerPosition + 1 : layerPosition - 1;
-        const targetIndex = sameLayerIndexes[targetLayerPosition];
-        if (targetIndex === undefined) {
-          return document;
-        }
-        const objects = [...document.objects];
-        [objects[index], objects[targetIndex]] = [
-          objects[targetIndex],
-          objects[index],
+
+        [entries[index], entries[targetIndex]] = [
+          entries[targetIndex],
+          entries[index],
         ];
-        return { ...document, objects };
+        const orders = new Map(
+          entries.map((entry, stackOrder) => [
+            `${entry.kind}:${entry.entity.id}`,
+            stackOrder,
+          ]),
+        );
+
+        return {
+          ...document,
+          tokens: document.tokens.map((token) => ({
+            ...token,
+            stackOrder: orders.get(`token:${token.id}`),
+          })),
+          objects: document.objects.map((object) => ({
+            ...object,
+            stackOrder: orders.get(`object:${object.id}`),
+          })),
+        };
       });
     },
-    [applyChange, selectedObjectId],
+    [applyChange],
+  );
+
+  const moveSelectedToken = useCallback(
+    (direction: "backward" | "forward") =>
+      moveSelectedEntity("token", selectedTokenId, direction),
+    [moveSelectedEntity, selectedTokenId],
+  );
+
+  const moveSelectedObject = useCallback(
+    (direction: "backward" | "forward") =>
+      moveSelectedEntity("object", selectedObjectId, direction),
+    [moveSelectedEntity, selectedObjectId],
   );
 
   const switchScene = useCallback(
@@ -2118,14 +2206,13 @@ function EditorApp() {
       }
 
       const id = createId("token");
-      const offset = (current.tokens.length % 6) * 18;
       const token: TokenEntity = {
         id,
         libraryId: item.id,
         name: item.name || "Token",
         x: clamp(
           snapValue(
-            current.world.width / 2 + offset,
+            current.world.width / 2,
             current.grid.size,
             current.grid.snap,
           ),
@@ -2134,7 +2221,7 @@ function EditorApp() {
         ),
         y: clamp(
           snapValue(
-            current.world.height / 2 + offset,
+            current.world.height / 2,
             current.grid.size,
             current.grid.snap,
           ),
@@ -2153,6 +2240,7 @@ function EditorApp() {
         mirrorY: item.mirrorY,
         frame: item.frame,
         showLabel: item.showLabel,
+        stackOrder: nextFrontStackOrder(current),
       };
 
       applyChange((document) => ({
@@ -3874,6 +3962,8 @@ function EditorApp() {
             }}
             onPatchToken={patchToken}
             onDuplicateToken={duplicateSelectedToken}
+            onMoveTokenBackward={() => moveSelectedToken("backward")}
+            onMoveTokenForward={() => moveSelectedToken("forward")}
             onDeleteToken={deleteSelectedToken}
             onSaveToken={saveSelectedTokenToLibrary}
             onStashToken={stashSelectedToken}

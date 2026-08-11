@@ -81,6 +81,8 @@ export interface TokenEntity {
   frame: TokenFrame;
   showLabel: boolean;
   libraryId: string | null;
+  /** Ordem visual compartilhada com objetos; valores maiores ficam na frente. */
+  stackOrder?: number;
 }
 
 export interface ObjectEntity {
@@ -99,7 +101,23 @@ export interface ObjectEntity {
   mirrorY: boolean;
   lockAspectRatio: boolean;
   layer: ObjectLayer;
+  /** Ordem visual compartilhada com tokens; valores maiores ficam na frente. */
+  stackOrder?: number;
 }
+
+export type TabletopStackEntry =
+  | {
+      kind: "token";
+      entity: TokenEntity;
+      order: number;
+      sourceIndex: number;
+    }
+  | {
+      kind: "object";
+      entity: ObjectEntity;
+      order: number;
+      sourceIndex: number;
+    };
 
 export interface FogStroke {
   id: string;
@@ -339,7 +357,7 @@ const DEFAULT_BACKGROUND: BackgroundSettings = {
 
 const DEFAULT_GRID: GridSettings = {
   visible: true,
-  snap: true,
+  snap: false,
   size: 50,
   color: "#ffffff",
   opacity: 0.18,
@@ -353,6 +371,8 @@ const MAX_LIBRARY_ITEMS = 1_000;
 const MAX_FOG_STROKES = 5_000;
 const MAX_POINTS_PER_STROKE = 20_000;
 const MAX_TEXT_LENGTH = 160;
+const MIN_STACK_ORDER = -1_000_000_000;
+const MAX_STACK_ORDER = 1_000_000_000;
 
 type UnknownRecord = Record<string, unknown>;
 
@@ -474,6 +494,58 @@ export function snapValue(
   }
 
   return Math.round(value / gridSize) * gridSize;
+}
+
+/**
+ * Builds the shared back-to-front order used by tokens and objects.
+ *
+ * Legacy documents did not persist a shared order, so their original three
+ * bands are retained: objects below tokens, tokens, then objects above tokens.
+ */
+export function getTabletopStackEntries(
+  tabletop: Pick<TabletopDocument, "tokens" | "objects">,
+): TabletopStackEntry[] {
+  const entries: TabletopStackEntry[] = [
+    ...tabletop.objects.map((entity, sourceIndex) => ({
+      kind: "object" as const,
+      entity,
+      order: Number.isFinite(entity.stackOrder)
+        ? (entity.stackOrder as number)
+        : entity.layer === "above-tokens"
+          ? MAX_TOKENS + sourceIndex
+          : -MAX_OBJECTS + sourceIndex,
+      sourceIndex,
+    })),
+    ...tabletop.tokens.map((entity, sourceIndex) => ({
+      kind: "token" as const,
+      entity,
+      order: Number.isFinite(entity.stackOrder)
+        ? (entity.stackOrder as number)
+        : sourceIndex,
+      sourceIndex,
+    })),
+  ];
+
+  return entries.sort((left, right) => {
+    if (left.order !== right.order) {
+      return left.order - right.order;
+    }
+
+    // Keep ties deterministic and compatible with the previous renderer.
+    const leftBand =
+      left.kind === "token"
+        ? 1
+        : left.entity.layer === "above-tokens"
+          ? 2
+          : 0;
+    const rightBand =
+      right.kind === "token"
+        ? 1
+        : right.entity.layer === "above-tokens"
+          ? 2
+          : 0;
+    return leftBand - rightBand || left.sourceIndex - right.sourceIndex;
+  });
 }
 
 /**
@@ -827,6 +899,12 @@ function normalizeToken(
     frame: readTokenFrame(input.frame, "circle"),
     showLabel: readBoolean(input.showLabel, false),
     libraryId: readOptionalText(input.libraryId),
+    stackOrder: readBoundedNumber(
+      input.stackOrder,
+      index,
+      MIN_STACK_ORDER,
+      MAX_STACK_ORDER,
+    ),
   };
 }
 
@@ -844,6 +922,8 @@ function normalizeObject(
     return null;
   }
 
+  const layer = readObjectLayer(input.layer, "below-tokens");
+
   return {
     id: readUniqueId(input.id, `object-${index + 1}`, usedIds),
     libraryId,
@@ -859,7 +939,13 @@ function normalizeObject(
     mirrorX: readBoolean(input.mirrorX, false),
     mirrorY: readBoolean(input.mirrorY, false),
     lockAspectRatio: readBoolean(input.lockAspectRatio, true),
-    layer: readObjectLayer(input.layer, "below-tokens"),
+    layer,
+    stackOrder: readBoundedNumber(
+      input.stackOrder,
+      layer === "above-tokens" ? MAX_TOKENS + index : -MAX_OBJECTS + index,
+      MIN_STACK_ORDER,
+      MAX_STACK_ORDER,
+    ),
   };
 }
 

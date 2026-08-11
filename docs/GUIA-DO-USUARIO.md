@@ -31,7 +31,7 @@ O painel **Fundo** oferece:
 - exibição ou ocultação da grade;
 - tamanho das células entre 16 e 160 unidades na interface;
 - escala em metros por célula;
-- encaixe do centro dos tokens na grade.
+- encaixe opcional do centro de tokens e objetos na grade, desligado por padrão.
 
 ## 3. Cenas
 
@@ -70,6 +70,7 @@ O painel do token permite alterar:
 - rotação;
 - espelhamento horizontal e vertical;
 - coordenadas X e Y;
+- ordem na mesa, um nível para trás ou para frente entre tokens e objetos;
 - visibilidade na apresentação;
 - bloqueio de posição;
 - exibição da etiqueta com o nome.
@@ -90,9 +91,9 @@ Salvar um token selecionado cria uma ligação com o item da biblioteca. Um salv
 
 Selecione **Objeto** ou pressione `O` e clique na mesa para criar uma nova instância. O objeto também é incluído automaticamente na biblioteca; clique em sua prévia no inspetor para escolher uma imagem PNG, JPEG ou WebP. Com essa ferramenta ativa, também é possível arrastar uma dessas imagens diretamente para a posição desejada na mesa; fora dela, uma imagem solta continua sendo usada como fundo.
 
-O inspetor permite alterar nome, largura, altura, rotação, opacidade, espelhamento, posição e proporção. Objetos podem ficar **Abaixo** ou **Acima** dos tokens e ser enviados para frente ou para trás dentro da própria camada. As opções de visibilidade e bloqueio funcionam como nos tokens.
+O inspetor permite alterar nome, largura, altura, rotação, opacidade, espelhamento, posição e proporção. **Enviar para trás** e **Trazer para frente** movem o objeto um nível na ordem compartilhada com todos os tokens e objetos. As opções de visibilidade e bloqueio funcionam como nos tokens.
 
-O botão **Objetos** abre a biblioteca reutilizável. Criar um item na biblioteca não o coloca imediatamente na cena; use **Colocar na mesa** ou o botão de adição do cartão. A imagem pertence à definição da biblioteca e é compartilhada por todas as instâncias, enquanto tamanho, posição, camada e visibilidade pertencem a cada instância. Excluir uma definição também exclui suas instâncias, após confirmação.
+O botão **Objetos** abre a biblioteca reutilizável. Criar um item na biblioteca não o coloca imediatamente na cena; use **Colocar na mesa** ou o botão de adição do cartão. A imagem pertence à definição da biblioteca e é compartilhada por todas as instâncias, enquanto tamanho, posição, ordem visual e visibilidade pertencem a cada instância. Excluir uma definição também exclui suas instâncias, após confirmação.
 
 ## 6. Névoa de guerra
 
