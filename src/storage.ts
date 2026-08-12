@@ -2,14 +2,15 @@ import {
   normalizeImportedDocument,
   type TabletopDocument,
 } from "./model";
+import {
+  LOCAL_ACTIVE_KEY,
+  LOCAL_DOCUMENT_STORE,
+  openDatabase,
+  requestResult,
+  transactionCompletion,
+} from "./stores/database";
 
-const DATABASE_NAME = "things-of-the-mester";
-const DATABASE_VERSION = 1;
-const STORE_NAME = "tabletop-documents";
-const ACTIVE_DOCUMENT_KEY = "active";
 const LOCAL_STORAGE_KEY = "things-of-the-mester:tabletop:v1";
-
-let databasePromise: Promise<IDBDatabase> | null = null;
 
 export async function loadDocument(): Promise<TabletopDocument | null> {
   try {
@@ -60,88 +61,29 @@ export async function clearSavedDocument(): Promise<void> {
   }
 }
 
-function getDatabase(): Promise<IDBDatabase> {
-  if (databasePromise !== null) {
-    return databasePromise;
-  }
-
-  if (typeof globalThis.indexedDB === "undefined") {
-    return Promise.reject(new Error("IndexedDB is not available."));
-  }
-
-  databasePromise = new Promise<IDBDatabase>((resolve, reject) => {
-    const request = globalThis.indexedDB.open(
-      DATABASE_NAME,
-      DATABASE_VERSION,
-    );
-
-    request.onupgradeneeded = () => {
-      const database = request.result;
-      if (!database.objectStoreNames.contains(STORE_NAME)) {
-        database.createObjectStore(STORE_NAME);
-      }
-    };
-
-    request.onsuccess = () => {
-      const database = request.result;
-      database.onversionchange = () => {
-        database.close();
-        databasePromise = null;
-      };
-      resolve(database);
-    };
-
-    request.onerror = () => {
-      databasePromise = null;
-      reject(request.error ?? new Error("Could not open IndexedDB."));
-    };
-
-    request.onblocked = () => {
-      databasePromise = null;
-      reject(new Error("IndexedDB upgrade was blocked."));
-    };
-  });
-
-  return databasePromise;
-}
-
 async function readFromIndexedDb(): Promise<unknown | undefined> {
-  const database = await getDatabase();
-  const transaction = database.transaction(STORE_NAME, "readonly");
-  const request = transaction.objectStore(STORE_NAME).get(ACTIVE_DOCUMENT_KEY);
+  const database = await openDatabase();
+  const transaction = database.transaction(LOCAL_DOCUMENT_STORE, "readonly");
+  const request = transaction
+    .objectStore(LOCAL_DOCUMENT_STORE)
+    .get(LOCAL_ACTIVE_KEY);
   return requestResult(request);
 }
 
 async function writeToIndexedDb(document: TabletopDocument): Promise<void> {
-  const database = await getDatabase();
-  const transaction = database.transaction(STORE_NAME, "readwrite");
-  transaction.objectStore(STORE_NAME).put(document, ACTIVE_DOCUMENT_KEY);
+  const database = await openDatabase();
+  const transaction = database.transaction(LOCAL_DOCUMENT_STORE, "readwrite");
+  transaction
+    .objectStore(LOCAL_DOCUMENT_STORE)
+    .put(document, LOCAL_ACTIVE_KEY);
   await transactionCompletion(transaction);
 }
 
 async function deleteFromIndexedDb(): Promise<void> {
-  const database = await getDatabase();
-  const transaction = database.transaction(STORE_NAME, "readwrite");
-  transaction.objectStore(STORE_NAME).delete(ACTIVE_DOCUMENT_KEY);
+  const database = await openDatabase();
+  const transaction = database.transaction(LOCAL_DOCUMENT_STORE, "readwrite");
+  transaction.objectStore(LOCAL_DOCUMENT_STORE).delete(LOCAL_ACTIVE_KEY);
   await transactionCompletion(transaction);
-}
-
-function requestResult<T>(request: IDBRequest<T>): Promise<T> {
-  return new Promise<T>((resolve, reject) => {
-    request.onsuccess = () => resolve(request.result);
-    request.onerror = () =>
-      reject(request.error ?? new Error("IndexedDB request failed."));
-  });
-}
-
-function transactionCompletion(transaction: IDBTransaction): Promise<void> {
-  return new Promise<void>((resolve, reject) => {
-    transaction.oncomplete = () => resolve();
-    transaction.onabort = () =>
-      reject(transaction.error ?? new Error("IndexedDB transaction aborted."));
-    transaction.onerror = () =>
-      reject(transaction.error ?? new Error("IndexedDB transaction failed."));
-  });
 }
 
 function getLocalStorage(): Storage | null {

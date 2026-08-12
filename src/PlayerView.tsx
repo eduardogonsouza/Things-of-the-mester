@@ -18,7 +18,10 @@ import {
   type Point,
   type TabletopDocument,
 } from "./model";
-import { loadDocument } from "./storage";
+import {
+  localTabletopStore,
+  type TabletopStore,
+} from "./stores/tabletopStore";
 import { usePerformanceMode } from "./usePerformanceMode";
 
 const POLLING_INTERVAL = 1_500;
@@ -143,7 +146,15 @@ function newerDocument(
   return candidate;
 }
 
-export function PlayerView() {
+export interface PlayerViewProps {
+  /**
+   * Origem usada no polling de contingencia, quando `BroadcastChannel` nao
+   * existe. O canal continua sendo o caminho normal de atualizacao.
+   */
+  store?: TabletopStore;
+}
+
+export function PlayerView({ store = localTabletopStore }: PlayerViewProps = {}) {
   const viewRef = useRef<HTMLDivElement | null>(null);
   const channelRef = useRef<BroadcastChannel | null>(null);
   const pointerFrameRef = useRef<number | null>(null);
@@ -233,7 +244,7 @@ export function PlayerView() {
 
       polling = true;
       try {
-        const stored = await loadDocument();
+        const stored = await store.load();
         if (active && stored) {
           setTabletop((current) => newerDocument(current, stored));
           if (!channel) {
@@ -374,7 +385,7 @@ export function PlayerView() {
       }
       channelRef.current = null;
     };
-  }, []);
+  }, [store]);
 
   useEffect(() => {
     const channel = channelRef.current;

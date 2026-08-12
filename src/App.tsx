@@ -116,7 +116,10 @@ import {
   readJsonFile,
   safeFileName,
 } from "./files";
-import { clearSavedDocument, loadDocument, saveDocument } from "./storage";
+import {
+  localTabletopStore,
+  type TabletopStore,
+} from "./stores/tabletopStore";
 import { PlayerView } from "./PlayerView";
 import { usePerformanceMode } from "./usePerformanceMode";
 import {
@@ -1307,7 +1310,16 @@ function Inspector({
   );
 }
 
-function EditorApp() {
+export interface EditorAppProps {
+  /**
+   * De onde a mesa e lida e para onde e gravada. O padrao mantem o
+   * comportamento anterior ao modo convidado: o documento unico da chave
+   * `active`.
+   */
+  store?: TabletopStore;
+}
+
+export function EditorApp({ store = localTabletopStore }: EditorAppProps = {}) {
   const initialDocument = useMemo(() => createInitialDocument(), []);
   const [tabletop, setTabletop] = useState<TabletopDocument>(initialDocument);
   const tabletopRef = useRef(tabletop);
@@ -1563,7 +1575,8 @@ function EditorApp() {
   useEffect(() => {
     let active = true;
 
-    void loadDocument()
+    void store
+      .load()
       .then((saved) => {
         if (!active) {
           return;
@@ -1588,7 +1601,7 @@ function EditorApp() {
     return () => {
       active = false;
     };
-  }, [showToast]);
+  }, [showToast, store]);
 
   const flushPendingSave = useCallback(async () => {
     if (saveRunningRef.current) {
@@ -1600,7 +1613,7 @@ function EditorApp() {
       while (pendingSaveRef.current !== null) {
         const documentToSave = pendingSaveRef.current;
         pendingSaveRef.current = null;
-        await saveDocument(documentToSave);
+        await store.save(documentToSave);
       }
 
       if (editorActiveRef.current) {
@@ -1615,7 +1628,7 @@ function EditorApp() {
     } finally {
       saveRunningRef.current = false;
     }
-  }, [showToast]);
+  }, [showToast, store]);
 
   useEffect(() => {
     if (!hydrated) {
@@ -2844,11 +2857,11 @@ function EditorApp() {
         setPanel(null);
         setTool("select");
         setFitRequest((value) => value + 1);
-        void clearSavedDocument();
+        void store.clear?.();
         showToast("Nova mesa criada.");
       },
     });
-  }, [applyChange, showToast]);
+  }, [applyChange, showToast, store]);
 
   const openPlayerView = useCallback(() => {
     setMoreOpen(false);
@@ -4140,9 +4153,3 @@ function EditorApp() {
   );
 }
 
-export function App() {
-  const playerView =
-    new URLSearchParams(window.location.search).get("view") === "players";
-
-  return playerView ? <PlayerView /> : <EditorApp />;
-}
