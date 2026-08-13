@@ -5,6 +5,7 @@ import {
   useRef,
   useState,
   type ChangeEvent,
+  type CSSProperties,
   type ReactNode,
 } from "react";
 import { Badge } from "@/components/ui/badge";
@@ -19,6 +20,13 @@ import {
   AlertDialogTitle,
 } from "@/components/ui/alert-dialog";
 import { Button } from "@/components/ui/button";
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogHeader,
+  DialogTitle,
+} from "@/components/ui/dialog";
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -41,11 +49,9 @@ import {
   TooltipTrigger,
 } from "@/components/ui/tooltip";
 import { toast as notify } from "sonner";
-import { Sparkles } from "lucide-react";
 import {
   CheckIcon,
   BrushIcon,
-  ChevronIcon,
   CloseIcon,
   CursorIcon,
   DownloadIcon,
@@ -55,13 +61,14 @@ import {
   EyeIcon,
   EyeOffIcon,
   EllipseIcon,
+  ExpandIcon,
   FocusIcon,
   FolderOpenIcon,
   GridIcon,
   HandIcon,
   ImageIcon,
   LibraryIcon,
-  LockIcon,
+  LayersIcon,
   LogoMark,
   MinusIcon,
   MeasureAreaIcon,
@@ -71,11 +78,15 @@ import {
   PresentIcon,
   RectangleIcon,
   RedoIcon,
+  SparklesIcon,
   TokenIcon,
   TrashIcon,
   UndoIcon,
-  UnlockIcon,
   UploadIcon,
+  DiceIcon,
+  SwordsIcon,
+  NotesIcon,
+  CommandIcon,
 } from "./components/Icons";
 import { EffectsPanel } from "./components/EffectsPanel";
 import { PlayerMonitor } from "./components/PlayerMonitor";
@@ -83,6 +94,18 @@ import { ObjectInspector } from "./components/ObjectInspector";
 import { ObjectLibraryPanel } from "./components/ObjectLibraryPanel";
 import { TokenLibraryPanel } from "./components/TokenLibraryPanel";
 import { TabletopStage, type Viewport } from "./components/TabletopStage";
+import { QuickDice } from "./components/QuickDice";
+import { CommandPalette } from "./components/CommandPalette";
+import { InitiativeTracker } from "./components/InitiativeTracker";
+import { NotesPanel } from "./components/NotesPanel";
+import { OnboardingOverlay } from "./components/OnboardingOverlay";
+import { EditorToolbar, type PanelType } from "./components/EditorToolbar";
+import { TokenInspector } from "./components/TokenInspector";
+import { BackgroundInspector } from "./components/BackgroundInspector";
+import {
+  resumeBackgroundWork,
+  suspendBackgroundWork,
+} from "./sync/interactionGate";
 import {
   clamp,
   createBlankScene,
@@ -110,15 +133,35 @@ import {
   type Tool,
 } from "./model";
 import {
-  downloadJson,
+  exportDocument,
   MAX_IMAGE_FILE_SIZE_MB,
   readImageFile,
   readJsonFile,
-  safeFileName,
 } from "./files";
+import { rememberRecoveryDocument } from "./recovery";
 import { localTabletopStore, type TabletopStore } from "./stores/tabletopStore";
 import { PlayerView } from "./PlayerView";
 import { usePerformanceMode } from "./usePerformanceMode";
+import { LayersPanel } from "./editor/LayersPanel";
+import { SceneTabs } from "./editor/SceneTabs";
+import {
+  applyDocumentCommand,
+  changeSetForCommand,
+  createAppendFogStrokeCommand,
+  createPatchObjectCommand,
+  createPatchTokenCommand,
+  createReplaceFogCommand,
+  createStructuralCommand,
+  isPositionOnlyCommand,
+  trimDocumentCommandHistory,
+  type ReversibleDocumentCommand,
+} from "./editor/documentCommands";
+import {
+  diffTabletopChangeSet,
+  emptyTabletopChangeSet,
+  mergeTabletopChangeSets,
+  type TabletopChangeSet,
+} from "./stores/persistenceChange";
 import {
   createLiveSyncChannel,
   type LiveMeasurementOverlay,
@@ -128,18 +171,52 @@ import {
   type LiveStateMessage,
   type LiveSyncMessage,
   type LiveTokenMoveMessage,
+  type LiveViewportMessage,
 } from "./liveSync";
 
-type SidePanel = "background" | "library" | "object-library" | "effects" | null;
+type SidePanel = PanelType;
 type SaveStatus = "loading" | "saved" | "saving" | "error";
 type ToastTone = "neutral" | "success" | "warning" | "error";
 
-interface ToolButtonProps {
-  active?: boolean;
+const TOKEN_COLORS = [
+  "#7b8bff",
+  "#4ecdc4",
+  "#ff6b6b",
+  "#f7b731",
+  "#a55eea",
+  "#ff9ff3",
+  "#54a0ff",
+  "#1dd1a1",
+];
+
+const BACKGROUND_PRESETS = [
+  { name: "Carvão", color: "#080e1a" },
+  { name: "Pergaminho", color: "#6b5a3e" },
+  { name: "Floresta", color: "#1f3a32" },
+  { name: "Oceano", color: "#17364a" },
+  { name: "Vinho", color: "#44212a" },
+];
+
+function Toggle({
+  checked,
+  label,
+  description,
+  onChange,
+}: {
+  checked: boolean;
   label: string;
-  shortcut?: string;
-  icon: ReactNode;
-  onClick: () => void;
+  description?: string;
+  onChange: (checked: boolean) => void;
+}) {
+  return (
+    <div className="toggle-row">
+      <span>
+        <strong>{label}</strong>
+        {description ? <small>{description}</small> : null}
+      </span>
+      <Switch checked={checked} onCheckedChange={onChange} aria-label={label} />
+    </div>
+  );
 }
 
 interface InspectorProps {
@@ -174,94 +251,15 @@ interface InspectorProps {
   ) => void;
 }
 
-const TOKEN_COLORS = [
-  "#ee6b5f",
-  "#f3a94b",
-  "#65c18c",
-  "#54a8d8",
-  "#8278e5",
-  "#d56db1",
-];
-
-const BACKGROUND_PRESETS = [
-  { name: "Carvão", color: "#171b24" },
-  { name: "Pergaminho", color: "#6b5a3e" },
-  { name: "Floresta", color: "#1f3a32" },
-  { name: "Oceano", color: "#17364a" },
-  { name: "Vinho", color: "#44212a" },
-];
-
 const MAX_HISTORY = 60;
-const MAX_HISTORY_MEDIA_BYTES = 160 * 1024 * 1024;
+const MAX_HISTORY_STRUCTURAL_COST = 100_000;
 const LIVE_STATE_SYNC_DELAY = 100;
+const LIVE_STATE_CHECKPOINT_INTERVAL = 5_000;
 const STATIC_OBJECT_IMAGE_TYPES = new Set([
   "image/png",
   "image/jpeg",
   "image/webp",
 ]);
-
-function documentImageSources(document: TabletopDocument): Set<string> {
-  const sources = new Set<string>();
-  const add = (source: string | null) => {
-    if (source) {
-      sources.add(source);
-    }
-  };
-  const addTokens = (
-    tokens: Array<Pick<TokenEntity, "imageDataUrl" | "variants">>,
-  ) => {
-    for (const token of tokens) {
-      add(token.imageDataUrl);
-      token.variants.forEach(add);
-    }
-  };
-
-  add(document.background.imageDataUrl);
-  addTokens(document.tokens);
-  for (const scene of document.scenes) {
-    add(scene.background.imageDataUrl);
-    addTokens(scene.tokens);
-  }
-  addTokens(document.tokenLibrary);
-  document.objectLibrary.forEach((item) => add(item.imageDataUrl));
-  return sources;
-}
-
-function trimHistoryForMediaBudget(
-  history: TabletopDocument[],
-  current: TabletopDocument,
-): TabletopDocument[] {
-  const retainedSources = documentImageSources(current);
-  let retainedBytes = 0;
-  for (const source of retainedSources) {
-    retainedBytes += source.length * 2;
-  }
-  if (retainedBytes > MAX_HISTORY_MEDIA_BYTES) {
-    return [];
-  }
-
-  const retained: TabletopDocument[] = [];
-  for (let index = history.length - 1; index >= 0; index -= 1) {
-    const document = history[index];
-    const sources = documentImageSources(document);
-    let additionalBytes = 0;
-    for (const source of sources) {
-      if (!retainedSources.has(source)) {
-        additionalBytes += source.length * 2;
-      }
-    }
-    if (retainedBytes + additionalBytes > MAX_HISTORY_MEDIA_BYTES) {
-      break;
-    }
-
-    for (const source of sources) {
-      retainedSources.add(source);
-    }
-    retainedBytes += additionalBytes;
-    retained.unshift(document);
-  }
-  return retained;
-}
 
 function validateObjectImageFile(file: File): void {
   if (!STATIC_OBJECT_IMAGE_TYPES.has(file.type.trim().toLowerCase())) {
@@ -490,37 +488,6 @@ function duplicateSceneSnapshot(
   };
 }
 
-function ToolButton({
-  active = false,
-  label,
-  shortcut,
-  icon,
-  onClick,
-}: ToolButtonProps) {
-  return (
-    <Tooltip>
-      <TooltipTrigger
-        render={
-          <Button
-            type="button"
-            variant="ghost"
-            className={`tool-button${active ? " is-active" : ""}`}
-            aria-label={`${label}${shortcut ? ` (${shortcut})` : ""}`}
-            aria-pressed={active}
-            onClick={onClick}
-          />
-        }
-      >
-        {icon}
-        <span className="mobile-tool-label">{label}</span>
-      </TooltipTrigger>
-      <TooltipContent side="right">
-        {shortcut ? `${label} · ${shortcut}` : label}
-      </TooltipContent>
-    </Tooltip>
-  );
-}
-
 interface ConfirmationState {
   title: string;
   description: string;
@@ -528,26 +495,9 @@ interface ConfirmationState {
   action: () => void;
 }
 
-function Toggle({
-  checked,
-  label,
-  description,
-  onChange,
-}: {
-  checked: boolean;
-  label: string;
-  description?: string;
-  onChange: (checked: boolean) => void;
-}) {
-  return (
-    <div className="toggle-row">
-      <span>
-        <strong>{label}</strong>
-        {description ? <small>{description}</small> : null}
-      </span>
-      <Switch checked={checked} onCheckedChange={onChange} aria-label={label} />
-    </div>
-  );
+interface PendingImageDrop {
+  file: File;
+  point: Point;
 }
 
 function Inspector({
@@ -1293,16 +1243,22 @@ function Inspector({
               }
             />
           </Label>
-          <Toggle
-            checked={tabletop.grid.snap}
-            label="Encaixar objetos"
-            description="Opcional: alinha objetos à grade. Tokens permanecem livres."
-            onChange={(snap) => onPatchGrid({ snap }, true)}
-          />
         </section>
       </ScrollArea>
     </aside>
   );
+}
+
+interface ConfirmationState {
+  title: string;
+  description: string;
+  actionLabel: string;
+  action: () => void;
+}
+
+interface PendingImageDrop {
+  file: File;
+  point: Point;
 }
 
 export interface EditorAppProps {
@@ -1319,8 +1275,8 @@ export function EditorApp({
   const initialDocument = useMemo(() => createInitialDocument(), []);
   const [tabletop, setTabletop] = useState<TabletopDocument>(initialDocument);
   const tabletopRef = useRef(tabletop);
-  const pastRef = useRef<TabletopDocument[]>([]);
-  const futureRef = useRef<TabletopDocument[]>([]);
+  const pastRef = useRef<ReversibleDocumentCommand[]>([]);
+  const futureRef = useRef<ReversibleDocumentCommand[]>([]);
   const [historyRevision, setHistoryRevision] = useState(0);
   const [hydrated, setHydrated] = useState(false);
   const [saveStatus, setSaveStatus] = useState<SaveStatus>("loading");
@@ -1349,6 +1305,7 @@ export function EditorApp({
   const [fitRequest, setFitRequest] = useState(0);
   const [presentation, setPresentation] = useState(false);
   const [menusCollapsed, setMenusCollapsed] = useState(false);
+  const [sceneRailCollapsed, setSceneRailCollapsed] = useState(false);
   const [playerMonitorOpen, setPlayerMonitorOpen] = useState(false);
   const [playerStatus, setPlayerStatus] =
     useState<LivePlayerStatusMessage | null>(null);
@@ -1357,9 +1314,35 @@ export function EditorApp({
   const [liveFogPreview, setLiveFogPreview] = useState<FogStroke | null>(null);
   const [performanceMode, setPerformanceMode] = usePerformanceMode();
   const [moreOpen, setMoreOpen] = useState(false);
+  const [shortcutsOpen, setShortcutsOpen] = useState(false);
+  const [dockPercent, setDockPercent] = useState(52);
+  const [commandPaletteOpen, setCommandPaletteOpen] = useState(false);
+  const [onboardingOpen, setOnboardingOpen] = useState(false);
+  const [canvasSize, setCanvasSize] = useState({ width: 1600, height: 1000 });
   const [confirmation, setConfirmation] = useState<ConfirmationState | null>(
     null,
   );
+  const [pendingImageDrop, setPendingImageDrop] =
+    useState<PendingImageDrop | null>(null);
+  const [editorStatus, setEditorStatus] = useState<{
+    message: string;
+    revision: number;
+  } | null>(null);
+
+  useEffect(() => {
+    const updateCanvasSize = () => {
+      const el = appRef.current?.querySelector<HTMLElement>(".canvas-area");
+      if (el) {
+        setCanvasSize({
+          width: el.clientWidth || 1600,
+          height: el.clientHeight || 1000,
+        });
+      }
+    };
+    updateCanvasSize();
+    window.addEventListener("resize", updateCanvasSize);
+    return () => window.removeEventListener("resize", updateCanvasSize);
+  }, []);
   const backgroundInputRef = useRef<HTMLInputElement | null>(null);
   const tokenInputRef = useRef<HTMLInputElement | null>(null);
   const variantInputRef = useRef<HTMLInputElement | null>(null);
@@ -1374,10 +1357,14 @@ export function EditorApp({
   const liveChannelRef = useRef<BroadcastChannel | null>(null);
   const playerLastSeenRef = useRef(0);
   const liveStateTimerRef = useRef<number | null>(null);
+  const liveStateSentAtRef = useRef(0);
+  const liveStateDeltaCoveredRef = useRef(false);
   const tokenMoveFrameRef = useRef<number | null>(null);
   const pendingTokenMoveRef = useRef<LiveTokenMoveMessage | null>(null);
   const objectMoveFrameRef = useRef<number | null>(null);
   const pendingObjectMoveRef = useRef<LiveObjectMoveMessage | null>(null);
+  const viewportMoveFrameRef = useRef<number | null>(null);
+  const pendingViewportMoveRef = useRef<LiveViewportMessage | null>(null);
   const playerPointerRef = useRef<Point | null>(null);
   const pointerSubscribersRef = useRef(
     new Set<(point: Point | null) => void>(),
@@ -1386,9 +1373,32 @@ export function EditorApp({
   const liveOverlayRef = useRef<
     Pick<LiveOverlayMessage, "measurement" | "fogStroke">
   >({ measurement: null, fogStroke: null });
-  const pendingSaveRef = useRef<TabletopDocument | null>(null);
+  const pendingSaveRef = useRef<{
+    document: TabletopDocument;
+    changes: TabletopChangeSet;
+  } | null>(null);
+  const pendingChangeSetRef = useRef<TabletopChangeSet | null>(null);
   const saveRunningRef = useRef(false);
+  const saveRetryTimerRef = useRef<number | null>(null);
+  const saveRetryAttemptRef = useRef(0);
   const editorActiveRef = useRef(true);
+
+  const liveSequenceRef = useRef(0);
+
+  const hasLiveConsumer = useCallback(
+    () => liveChannelRef.current !== null && playerLastSeenRef.current > 0,
+    [],
+  );
+
+  const interactionDepthRef = useRef(0);
+  const deferredSaveRef = useRef(false);
+  const deferredLiveStateRef = useRef(false);
+  const durabilityWatchdogRef = useRef<number | null>(null);
+  const idleCallbackRef = useRef<number | null>(null);
+
+  useEffect(() => {
+    rememberRecoveryDocument(tabletop);
+  }, [tabletop]);
 
   const showToast = useCallback(
     (message: string, tone: ToastTone = "neutral") => {
@@ -1398,10 +1408,18 @@ export function EditorApp({
       }
       if (tone === "warning") {
         notify.warning(message, { duration: 3600 });
+        return;
       }
+      setEditorStatus({ message, revision: Date.now() });
     },
     [],
   );
+
+  useEffect(() => {
+    if (!editorStatus) return;
+    const timer = window.setTimeout(() => setEditorStatus(null), 4_000);
+    return () => window.clearTimeout(timer);
+  }, [editorStatus]);
 
   useEffect(() => {
     editorActiveRef.current = true;
@@ -1468,6 +1486,10 @@ export function EditorApp({
         window.cancelAnimationFrame(objectMoveFrameRef.current);
         objectMoveFrameRef.current = null;
       }
+      if (viewportMoveFrameRef.current !== null) {
+        window.cancelAnimationFrame(viewportMoveFrameRef.current);
+        viewportMoveFrameRef.current = null;
+      }
       if (overlayFrameRef.current !== null) {
         window.cancelAnimationFrame(overlayFrameRef.current);
         overlayFrameRef.current = null;
@@ -1478,6 +1500,7 @@ export function EditorApp({
       }
       pendingTokenMoveRef.current = null;
       pendingObjectMoveRef.current = null;
+      pendingViewportMoveRef.current = null;
       pendingSaveRef.current = null;
       editorActiveRef.current = false;
       if (channel) {
@@ -1504,12 +1527,30 @@ export function EditorApp({
         return;
       }
 
+      if (interactionDepthRef.current > 0) {
+        deferredLiveStateRef.current = true;
+        return;
+      }
+
       channel.postMessage({
         type: "state",
         document: tabletopRef.current,
       } satisfies LiveStateMessage);
+      liveStateSentAtRef.current = Date.now();
     }, LIVE_STATE_SYNC_DELAY);
   }, []);
+
+  const queueLiveStateForCommit = useCallback(() => {
+    const covered = liveStateDeltaCoveredRef.current;
+    liveStateDeltaCoveredRef.current = false;
+    if (
+      covered &&
+      Date.now() - liveStateSentAtRef.current < LIVE_STATE_CHECKPOINT_INTERVAL
+    ) {
+      return;
+    }
+    queueLiveState();
+  }, [queueLiveState]);
 
   const queueLiveOverlay = useCallback(
     (patch: Partial<Pick<LiveOverlayMessage, "measurement" | "fogStroke">>) => {
@@ -1581,6 +1622,8 @@ export function EditorApp({
         if (saved) {
           tabletopRef.current = saved;
           setTabletop(saved);
+        } else {
+          pendingChangeSetRef.current = emptyTabletopChangeSet();
         }
         setHydrated(true);
         setSaveStatus("saved");
@@ -1599,6 +1642,17 @@ export function EditorApp({
     };
   }, [showToast, store]);
 
+  const queuePendingSave = useCallback(
+    (document: TabletopDocument, changes: TabletopChangeSet) => {
+      const queued = pendingSaveRef.current;
+      pendingSaveRef.current = {
+        document,
+        changes: mergeTabletopChangeSets(queued?.changes ?? null, changes),
+      };
+    },
+    [],
+  );
+
   const flushPendingSave = useCallback(async () => {
     if (saveRunningRef.current) {
       return;
@@ -1607,38 +1661,171 @@ export function EditorApp({
     saveRunningRef.current = true;
     try {
       while (pendingSaveRef.current !== null) {
-        const documentToSave = pendingSaveRef.current;
+        const pending = pendingSaveRef.current;
         pendingSaveRef.current = null;
-        await store.save(documentToSave);
+        try {
+          await store.save(pending.document, pending.changes);
+        } catch (error) {
+          pendingChangeSetRef.current = mergeTabletopChangeSets(
+            pending.changes,
+            pendingChangeSetRef.current ?? pending.changes,
+          );
+          throw error;
+        }
       }
 
       if (editorActiveRef.current) {
-        setSaveStatus("saved");
+        setSaveStatus(
+          pendingChangeSetRef.current === null ? "saved" : "saving",
+        );
+      }
+      saveRetryAttemptRef.current = 0;
+      if (saveRetryTimerRef.current !== null) {
+        window.clearTimeout(saveRetryTimerRef.current);
+        saveRetryTimerRef.current = null;
       }
     } catch {
+      const queuedSave = pendingSaveRef.current;
       pendingSaveRef.current = null;
+      let changes = pendingChangeSetRef.current;
+      if (queuedSave !== null) {
+        changes = mergeTabletopChangeSets(changes, queuedSave.changes);
+      }
+      pendingChangeSetRef.current = changes;
       if (editorActiveRef.current) {
         setSaveStatus("error");
         showToast("O navegador não conseguiu salvar a mesa.", "error");
+
+        if (
+          saveRetryTimerRef.current === null &&
+          saveRetryAttemptRef.current < 5
+        ) {
+          const attempt = saveRetryAttemptRef.current + 1;
+          saveRetryAttemptRef.current = attempt;
+          const delay = Math.min(1_000 * 2 ** (attempt - 1), 16_000);
+          saveRetryTimerRef.current = window.setTimeout(() => {
+            saveRetryTimerRef.current = null;
+            const changes = pendingChangeSetRef.current;
+            if (!changes) return;
+            if (interactionDepthRef.current > 0) {
+              deferredSaveRef.current = true;
+              return;
+            }
+            pendingChangeSetRef.current = null;
+            queuePendingSave(tabletopRef.current, changes);
+            setSaveStatus("saving");
+            void flushPendingSave();
+          }, delay);
+        }
       }
     } finally {
       saveRunningRef.current = false;
     }
-  }, [showToast, store]);
+  }, [queuePendingSave, showToast, store]);
+
+  const runDurableSave = useCallback(() => {
+    deferredSaveRef.current = false;
+    if (idleCallbackRef.current !== null) {
+      return;
+    }
+
+    const start = () => {
+      idleCallbackRef.current = null;
+      const changes = pendingChangeSetRef.current;
+      if (!changes) return;
+      pendingChangeSetRef.current = null;
+      queuePendingSave(tabletopRef.current, changes);
+      void flushPendingSave();
+    };
+
+    const scheduler = (
+      globalThis as unknown as {
+        requestIdleCallback?: (
+          callback: () => void,
+          options?: { timeout: number },
+        ) => number;
+      }
+    ).requestIdleCallback;
+
+    if (typeof scheduler === "function") {
+      idleCallbackRef.current = scheduler(start, { timeout: 1_000 });
+    } else {
+      idleCallbackRef.current = window.setTimeout(start, 0);
+    }
+  }, [flushPendingSave, queuePendingSave]);
+
+  const scheduleDurableSave = useCallback(() => {
+    if (interactionDepthRef.current > 0) {
+      deferredSaveRef.current = true;
+      if (durabilityWatchdogRef.current === null) {
+        durabilityWatchdogRef.current = window.setTimeout(() => {
+          durabilityWatchdogRef.current = null;
+          if (deferredSaveRef.current) {
+            runDurableSave();
+          }
+        }, 4_000);
+      }
+      return;
+    }
+
+    runDurableSave();
+  }, [runDurableSave]);
+
+  const handleInteractionStart = useCallback(() => {
+    interactionDepthRef.current += 1;
+    suspendBackgroundWork();
+  }, []);
+
+  const handleInteractionEnd = useCallback(() => {
+    interactionDepthRef.current = Math.max(0, interactionDepthRef.current - 1);
+    resumeBackgroundWork();
+    if (interactionDepthRef.current > 0) {
+      return;
+    }
+
+    if (durabilityWatchdogRef.current !== null) {
+      window.clearTimeout(durabilityWatchdogRef.current);
+      durabilityWatchdogRef.current = null;
+    }
+
+    if (deferredLiveStateRef.current) {
+      deferredLiveStateRef.current = false;
+      const channel = liveChannelRef.current;
+      if (channel && playerLastSeenRef.current > 0) {
+        channel.postMessage({
+          type: "state",
+          document: tabletopRef.current,
+        } satisfies LiveStateMessage);
+      }
+    }
+
+    if (deferredSaveRef.current) {
+      runDurableSave();
+    }
+  }, [runDurableSave]);
 
   useEffect(() => {
-    if (!hydrated) {
+    if (!hydrated || pendingChangeSetRef.current === null) {
       return;
     }
 
     setSaveStatus("saving");
-    const timer = window.setTimeout(() => {
-      pendingSaveRef.current = tabletop;
-      void flushPendingSave();
-    }, 450);
+    const timer = window.setTimeout(scheduleDurableSave, 450);
 
     return () => window.clearTimeout(timer);
-  }, [flushPendingSave, hydrated, tabletop]);
+  }, [hydrated, scheduleDurableSave, tabletop]);
+
+  useEffect(
+    () => () => {
+      if (durabilityWatchdogRef.current !== null) {
+        window.clearTimeout(durabilityWatchdogRef.current);
+      }
+      if (saveRetryTimerRef.current !== null) {
+        window.clearTimeout(saveRetryTimerRef.current);
+      }
+    },
+    [],
+  );
 
   useEffect(() => {
     if (!hydrated) {
@@ -1648,8 +1835,12 @@ export function EditorApp({
     const flushImmediately = () => {
       store.flushSync?.(tabletopRef.current);
 
-      pendingSaveRef.current = tabletopRef.current;
-      void flushPendingSave();
+      const changes = pendingChangeSetRef.current;
+      if (changes) {
+        pendingChangeSetRef.current = null;
+        queuePendingSave(tabletopRef.current, changes);
+        void flushPendingSave();
+      }
     };
 
     const handleVisibilityChange = () => {
@@ -1665,14 +1856,42 @@ export function EditorApp({
       document.removeEventListener("visibilitychange", handleVisibilityChange);
       window.removeEventListener("pagehide", flushImmediately);
     };
-  }, [flushPendingSave, hydrated]);
+  }, [flushPendingSave, hydrated, queuePendingSave, store]);
 
   useEffect(() => {
     if (!hydrated) {
       return;
     }
-    queueLiveState();
-  }, [hydrated, queueLiveState, tabletop]);
+    queueLiveStateForCommit();
+  }, [hydrated, queueLiveStateForCommit, tabletop]);
+
+  const commitCommand = useCallback(
+    (command: ReversibleDocumentCommand, recordHistory = true) => {
+      const current = tabletopRef.current;
+      const candidate = applyDocumentCommand(current, command, "forward");
+      if (candidate === current) return;
+
+      const next = { ...candidate, updatedAt: new Date().toISOString() };
+      if (recordHistory) {
+        pastRef.current = trimDocumentCommandHistory(
+          [...pastRef.current, command],
+          MAX_HISTORY,
+          MAX_HISTORY_STRUCTURAL_COST,
+        );
+        futureRef.current = [];
+      }
+
+      liveStateDeltaCoveredRef.current = isPositionOnlyCommand(command);
+      pendingChangeSetRef.current = mergeTabletopChangeSets(
+        pendingChangeSetRef.current,
+        changeSetForCommand(current, next, command),
+      );
+      tabletopRef.current = next;
+      setTabletop(next);
+      setHistoryRevision((value) => value + 1);
+    },
+    [],
+  );
 
   const applyChange = useCallback(
     (
@@ -1691,13 +1910,22 @@ export function EditorApp({
       });
 
       if (recordHistory) {
-        pastRef.current = trimHistoryForMediaBudget(
-          [...pastRef.current, current].slice(-MAX_HISTORY),
-          next,
-        );
-        futureRef.current = [];
+        const command = createStructuralCommand(current, next);
+        if (command) {
+          pastRef.current = trimDocumentCommandHistory(
+            [...pastRef.current, command],
+            MAX_HISTORY,
+            MAX_HISTORY_STRUCTURAL_COST,
+          );
+          futureRef.current = [];
+        }
       }
 
+      liveStateDeltaCoveredRef.current = false;
+      pendingChangeSetRef.current = mergeTabletopChangeSets(
+        pendingChangeSetRef.current,
+        diffTabletopChangeSet(current, next),
+      );
       tabletopRef.current = next;
       setTabletop(next);
       setHistoryRevision((value) => value + 1);
@@ -1706,15 +1934,19 @@ export function EditorApp({
   );
 
   const undo = useCallback(() => {
-    const previous = pastRef.current.at(-1);
-    if (!previous) {
+    const command = pastRef.current.at(-1);
+    if (!command) {
       return;
     }
 
+    const current = tabletopRef.current;
+    const candidate = applyDocumentCommand(current, command, "backward");
+    const previous = { ...candidate, updatedAt: new Date().toISOString() };
     pastRef.current = pastRef.current.slice(0, -1);
-    futureRef.current = [tabletopRef.current, ...futureRef.current].slice(
-      0,
-      MAX_HISTORY,
+    futureRef.current = [command, ...futureRef.current].slice(0, MAX_HISTORY);
+    pendingChangeSetRef.current = mergeTabletopChangeSets(
+      pendingChangeSetRef.current,
+      changeSetForCommand(current, previous, command),
     );
     tabletopRef.current = previous;
     setTabletop(previous);
@@ -1724,14 +1956,23 @@ export function EditorApp({
   }, []);
 
   const redo = useCallback(() => {
-    const next = futureRef.current[0];
-    if (!next) {
+    const command = futureRef.current[0];
+    if (!command) {
       return;
     }
 
+    const current = tabletopRef.current;
+    const candidate = applyDocumentCommand(current, command, "forward");
+    const next = { ...candidate, updatedAt: new Date().toISOString() };
     futureRef.current = futureRef.current.slice(1);
-    pastRef.current = [...pastRef.current, tabletopRef.current].slice(
-      -MAX_HISTORY,
+    pastRef.current = trimDocumentCommandHistory(
+      [...pastRef.current, command],
+      MAX_HISTORY,
+      MAX_HISTORY_STRUCTURAL_COST,
+    );
+    pendingChangeSetRef.current = mergeTabletopChangeSets(
+      pendingChangeSetRef.current,
+      changeSetForCommand(current, next, command),
     );
     tabletopRef.current = next;
     setTabletop(next);
@@ -1796,27 +2037,49 @@ export function EditorApp({
 
   const patchToken = useCallback(
     (tokenId: string, patch: Partial<TokenEntity>, recordHistory = true) => {
-      applyChange(
-        (document) => ({
-          ...document,
-          tokens: document.tokens.map((token) =>
-            token.id === tokenId ? { ...token, ...patch } : token,
-          ),
-        }),
-        recordHistory,
+      const current = tabletopRef.current;
+      const command = createPatchTokenCommand(
+        current,
+        current.activeSceneId,
+        tokenId,
+        patch,
       );
+      if (command) commitCommand(command, recordHistory);
     },
-    [applyChange],
+    [commitCommand],
   );
 
   const previewTokenMove = useCallback(
-    (tokenId: string, position: Pick<TokenEntity, "x" | "y">) => {
+    (
+      tokenId: string,
+      position: Pick<TokenEntity, "x" | "y">,
+      final = false,
+    ) => {
+      if (!hasLiveConsumer()) {
+        return;
+      }
+
+      liveSequenceRef.current += 1;
       pendingTokenMoveRef.current = {
         type: "token-move",
         tokenId,
         x: position.x,
         y: position.y,
+        sceneId: tabletopRef.current.activeSceneId,
+        sequence: liveSequenceRef.current,
+        final,
       };
+
+      if (final) {
+        if (tokenMoveFrameRef.current !== null) {
+          window.cancelAnimationFrame(tokenMoveFrameRef.current);
+          tokenMoveFrameRef.current = null;
+        }
+        const message = pendingTokenMoveRef.current;
+        pendingTokenMoveRef.current = null;
+        liveChannelRef.current?.postMessage(message);
+        return;
+      }
 
       if (tokenMoveFrameRef.current !== null) {
         return;
@@ -1831,7 +2094,7 @@ export function EditorApp({
         }
       });
     },
-    [],
+    [hasLiveConsumer],
   );
 
   const addObject = useCallback(
@@ -1864,27 +2127,49 @@ export function EditorApp({
 
   const patchObject = useCallback(
     (objectId: string, patch: Partial<ObjectEntity>, recordHistory = true) => {
-      applyChange(
-        (document) => ({
-          ...document,
-          objects: document.objects.map((object) =>
-            object.id === objectId ? { ...object, ...patch } : object,
-          ),
-        }),
-        recordHistory,
+      const current = tabletopRef.current;
+      const command = createPatchObjectCommand(
+        current,
+        current.activeSceneId,
+        objectId,
+        patch,
       );
+      if (command) commitCommand(command, recordHistory);
     },
-    [applyChange],
+    [commitCommand],
   );
 
   const previewObjectMove = useCallback(
-    (objectId: string, position: Pick<ObjectEntity, "x" | "y">) => {
+    (
+      objectId: string,
+      position: Pick<ObjectEntity, "x" | "y">,
+      final = false,
+    ) => {
+      if (!hasLiveConsumer()) {
+        return;
+      }
+
+      liveSequenceRef.current += 1;
       pendingObjectMoveRef.current = {
         type: "object-move",
         objectId,
         x: position.x,
         y: position.y,
+        sceneId: tabletopRef.current.activeSceneId,
+        sequence: liveSequenceRef.current,
+        final,
       };
+
+      if (final) {
+        if (objectMoveFrameRef.current !== null) {
+          window.cancelAnimationFrame(objectMoveFrameRef.current);
+          objectMoveFrameRef.current = null;
+        }
+        const message = pendingObjectMoveRef.current;
+        pendingObjectMoveRef.current = null;
+        liveChannelRef.current?.postMessage(message);
+        return;
+      }
 
       if (objectMoveFrameRef.current !== null) {
         return;
@@ -1899,7 +2184,36 @@ export function EditorApp({
         }
       });
     },
-    [],
+    [hasLiveConsumer],
+  );
+
+  const previewViewportMove = useCallback(
+    (nextViewport: Viewport) => {
+      if (!syncViewport) {
+        return;
+      }
+
+      pendingViewportMoveRef.current = {
+        type: "viewport",
+        x: nextViewport.x,
+        y: nextViewport.y,
+        scale: nextViewport.scale,
+      };
+
+      if (viewportMoveFrameRef.current !== null) {
+        return;
+      }
+
+      viewportMoveFrameRef.current = window.requestAnimationFrame(() => {
+        viewportMoveFrameRef.current = null;
+        const message = pendingViewportMoveRef.current;
+        pendingViewportMoveRef.current = null;
+        if (message && liveChannelRef.current) {
+          liveChannelRef.current.postMessage(message);
+        }
+      });
+    },
+    [syncViewport],
   );
 
   const selectedToken =
@@ -1958,8 +2272,11 @@ export function EditorApp({
       tokens: document.tokens.filter((token) => token.id !== selectedTokenId),
     }));
     setSelectedTokenId(null);
-    showToast("Token removido.");
-  }, [applyChange, selectedTokenId, showToast]);
+    notify("Token removido.", {
+      action: { label: "Desfazer", onClick: undo },
+      duration: 5_000,
+    });
+  }, [applyChange, selectedTokenId, undo]);
 
   const duplicateSelectedObject = useCallback(() => {
     const selected = tabletopRef.current.objects.find(
@@ -1998,8 +2315,11 @@ export function EditorApp({
       ),
     }));
     setSelectedObjectId(null);
-    showToast("Objeto removido.");
-  }, [applyChange, selectedObjectId, showToast]);
+    notify("Objeto removido.", {
+      action: { label: "Desfazer", onClick: undo },
+      duration: 5_000,
+    });
+  }, [applyChange, selectedObjectId, undo]);
 
   const moveSelectedEntity = useCallback(
     (
@@ -2058,6 +2378,44 @@ export function EditorApp({
     (direction: "backward" | "forward") =>
       moveSelectedEntity("object", selectedObjectId, direction),
     [moveSelectedEntity, selectedObjectId],
+  );
+
+  const reorderLayers = useCallback(
+    (sourceKey: string, targetKey: string) => {
+      applyChange((document) => {
+        const entries = getTabletopStackEntries(document);
+        const sourceIndex = entries.findIndex(
+          (entry) => `${entry.kind}:${entry.entity.id}` === sourceKey,
+        );
+        const targetIndex = entries.findIndex(
+          (entry) => `${entry.kind}:${entry.entity.id}` === targetKey,
+        );
+        if (sourceIndex < 0 || targetIndex < 0 || sourceIndex === targetIndex)
+          return document;
+        const reordered = [...entries];
+        const [source] = reordered.splice(sourceIndex, 1);
+        reordered.splice(targetIndex, 0, source);
+        const orders = new Map(
+          reordered.map((entry, index) => [
+            `${entry.kind}:${entry.entity.id}`,
+            index,
+          ]),
+        );
+        return {
+          ...document,
+          tokens: document.tokens.map((token) => ({
+            ...token,
+            stackOrder: orders.get(`token:${token.id}`),
+          })),
+          objects: document.objects.map((object) => ({
+            ...object,
+            stackOrder: orders.get(`object:${object.id}`),
+          })),
+        };
+      });
+      showToast("Ordem das camadas atualizada.", "success");
+    },
+    [applyChange, showToast],
   );
 
   const switchScene = useCallback(
@@ -2508,6 +2866,32 @@ export function EditorApp({
     [applyChange],
   );
 
+  const appendFogStroke = useCallback(
+    (stroke: FogStroke) => {
+      const current = tabletopRef.current;
+      const command = createAppendFogStrokeCommand(
+        current,
+        current.activeSceneId,
+        stroke,
+      );
+      if (command) commitCommand(command);
+    },
+    [commitCommand],
+  );
+
+  const replaceFog = useCallback(
+    (fog: TabletopScene["fog"]) => {
+      const current = tabletopRef.current;
+      const command = createReplaceFogCommand(
+        current,
+        current.activeSceneId,
+        fog,
+      );
+      if (command) commitCommand(command);
+    },
+    [commitCommand],
+  );
+
   const addEffect = useCallback(
     (type: SceneEffectType) => {
       const defaults = EFFECT_DEFAULTS[type];
@@ -2828,7 +3212,7 @@ export function EditorApp({
   );
 
   const exportTabletop = useCallback(() => {
-    downloadJson(safeFileName(tabletopRef.current.title), tabletopRef.current);
+    exportDocument(tabletopRef.current);
     setMoreOpen(false);
     showToast("Arquivo da mesa exportado.", "success");
   }, [showToast]);
@@ -3130,13 +3514,6 @@ export function EditorApp({
   }, []);
 
   const effectiveTool: Tool = presentation || spacePanning ? "pan" : tool;
-  const hasContent =
-    Boolean(tabletop.background.imageDataUrl) ||
-    tabletop.objects.length > 0 ||
-    tabletop.tokens.length > 0 ||
-    tabletop.fog.baseHidden ||
-    tabletop.fog.strokes.length > 0 ||
-    tabletop.effects.length > 0;
   const canUndo = pastRef.current.length > 0;
   const canRedo = futureRef.current.length > 0;
   void historyRevision;
@@ -3147,6 +3524,11 @@ export function EditorApp({
         document.activeElement?.tagName === "INPUT" ||
         document.activeElement?.tagName === "TEXTAREA"
       ) {
+        return;
+      }
+      if (event.key === "?") {
+        event.preventDefault();
+        setShortcutsOpen(true);
         return;
       }
       const num = parseInt(event.key, 10);
@@ -3174,7 +3556,7 @@ export function EditorApp({
           : ""
       }${topbarNavigation ? " has-topbar-navigation" : ""}${
         menusCollapsed ? " menus-collapsed" : ""
-      }`}
+      }${sceneRailCollapsed ? " scene-rail-collapsed" : ""}`}
       onDragOver={(event) => {
         if (!presentation) {
           event.preventDefault();
@@ -3201,7 +3583,7 @@ export function EditorApp({
             event.clientY >= bounds.top &&
             event.clientY <= bounds.bottom;
 
-          if (tool === "object" && droppedOnStage && bounds) {
+          if (droppedOnStage && bounds) {
             const point = {
               x: clamp(
                 (event.clientX - bounds.left - viewport.x) / viewport.scale,
@@ -3214,7 +3596,11 @@ export function EditorApp({
                 tabletop.world.height,
               ),
             };
-            void handleDroppedObjectFile(file, point);
+            if (tool === "object") {
+              void handleDroppedObjectFile(file, point);
+            } else {
+              setPendingImageDrop({ file, point });
+            }
           } else {
             void handleBackgroundFile(file);
           }
@@ -3249,38 +3635,112 @@ export function EditorApp({
             </span>
           </button>
 
-          <div className="document-title">
-            <Input
-              aria-label="Nome da mesa"
-              value={tabletop.title}
-              maxLength={64}
-              onChange={(event) =>
-                applyChange(
-                  (document) => ({
-                    ...document,
-                    title: event.target.value || "Nova mesa",
-                  }),
-                  false,
-                )
-              }
-            />
-            <Badge variant="outline" className={`save-state ${saveStatus}`}>
-              <i />
-              {saveStatus === "loading"
-                ? "Abrindo"
-                : saveStatus === "saving"
-                  ? "Salvando"
-                  : saveStatus === "error"
-                    ? "Não salvo"
-                    : "Salvo neste navegador"}
-            </Badge>
+          <div className="document-context">
+            <div className="document-title">
+              <Input
+                aria-label="Nome da mesa"
+                value={tabletop.title}
+                maxLength={64}
+                onChange={(event) =>
+                  applyChange(
+                    (document) => ({
+                      ...document,
+                      title: event.target.value || "Nova mesa",
+                    }),
+                    false,
+                  )
+                }
+              />
+            </div>
+
+            <div className="topbar-status">
+              {!topbarStatus ? (
+                <Badge
+                  variant="outline"
+                  className={`save-state ${saveStatus}`}
+                  role="status"
+                  aria-live="polite"
+                >
+                  <i />
+                  {saveStatus === "loading"
+                    ? "Abrindo"
+                    : saveStatus === "saving"
+                      ? "Salvando"
+                      : saveStatus === "error"
+                        ? "Não salvo"
+                        : "Salvo"}
+                </Badge>
+              ) : null}
+              <div
+                className="editor-inline-status"
+                role="status"
+                aria-live="polite"
+              >
+                {editorStatus ? (
+                  <span key={editorStatus.revision}>
+                    <CheckIcon size={16} />
+                    {editorStatus.message}
+                  </span>
+                ) : null}
+              </div>
+              {topbarStatus}
+            </div>
           </div>
 
-          {topbarStatus ? (
-            <div className="topbar-status">{topbarStatus}</div>
-          ) : null}
-
           <div className="topbar-actions">
+            <Button
+              type="button"
+              variant="outline"
+              size="sm"
+              className="h-8 gap-2 bg-surface-sunken/60 hover:bg-surface-elevated text-xs border-border/40 text-muted-foreground hover:text-foreground hidden sm:flex"
+              onClick={() => setCommandPaletteOpen(true)}
+            >
+              <CommandIcon size={14} />
+              <span>Buscar comandos...</span>
+              <kbd className="text-[10px] bg-surface-elevated border border-border/40 px-1 py-0.5 rounded text-muted-foreground font-mono">
+                ⌘K
+              </kbd>
+            </Button>
+            <div className="history-actions" aria-label="Histórico de edição">
+              <Button
+                type="button"
+                variant="ghost"
+                size="icon"
+                aria-label="Desfazer"
+                title="Desfazer (Ctrl+Z)"
+                disabled={!canUndo}
+                onClick={undo}
+              >
+                <UndoIcon size={18} />
+              </Button>
+              <Button
+                type="button"
+                variant="ghost"
+                size="icon"
+                aria-label="Refazer"
+                title="Refazer (Ctrl+Y)"
+                disabled={!canRedo}
+                onClick={redo}
+              >
+                <RedoIcon size={18} />
+              </Button>
+            </div>
+            <Button
+              type="button"
+              variant="ghost"
+              size="icon"
+              className={`performance-chip${performanceMode ? " is-active" : ""}`}
+              aria-label="Modo econômico"
+              aria-pressed={performanceMode}
+              title={
+                performanceMode
+                  ? "Modo econômico ativo: animações rodam com menor consumo"
+                  : "Ativar modo econômico para reduzir animações e uso gráfico"
+              }
+              onClick={() => setPerformanceMode(!performanceMode)}
+            >
+              <SparklesIcon size={16} />
+            </Button>
             <Button
               type="button"
               variant="ghost"
@@ -3306,65 +3766,24 @@ export function EditorApp({
                 <MoreIcon size={20} />
               </DropdownMenuTrigger>
               <DropdownMenuContent className="more-menu" align="end">
-                <DropdownMenuGroup>
-                  <DropdownMenuLabel className="more-menu-heading">
-                    <span>Edição rápida</span>
-                    <small>Histórico e visualização da mesa</small>
-                  </DropdownMenuLabel>
-                  <DropdownMenuItem disabled={!canUndo} onClick={undo}>
-                    <UndoIcon size={17} />
-                    <span>
-                      <b>Desfazer</b>
-                      <small>Ctrl+Z</small>
-                    </span>
-                  </DropdownMenuItem>
-                  <DropdownMenuItem disabled={!canRedo} onClick={redo}>
-                    <RedoIcon size={17} />
-                    <span>
-                      <b>Refazer</b>
-                      <small>Ctrl+Y</small>
-                    </span>
-                  </DropdownMenuItem>
-                  <DropdownMenuItem
-                    onClick={() => setSyncViewport(!syncViewport)}
-                  >
-                    <FocusIcon size={17} />
-                    <span>
-                      <b>
-                        {syncViewport
-                          ? "Desativar visão sincronizada"
-                          : "Sincronizar visão"}
-                      </b>
-                      <small>Compartilhar o enquadramento com jogadores</small>
-                    </span>
-                  </DropdownMenuItem>
-                  <DropdownMenuItem
-                    onClick={() => setPerformanceMode(!performanceMode)}
-                  >
-                    <Sparkles size={17} />
-                    <span>
-                      <b>
-                        {performanceMode
-                          ? "Desativar modo econômico"
-                          : "Ativar modo econômico"}
-                      </b>
-                      <small>Reduzir animações e uso gráfico</small>
-                    </span>
-                  </DropdownMenuItem>
-                </DropdownMenuGroup>
+                <DropdownMenuItem
+                  onClick={() => {
+                    setMoreOpen(false);
+                    setShortcutsOpen(true);
+                  }}
+                >
+                  <GridIcon size={16} />
+                  <span>
+                    <b>Atalhos de teclado</b>
+                    <small>Ver todos os comandos disponíveis</small>
+                  </span>
+                </DropdownMenuItem>
                 <DropdownMenuSeparator />
                 <DropdownMenuGroup>
                   <DropdownMenuLabel className="more-menu-heading">
                     <span>Ações da mesa</span>
-                    <small>Apresentação, arquivos e reinicialização</small>
+                    <small>Arquivos e reinicialização</small>
                   </DropdownMenuLabel>
-                  <DropdownMenuItem onClick={openPlayerView}>
-                    <EyeIcon size={17} />
-                    <span>
-                      <b>Tela dos jogadores</b>
-                      <small>Abrir em outra janela</small>
-                    </span>
-                  </DropdownMenuItem>
                   <DropdownMenuItem onClick={exportTabletop}>
                     <DownloadIcon size={17} />
                     <span>
@@ -3398,244 +3817,65 @@ export function EditorApp({
 
       <main className="workbench">
         {!presentation ? (
-          <nav className="toolbar" aria-label="Ferramentas da mesa">
-            <div className="tool-group view-tool-group">
-              <ToolButton
-                active={playerMonitorOpen}
-                label="Monitor dos jogadores"
-                icon={<EyeIcon />}
-                onClick={() => setPlayerMonitorOpen((open) => !open)}
-              />
-              <ToolButton
-                label="Apresentar"
-                icon={<PresentIcon />}
-                onClick={togglePresentation}
-              />
-            </div>
-            <Separator className="tool-divider" />
-            <div className="tool-group">
-              <ToolButton
-                active={effectiveTool === "select" && !spacePanning}
-                label="Selecionar"
-                shortcut="V"
-                icon={<CursorIcon />}
-                onClick={() => selectTool("select")}
-              />
-              <ToolButton
-                active={effectiveTool === "pan"}
-                label="Mover"
-                shortcut="H"
-                icon={<HandIcon />}
-                onClick={() => selectTool("pan")}
-              />
-            </div>
-            <Separator className="tool-divider" />
-            <div className="tool-group">
-              <ToolButton
-                active={tool === "token"}
-                label="Token"
-                shortcut="T"
-                icon={<TokenIcon />}
-                onClick={() => selectTool("token")}
-              />
-              <ToolButton
-                active={tool === "object"}
-                label="Objeto"
-                shortcut="O"
-                icon={<RectangleIcon />}
-                onClick={() => selectTool("object")}
-              />
-              <ToolButton
-                active={tool === "fog-hide"}
-                label="Ocultar"
-                shortcut="F"
-                icon={<EyeOffIcon />}
-                onClick={() => selectTool("fog-hide")}
-              />
-              <ToolButton
-                active={tool === "fog-reveal"}
-                label="Revelar"
-                shortcut="R"
-                icon={<EraserIcon />}
-                onClick={() => selectTool("fog-reveal")}
-              />
-            </div>
-            <Separator className="tool-divider" />
-            <div className="tool-group">
-              <ToolButton
-                active={tool === "measure"}
-                label="Trena"
-                shortcut="M"
-                icon={<MeasureIcon />}
-                onClick={() => selectTool("measure")}
-              />
-              <ToolButton
-                active={tool === "measure-area"}
-                label="Medir área"
-                shortcut="A"
-                icon={<MeasureAreaIcon />}
-                onClick={() => selectTool("measure-area")}
-              />
-            </div>
-            <Separator className="tool-divider" />
-            <div className="tool-group">
-              <ToolButton
-                active={panel === "library"}
-                label="Biblioteca"
-                icon={<LibraryIcon />}
-                onClick={() => {
-                  setSelectedTokenId(null);
-                  setSelectedObjectId(null);
-                  setPanel((current) =>
-                    current === "library" ? null : "library",
-                  );
+          <EditorToolbar
+            tool={tool}
+            effectiveTool={effectiveTool}
+            spacePanning={spacePanning}
+            panel={panel}
+            playerMonitorOpen={playerMonitorOpen}
+            gridVisible={tabletop.grid.visible}
+            onSelectTool={selectTool}
+            onTogglePanel={(p) => {
+              setPanel((current) => (current === p ? null : p));
+              if (p !== null) {
+                setTool("select");
+                if (p === "library") {
                   setSelectedLibraryId(
                     (current) =>
                       current ?? tabletop.tokenLibrary[0]?.id ?? null,
                   );
-                  setTool("select");
-                }}
-              />
-              <ToolButton
-                active={panel === "object-library"}
-                label="Objetos"
-                icon={<ImageIcon />}
-                onClick={() => {
-                  setSelectedTokenId(null);
-                  setSelectedObjectId(null);
-                  setPanel((current) =>
-                    current === "object-library" ? null : "object-library",
-                  );
+                } else if (p === "object-library") {
                   setSelectedObjectLibraryId(
                     (current) =>
                       current ?? tabletop.objectLibrary[0]?.id ?? null,
                   );
-                  setTool("select");
-                }}
-              />
-              <ToolButton
-                active={panel === "background"}
-                label="Fundo"
-                icon={<ImageIcon />}
-                onClick={() => {
-                  setSelectedTokenId(null);
-                  setSelectedObjectId(null);
-                  setPanel((current) =>
-                    current === "background" ? null : "background",
-                  );
-                  setTool("select");
-                }}
-              />
-              <ToolButton
-                active={panel === "effects"}
-                label="Efeitos"
-                icon={<Sparkles size={20} strokeWidth={1.8} />}
-                onClick={() => {
-                  setSelectedTokenId(null);
-                  setSelectedObjectId(null);
-                  setPanel((current) =>
-                    current === "effects" ? null : "effects",
-                  );
-                  setTool("select");
-                }}
-              />
-              <ToolButton
-                active={tabletop.grid.visible}
-                label="Grade"
-                shortcut="G"
-                icon={<GridIcon />}
-                onClick={() =>
-                  patchGrid({ visible: !tabletop.grid.visible }, true)
                 }
-              />
-            </div>
-          </nav>
+              }
+            }}
+            onTogglePlayerMonitor={() => setPlayerMonitorOpen((open) => !open)}
+            onOpenPlayerView={openPlayerView}
+            onTogglePresentation={togglePresentation}
+            onToggleGrid={() =>
+              patchGrid({ visible: !tabletop.grid.visible }, true)
+            }
+            onOpenCommandPalette={() => setCommandPaletteOpen(true)}
+            onOpenOnboarding={() => setOnboardingOpen(true)}
+          />
         ) : null}
 
-        <section className="canvas-area" aria-label="Mesa virtual">
-          {!presentation ? (
-            <nav className="scene-tabs" aria-label="Cenas da mesa">
-              <div className="scene-tabs-scroll" role="tablist">
-                {tabletop.scenes.map((scene, index) => {
-                  const active = scene.id === tabletop.activeSceneId;
-                  return (
-                    <div
-                      key={scene.id}
-                      className={`scene-tab${active ? " is-active" : ""}`}
-                      role="tab"
-                      aria-selected={active}
-                    >
-                      {active ? (
-                        <Input
-                          className="scene-tab-rename"
-                          type="text"
-                          value={scene.name}
-                          maxLength={48}
-                          aria-label={`Nome da cena ${index + 1}`}
-                          onChange={(event) =>
-                            renameScene(scene.id, event.target.value)
-                          }
-                          onBlur={(event) => {
-                            if (!event.target.value.trim()) {
-                              renameScene(scene.id, `Cena ${index + 1}`);
-                            }
-                          }}
-                        />
-                      ) : (
-                        <Button
-                          type="button"
-                          variant="ghost"
-                          className="scene-tab-name"
-                          title={scene.name}
-                          onClick={() => switchScene(scene.id)}
-                        >
-                          {scene.name || `Cena ${index + 1}`}
-                        </Button>
-                      )}
-                      <div className="scene-tab-actions">
-                        <Button
-                          type="button"
-                          variant="ghost"
-                          size="icon-xs"
-                          className="scene-close-button"
-                          aria-label={`Fechar ${scene.name || `Cena ${index + 1}`}`}
-                          disabled={tabletop.scenes.length <= 1}
-                          onClick={() => deleteScene(scene.id)}
-                        >
-                          <CloseIcon size={14} />
-                        </Button>
-                      </div>
-                    </div>
-                  );
-                })}
-              </div>
-              <div className="scene-tabs-actions">
-                <Button
-                  type="button"
-                  variant="ghost"
-                  size="icon-sm"
-                  className="scene-duplicate-button"
-                  aria-label="Duplicar cena ativa"
-                  title="Duplicar cena ativa"
-                  onClick={duplicateActiveScene}
-                >
-                  <DuplicateIcon size={16} />
-                </Button>
-                <Button
-                  type="button"
-                  variant="ghost"
-                  size="icon-sm"
-                  className="scene-add-button"
-                  aria-label="Adicionar cena"
-                  title="Adicionar cena"
-                  onClick={addScene}
-                >
-                  <PlusIcon size={17} />
-                </Button>
-              </div>
-            </nav>
-          ) : null}
+        {!presentation ? (
+          <SceneTabs
+            scenes={tabletop.scenes}
+            activeSceneId={tabletop.activeSceneId}
+            collapsed={sceneRailCollapsed}
+            onToggleCollapsed={() =>
+              setSceneRailCollapsed((collapsed) => !collapsed)
+            }
+            onSwitch={switchScene}
+            onRename={renameScene}
+            onDelete={deleteScene}
+            onDuplicate={duplicateActiveScene}
+            onAdd={addScene}
+          />
+        ) : null}
 
+        <section
+          id="tabletop-canvas-panel"
+          className="canvas-area"
+          role="tabpanel"
+          aria-label="Mesa virtual"
+          aria-labelledby={`scene-tab-${tabletop.activeSceneId}`}
+        >
           <TabletopStage
             document={tabletop}
             effects={tabletop.effects}
@@ -3651,18 +3891,17 @@ export function EditorApp({
             fitRequest={fitRequest}
             effectPlacementId={positioningEffectId}
             onViewportChange={setViewport}
+            onPreviewViewport={previewViewportMove}
             onSelectToken={(tokenId) => {
               setSelectedTokenId(tokenId);
               if (tokenId) {
                 setSelectedObjectId(null);
-                setPanel(null);
               }
             }}
             onSelectObject={(objectId) => {
               setSelectedObjectId(objectId);
               if (objectId) {
                 setSelectedTokenId(null);
-                setPanel(null);
               }
             }}
             onAddToken={addToken}
@@ -3674,57 +3913,12 @@ export function EditorApp({
             onPreviewToken={previewTokenMove}
             onPreviewObject={previewObjectMove}
             onPlaceEffect={placeEffect}
-            onAddFogStroke={(stroke) =>
-              applyChange((document) => ({
-                ...document,
-                fog: {
-                  ...document.fog,
-                  strokes: [...document.fog.strokes, stroke],
-                },
-              }))
-            }
+            onInteractionStart={handleInteractionStart}
+            onInteractionEnd={handleInteractionEnd}
+            onAddFogStroke={appendFogStroke}
             onMeasurementChange={updateLiveMeasurement}
             onFogPreviewChange={updateLiveFogPreview}
           />
-
-          {!presentation && !hasContent ? (
-            <div className="empty-state">
-              <div className="empty-illustration" aria-hidden="true">
-                <span className="empty-grid" />
-                <span className="empty-token one" />
-                <span className="empty-token two" />
-              </div>
-              <span className="eyebrow">SUA MESA ESTÁ PRONTA</span>
-              <h1>Comece pelo mapa</h1>
-              <p>
-                Arraste uma imagem para cá ou escolha um arquivo. Depois
-                adicione tokens e pinte as áreas que devem ficar ocultas.
-              </p>
-              <div className="empty-actions">
-                <Button
-                  type="button"
-                  className="primary-button"
-                  onClick={() => backgroundInputRef.current?.click()}
-                >
-                  <UploadIcon size={17} />
-                  Escolher mapa
-                </Button>
-                <Button
-                  type="button"
-                  variant="outline"
-                  className="secondary-button"
-                  onClick={() => addToken()}
-                >
-                  <PlusIcon size={17} />
-                  Adicionar token
-                </Button>
-              </div>
-              <small>
-                Também funciona soltando PNG, JPG, WebP ou GIF de até{" "}
-                {MAX_IMAGE_FILE_SIZE_MB} MB aqui.
-              </small>
-            </div>
-          ) : null}
 
           {!presentation ? (
             <div className="zoom-controls" aria-label="Controles de zoom">
@@ -3859,12 +4053,7 @@ export function EditorApp({
               <Button
                 type="button"
                 variant="ghost"
-                onClick={() =>
-                  applyChange((document) => ({
-                    ...document,
-                    fog: { baseHidden: true, strokes: [] },
-                  }))
-                }
+                onClick={() => replaceFog({ baseHidden: true, strokes: [] })}
               >
                 <EyeClosedIcon size={16} />
                 Ocultar tudo
@@ -3872,12 +4061,18 @@ export function EditorApp({
               <Button
                 type="button"
                 variant="ghost"
-                onClick={() =>
-                  applyChange((document) => ({
-                    ...document,
-                    fog: { baseHidden: false, strokes: [] },
-                  }))
-                }
+                onClick={() => {
+                  const strokeCount = tabletopRef.current.fog.strokes.length;
+                  setConfirmation({
+                    title: "Limpar toda a névoa?",
+                    description: `Isso remove ${strokeCount} ${strokeCount === 1 ? "traço" : "traços"} e revela todo o mapa. Você ainda poderá usar Desfazer nesta sessão.`,
+                    actionLabel: "Limpar névoa",
+                    action: () => {
+                      replaceFog({ baseHidden: false, strokes: [] });
+                      showToast("Névoa limpa.", "success");
+                    },
+                  });
+                }}
               >
                 <EyeIcon size={16} />
                 Limpar
@@ -3917,122 +4112,239 @@ export function EditorApp({
           ) : null}
         </section>
 
-        {!presentation && panel === "effects" ? (
-          <EffectsPanel
-            effects={tabletop.effects}
-            positioningEffectId={positioningEffectId}
-            onAdd={addEffect}
-            onPatch={patchEffect}
-            onRemove={removeEffect}
-            onPosition={toggleEffectPositioning}
-            onClose={() => setPanel(null)}
-          />
-        ) : !presentation && panel === "library" ? (
-          <TokenLibraryPanel
-            items={tabletop.tokenLibrary}
-            selectedId={selectedLibraryId}
-            onSelect={setSelectedLibraryId}
-            onClose={() => setPanel(null)}
-            onCreate={createLibraryToken}
-            onPatch={patchLibraryToken}
-            onPlace={placeLibraryToken}
-            onDelete={deleteLibraryToken}
-            onChooseImage={(itemId) => {
-              libraryImageTargetRef.current = itemId;
-              setSelectedLibraryId(itemId);
-              libraryInputRef.current?.click();
-            }}
-            onChooseVariant={(itemId) => {
-              libraryVariantTargetRef.current = itemId;
-              setSelectedLibraryId(itemId);
-              libraryVariantInputRef.current?.click();
-            }}
-          />
-        ) : !presentation && panel === "object-library" ? (
-          <ObjectLibraryPanel
-            items={tabletop.objectLibrary}
-            selectedId={selectedObjectLibraryId}
-            onSelect={setSelectedObjectLibraryId}
-            onClose={() => setPanel(null)}
-            onCreate={createObjectLibraryItem}
-            onPatch={patchObjectLibraryItem}
-            onPlace={placeObjectLibraryItem}
-            onDelete={deleteObjectLibraryItem}
-            onChooseImage={(itemId) => {
-              objectImageTargetRef.current = itemId;
-              setSelectedObjectLibraryId(itemId);
-              objectInputRef.current?.click();
-            }}
-          />
-        ) : !presentation && selectedObject ? (
-          <ObjectInspector
-            tabletop={tabletop}
-            object={selectedObject}
-            definition={selectedObjectDefinition}
-            onClose={() => setSelectedObjectId(null)}
-            onPatch={patchObject}
-            onChooseImage={() => {
-              objectImageTargetRef.current = selectedObject.libraryId;
-              setSelectedObjectLibraryId(selectedObject.libraryId);
-              objectInputRef.current?.click();
-            }}
-            onDuplicate={duplicateSelectedObject}
-            onMoveBackward={() => moveSelectedObject("backward")}
-            onMoveForward={() => moveSelectedObject("forward")}
-            onDelete={deleteSelectedObject}
-          />
-        ) : !presentation ? (
-          <Inspector
-            tabletop={tabletop}
-            selectedToken={selectedToken}
-            panel={panel}
-            onClose={() => {
-              setPanel(null);
-              setSelectedTokenId(null);
-              setSelectedObjectId(null);
-            }}
-            onPatchToken={patchToken}
-            onDuplicateToken={duplicateSelectedToken}
-            onMoveTokenBackward={() => moveSelectedToken("backward")}
-            onMoveTokenForward={() => moveSelectedToken("forward")}
-            onDeleteToken={deleteSelectedToken}
-            onSaveToken={saveSelectedTokenToLibrary}
-            onStashToken={stashSelectedToken}
-            onChooseTokenImage={() => tokenInputRef.current?.click()}
-            onAddTokenVariant={() => variantInputRef.current?.click()}
-            onRemoveTokenVariant={(index) => {
-              const token = tabletop.tokens.find(
-                (t) => t.id === selectedTokenId,
-              );
-              if (token) {
-                patchToken(
-                  token.id,
-                  removeTokenImageVariant(token, index),
-                  true,
-                );
-              }
-            }}
-            onApplyTokenVariant={(index) => {
-              const token = tabletop.tokens.find(
-                (t) => t.id === selectedTokenId,
-              );
-              if (token && token.variants[index]) {
-                patchToken(
-                  token.id,
-                  { imageDataUrl: token.variants[index] },
-                  true,
-                );
-              }
-            }}
-            onRemoveTokenImage={() => {
-              if (selectedTokenId) {
-                patchToken(selectedTokenId, { imageDataUrl: null }, true);
-              }
-            }}
-            onChooseBackground={() => backgroundInputRef.current?.click()}
-            onPatchBackground={patchBackground}
-            onPatchGrid={patchGrid}
-          />
+        {!presentation && (selectedObject || selectedToken || panel) ? (
+          <div
+            className={`editor-right-rail${(selectedObject || selectedToken) && panel ? " is-split" : ""}`}
+            style={{ "--dock-size": `${dockPercent}%` } as CSSProperties}
+          >
+            {selectedObject ? (
+              <div className="editor-inspector-zone">
+                <ObjectInspector
+                  tabletop={tabletop}
+                  object={selectedObject}
+                  definition={selectedObjectDefinition}
+                  onClose={() => setSelectedObjectId(null)}
+                  onPatch={patchObject}
+                  onChooseImage={() => {
+                    objectImageTargetRef.current = selectedObject.libraryId;
+                    setSelectedObjectLibraryId(selectedObject.libraryId);
+                    objectInputRef.current?.click();
+                  }}
+                  onDuplicate={duplicateSelectedObject}
+                  onMoveBackward={() => moveSelectedObject("backward")}
+                  onMoveForward={() => moveSelectedObject("forward")}
+                  onDelete={deleteSelectedObject}
+                />
+              </div>
+            ) : selectedToken ? (
+              <div className="editor-inspector-zone">
+                <TokenInspector
+                  tabletop={tabletop}
+                  selectedToken={selectedToken}
+                  onClose={() => setSelectedTokenId(null)}
+                  onPatchToken={patchToken}
+                  onDuplicateToken={duplicateSelectedToken}
+                  onMoveTokenBackward={() => moveSelectedToken("backward")}
+                  onMoveTokenForward={() => moveSelectedToken("forward")}
+                  onDeleteToken={deleteSelectedToken}
+                  onSaveToken={saveSelectedTokenToLibrary}
+                  onStashToken={stashSelectedToken}
+                  onChooseTokenImage={() => tokenInputRef.current?.click()}
+                  onAddTokenVariant={() => variantInputRef.current?.click()}
+                  onRemoveTokenVariant={(index) => {
+                    if (selectedToken) {
+                      patchToken(
+                        selectedToken.id,
+                        removeTokenImageVariant(selectedToken, index),
+                        true,
+                      );
+                    }
+                  }}
+                  onApplyTokenVariant={(index) => {
+                    if (selectedToken?.variants[index]) {
+                      patchToken(
+                        selectedToken.id,
+                        { imageDataUrl: selectedToken.variants[index] },
+                        true,
+                      );
+                    }
+                  }}
+                  onRemoveTokenImage={() => {
+                    if (selectedTokenId) {
+                      patchToken(selectedTokenId, { imageDataUrl: null }, true);
+                    }
+                  }}
+                />
+              </div>
+            ) : null}
+
+            {(selectedObject || selectedToken) && panel ? (
+              <div
+                className="editor-dock-resizer"
+                role="separator"
+                aria-label="Redimensionar dock"
+                aria-orientation="horizontal"
+                aria-valuemin={25}
+                aria-valuemax={75}
+                aria-valuenow={dockPercent}
+                tabIndex={0}
+                onKeyDown={(event) => {
+                  if (event.key === "ArrowUp")
+                    setDockPercent((value) => Math.min(75, value + 5));
+                  if (event.key === "ArrowDown")
+                    setDockPercent((value) => Math.max(25, value - 5));
+                }}
+                onPointerDown={(event) => {
+                  event.currentTarget.setPointerCapture(event.pointerId);
+                }}
+                onPointerMove={(event) => {
+                  if (!event.currentTarget.hasPointerCapture(event.pointerId))
+                    return;
+                  const bounds =
+                    event.currentTarget.parentElement?.getBoundingClientRect();
+                  if (!bounds) return;
+                  const next =
+                    ((bounds.bottom - event.clientY) / bounds.height) * 100;
+                  setDockPercent(clamp(Math.round(next), 25, 75));
+                }}
+                onPointerUp={(event) =>
+                  event.currentTarget.releasePointerCapture(event.pointerId)
+                }
+              >
+                <span />
+              </div>
+            ) : null}
+
+            {panel ? (
+              <div className="editor-dock-zone">
+                {panel === "effects" ? (
+                  <EffectsPanel
+                    effects={tabletop.effects}
+                    positioningEffectId={positioningEffectId}
+                    onAdd={addEffect}
+                    onPatch={patchEffect}
+                    onRemove={removeEffect}
+                    onPosition={toggleEffectPositioning}
+                    onClose={() => setPanel(null)}
+                  />
+                ) : panel === "library" ? (
+                  <TokenLibraryPanel
+                    items={tabletop.tokenLibrary}
+                    selectedId={selectedLibraryId}
+                    onSelect={setSelectedLibraryId}
+                    onClose={() => setPanel(null)}
+                    onCreate={createLibraryToken}
+                    onPatch={patchLibraryToken}
+                    onPlace={placeLibraryToken}
+                    onDelete={deleteLibraryToken}
+                    onChooseImage={(itemId) => {
+                      libraryImageTargetRef.current = itemId;
+                      setSelectedLibraryId(itemId);
+                      libraryInputRef.current?.click();
+                    }}
+                    onChooseVariant={(itemId) => {
+                      libraryVariantTargetRef.current = itemId;
+                      setSelectedLibraryId(itemId);
+                      libraryVariantInputRef.current?.click();
+                    }}
+                  />
+                ) : panel === "object-library" ? (
+                  <ObjectLibraryPanel
+                    items={tabletop.objectLibrary}
+                    selectedId={selectedObjectLibraryId}
+                    onSelect={setSelectedObjectLibraryId}
+                    onClose={() => setPanel(null)}
+                    onCreate={createObjectLibraryItem}
+                    onPatch={patchObjectLibraryItem}
+                    onPlace={placeObjectLibraryItem}
+                    onDelete={deleteObjectLibraryItem}
+                    onChooseImage={(itemId) => {
+                      objectImageTargetRef.current = itemId;
+                      setSelectedObjectLibraryId(itemId);
+                      objectInputRef.current?.click();
+                    }}
+                  />
+                ) : panel === "background" ? (
+                  <BackgroundInspector
+                    tabletop={tabletop}
+                    onClose={() => setPanel(null)}
+                    onChooseBackground={() =>
+                      backgroundInputRef.current?.click()
+                    }
+                    onPatchBackground={patchBackground}
+                    onPatchGrid={patchGrid}
+                  />
+                ) : panel === "dice" ? (
+                  <QuickDice
+                    onRollComplete={(result) => {
+                      setEditorStatus({
+                        message: `Rolagem ${result.count}${result.die.toUpperCase()}: ${result.total}`,
+                        revision: Date.now(),
+                      });
+                      showToast(
+                        `Rolagem: ${result.total}${result.isCrit ? " 🎯 (Crítico!)" : result.isFail ? " 💀 (Falha!)" : ""}`,
+                        result.isCrit
+                          ? "success"
+                          : result.isFail
+                            ? "error"
+                            : "neutral",
+                      );
+                    }}
+                  />
+                ) : panel === "initiative" ? (
+                  <InitiativeTracker
+                    tokens={tabletop.tokens}
+                    onFocusToken={(tokenId) => {
+                      setSelectedTokenId(tokenId);
+                      setSelectedObjectId(null);
+                    }}
+                  />
+                ) : panel === "notes" ? (
+                  <NotesPanel
+                    sceneName={
+                      tabletop.scenes.find(
+                        (s) => s.id === tabletop.activeSceneId,
+                      )?.name || "Cena"
+                    }
+                    notes={
+                      tabletop.scenes.find(
+                        (s) => s.id === tabletop.activeSceneId,
+                      )?.notes || ""
+                    }
+                    onChange={(notes) => {
+                      applyChange((doc) => {
+                        const scenes = doc.scenes.map((s) =>
+                          s.id === doc.activeSceneId ? { ...s, notes } : s,
+                        );
+                        return { ...doc, scenes };
+                      }, false);
+                    }}
+                  />
+                ) : panel === "layers" ? (
+                  <LayersPanel
+                    entries={getTabletopStackEntries(tabletop)}
+                    selectedTokenId={selectedTokenId}
+                    selectedObjectId={selectedObjectId}
+                    onSelect={(kind, id) => {
+                      if (kind === "token") {
+                        setSelectedTokenId(id);
+                        setSelectedObjectId(null);
+                      } else {
+                        setSelectedObjectId(id);
+                        setSelectedTokenId(null);
+                      }
+                    }}
+                    onPatch={(kind, id, patch) => {
+                      if (kind === "token") patchToken(id, patch, true);
+                      else patchObject(id, patch, true);
+                    }}
+                    onReorder={reorderLayers}
+                    onClose={() => setPanel(null)}
+                  />
+                ) : null}
+              </div>
+            ) : null}
+          </div>
         ) : null}
       </main>
 
@@ -4149,7 +4461,15 @@ export function EditorApp({
           const file = event.target.files?.[0];
           event.target.value = "";
           if (file) {
-            void importTabletop(file);
+            setConfirmation({
+              title: `Substituir “${tabletopRef.current.title}”?`,
+              description:
+                "A mesa importada substituirá todas as cenas e bibliotecas atuais. A versão anterior continuará disponível em Desfazer durante esta sessão.",
+              actionLabel: "Importar e substituir",
+              action: () => {
+                void importTabletop(file);
+              },
+            });
           }
         }}
       />
@@ -4184,6 +4504,115 @@ export function EditorApp({
           </AlertDialogFooter>
         </AlertDialogContent>
       </AlertDialog>
+
+      <Dialog open={shortcutsOpen} onOpenChange={setShortcutsOpen}>
+        <DialogContent className="shortcuts-dialog">
+          <DialogHeader>
+            <DialogTitle>Atalhos de teclado</DialogTitle>
+            <DialogDescription>
+              Trabalhe no canvas sem tirar as mãos do teclado. Ctrl+S exporta um
+              arquivo JSON; o salvamento local acontece automaticamente.
+            </DialogDescription>
+          </DialogHeader>
+          <div className="shortcut-grid">
+            <span>Selecionar / mover</span>
+            <kbd>V</kbd>
+            <span>Panorâmica</span>
+            <kbd>H</kbd>
+            <span>Adicionar token / objeto</span>
+            <kbd>T</kbd>
+            <kbd>O</kbd>
+            <span>Névoa: ocultar / revelar</span>
+            <kbd>F</kbd>
+            <kbd>R</kbd>
+            <span>Medir distância / área</span>
+            <kbd>M</kbd>
+            <kbd>A</kbd>
+            <span>Grade / duplicar / bloquear</span>
+            <kbd>G</kbd>
+            <kbd>D</kbd>
+            <kbd>L</kbd>
+            <span>Desfazer / refazer</span>
+            <kbd>Ctrl+Z</kbd>
+            <kbd>Ctrl+Y</kbd>
+            <span>Exportar arquivo</span>
+            <kbd>Ctrl+S</kbd>
+            <span>Pan temporário</span>
+            <kbd>Espaço</kbd>
+            <span>Excluir seleção</span>
+            <kbd>Delete</kbd>
+            <span>Aplicar variante do token</span>
+            <kbd>1–9</kbd>
+          </div>
+        </DialogContent>
+      </Dialog>
+
+      <AlertDialog
+        open={pendingImageDrop !== null}
+        onOpenChange={(open) => {
+          if (!open) setPendingImageDrop(null);
+        }}
+      >
+        <AlertDialogContent>
+          <AlertDialogHeader>
+            <AlertDialogTitle>Como usar esta imagem?</AlertDialogTitle>
+            <AlertDialogDescription>
+              Você soltou a imagem sobre o canvas. Escolha se ela substitui o
+              fundo da cena ou entra como um objeto manipulável.
+            </AlertDialogDescription>
+          </AlertDialogHeader>
+          <AlertDialogFooter>
+            <AlertDialogCancel>Cancelar</AlertDialogCancel>
+            <Button
+              type="button"
+              variant="outline"
+              onClick={() => {
+                const pending = pendingImageDrop;
+                setPendingImageDrop(null);
+                if (pending) void handleBackgroundFile(pending.file);
+              }}
+            >
+              Usar como fundo
+            </Button>
+            <AlertDialogAction
+              onClick={() => {
+                const pending = pendingImageDrop;
+                setPendingImageDrop(null);
+                if (pending)
+                  void handleDroppedObjectFile(pending.file, pending.point);
+              }}
+            >
+              Criar objeto
+            </AlertDialogAction>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
+
+      <CommandPalette
+        isOpen={commandPaletteOpen}
+        onClose={() => setCommandPaletteOpen(false)}
+        onSelectTool={(t) => selectTool(t)}
+        onTogglePanel={(p) => {
+          setPanel(p as PanelType);
+          setTool("select");
+        }}
+        scenes={tabletop.scenes}
+        onSwitchScene={(id) => switchScene(id)}
+        onQuickRoll={(die) => {
+          const sides = die === "d20" ? 20 : die === "d6" ? 6 : 100;
+          const roll = Math.floor(Math.random() * sides) + 1;
+          showToast(`Rolagem de ${die.toUpperCase()}: ${roll}`, "neutral");
+        }}
+        onCenterView={() => setFitRequest((v) => v + 1)}
+        onTogglePlayerView={openPlayerView}
+        onToggleMonitor={() => setPlayerMonitorOpen((o) => !o)}
+        onOpenOnboarding={() => setOnboardingOpen(true)}
+      />
+
+      <OnboardingOverlay
+        isOpen={onboardingOpen}
+        onClose={() => setOnboardingOpen(false)}
+      />
     </div>
   );
 }

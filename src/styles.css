@@ -4402,22 +4402,21 @@ input[type="range"]:focus-visible {
 .scene-tab input[type="text"] {
   width: 100%;
   min-width: 0;
-  height: 26px;
-  padding: 0 8px;
-  border: 1px solid rgba(255, 255, 255, 0.3);
+  height: 25px;
+  padding: 0 6px;
+  border: 1px solid rgba(255, 255, 255, 0.24);
   border-radius: 6px;
   outline: none;
-  background: rgba(0, 0, 0, 0.3);
+  background: #0c0e12;
   color: #fff;
-  font-size: 11px;
-  font-weight: 600;
-  box-shadow: inset 0 2px 4px rgba(0, 0, 0, 0.2);
+  font-size: 10px;
+  font-weight: 640;
 }
 
 .scene-tab-rename:focus,
 .scene-tab input[type="text"]:focus {
   border-color: var(--focus);
-  box-shadow: 0 0 0 2px rgba(174, 190, 209, 0.15), inset 0 2px 4px rgba(0, 0, 0, 0.2);
+  box-shadow: 0 0 0 2px rgba(174, 190, 209, 0.12);
 }
 
 .scene-tab-actions,
@@ -4430,65 +4429,57 @@ input[type="range"]:focus-visible {
 }
 
 .scene-tabs-actions {
-  padding: 4px;
-  border: 1px solid rgba(255, 255, 255, 0.1);
-  border-radius: 12px;
-  background: rgba(12, 14, 18, 0.7);
-  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.3);
-  backdrop-filter: blur(24px);
-  -webkit-backdrop-filter: blur(24px);
+  padding: 3px;
+  border: 1px solid var(--border-strong);
+  border-radius: 11px;
+  background: rgba(12, 14, 18, 0.9);
+  box-shadow: var(--shadow-control);
+  backdrop-filter: blur(16px);
+  -webkit-backdrop-filter: blur(16px);
 }
 
 .scene-tab-button,
 .scene-add-button,
 .scene-duplicate-button,
-.scene-close-button,
-.scene-edit-button {
+.scene-close-button {
   display: inline-grid;
-  width: 34px;
-  height: 32px;
+  width: 32px;
+  height: 30px;
   flex: 0 0 auto;
   place-items: center;
   padding: 0;
   border: 1px solid transparent;
-  border-radius: 8px;
+  border-radius: 7px;
   background: transparent;
   color: #929aa6;
   transition:
     color 150ms ease,
     background-color 150ms ease,
     border-color 150ms ease,
-    transform 150ms cubic-bezier(0.175, 0.885, 0.32, 1.275);
+    transform 150ms ease;
 }
 
 .scene-tab .scene-tab-button,
 .scene-tab .scene-duplicate-button,
-.scene-tab .scene-close-button,
-.scene-tab .scene-edit-button {
+.scene-tab .scene-close-button {
   width: 26px;
   height: 26px;
   opacity: 0;
-  transform: scale(0.9);
 }
 
 .scene-tab:hover .scene-tab-button,
 .scene-tab:hover .scene-duplicate-button,
 .scene-tab:hover .scene-close-button,
-.scene-tab:hover .scene-edit-button,
 .scene-tab:focus-within .scene-tab-button,
 .scene-tab:focus-within .scene-duplicate-button,
 .scene-tab:focus-within .scene-close-button,
-.scene-tab:focus-within .scene-edit-button,
 .scene-tab.is-active .scene-tab-button,
 .scene-tab.is-active .scene-duplicate-button,
 .scene-tab.is-active .scene-close-button,
-.scene-tab.is-active .scene-edit-button,
 .scene-tab[aria-selected="true"] .scene-tab-button,
 .scene-tab[aria-selected="true"] .scene-duplicate-button,
-.scene-tab[aria-selected="true"] .scene-close-button,
-.scene-tab[aria-selected="true"] .scene-edit-button {
+.scene-tab[aria-selected="true"] .scene-close-button {
   opacity: 1;
-  transform: scale(1);
 }
 
 .scene-tab-button:hover:not(:disabled),
@@ -4498,37 +4489,23 @@ input[type="range"]:focus-visible {
 .scene-duplicate-button:hover:not(:disabled),
 .scene-duplicate-button:focus-visible,
 .scene-close-button:hover:not(:disabled),
-.scene-close-button:focus-visible,
-.scene-edit-button:hover:not(:disabled),
-.scene-edit-button:focus-visible {
-  border-color: rgba(255, 255, 255, 0.1);
-  background: rgba(255, 255, 255, 0.15);
+.scene-close-button:focus-visible {
+  border-color: var(--border);
+  background: var(--surface-hover);
   color: #fff;
-}
-
-.scene-add-button {
-  background: rgba(255, 255, 255, 0.05);
-  border-color: rgba(255, 255, 255, 0.08);
-}
-
-.scene-add-button:hover:not(:disabled) {
-  background: rgba(255, 255, 255, 0.15);
-  box-shadow: 0 4px 12px rgba(0, 0, 0, 0.2);
 }
 
 .scene-close-button:hover:not(:disabled),
 .scene-close-button:focus-visible {
-  background: rgba(239, 68, 68, 0.15);
-  border-color: rgba(239, 68, 68, 0.2);
-  color: #fca5a5;
+  background: var(--danger-soft);
+  color: #f0a1a1;
 }
 
 .scene-tab-button:active:not(:disabled),
 .scene-add-button:active:not(:disabled),
 .scene-duplicate-button:active:not(:disabled),
-.scene-close-button:active:not(:disabled),
-.scene-edit-button:active:not(:disabled) {
-  transform: translateY(1px) scale(0.92);
+.scene-close-button:active:not(:disabled) {
+  transform: translateY(1px) scale(0.96);
 }
 
 @media (min-width: 801px) {
@@ -7051,73 +7028,6 @@ body:has(.app-shell) [data-sonner-toaster][data-y-position="top"] {
   white-space: nowrap;
 }
 
-.scene-tabs {
-  position: absolute;
-  z-index: 50; /* Ensure it stays above the canvas but below modals */
-  top: auto;
-  bottom: 24px;
-  left: 50%;
-  transform: translateX(-50%);
-  display: flex;
-  min-width: 0;
-  max-width: 90vw;
-  height: 56px;
-  align-items: center;
-  gap: 8px;
-  padding: 8px;
-  border: 1px solid rgba(255, 255, 255, 0.1);
-  border-radius: 99px;
-  background: rgba(12, 14, 18, 0.7);
-  box-shadow: 0 16px 40px rgba(0, 0, 0, 0.4), inset 0 1px 0 rgba(255, 255, 255, 0.05);
-  pointer-events: auto;
-  backdrop-filter: blur(28px) saturate(1.3);
-  -webkit-backdrop-filter: blur(28px) saturate(1.3);
-}
-
-.scene-tab {
-  position: relative;
-  display: flex;
-  min-width: 120px;
-  max-width: 200px;
-  height: 40px;
-  flex: 0 1 180px;
-  align-items: center;
-  gap: 6px;
-  padding: 0 12px;
-  border: 1px solid transparent;
-  border-radius: 99px;
-  background: transparent;
-  color: #969eaa;
-  cursor: pointer;
-  transition: all 0.2s ease;
-}
-
-.scene-tab:hover {
-  background: rgba(255, 255, 255, 0.05);
-  color: var(--text-primary);
-}
-
-.scene-tabs-scroll,
-.scene-tabs-list {
-  display: flex;
-  min-width: 0;
-  flex: 1 1 auto;
-  align-items: center;
-  gap: 4px;
-  padding: 0;
-  overflow-x: auto;
-  overflow-y: hidden;
-  border: none;
-  border-radius: 0;
-  background: transparent;
-  box-shadow: none;
-  pointer-events: auto;
-  scrollbar-color: rgba(255, 255, 255, 0.18) transparent;
-  scrollbar-width: thin;
-  backdrop-filter: none;
-  -webkit-backdrop-filter: none;
-}
-
 .creation-dialog {
   max-height: min(88dvh, 820px);
   overflow-y: auto;
@@ -7288,63 +7198,3 @@ body:has(.app-shell) [data-sonner-toaster][data-y-position="top"] {
     height: 72px;
   }
 }
-
-/* --- PREMIUM SCENE DOCK OVERRIDES --- */
-.scene-tab {
-  border-radius: 99px !important;
-  height: 40px !important;
-  padding: 0 16px !important;
-}
-
-.scene-tab::after {
-  display: none !important;
-}
-
-.scene-tab-button,
-.scene-add-button,
-.scene-duplicate-button,
-.scene-close-button,
-.scene-edit-button {
-  border-radius: 99px !important;
-  width: 40px !important;
-  height: 40px !important;
-}
-
-.scene-tab .scene-close-button,
-.scene-tab .scene-edit-button {
-  width: 32px !important;
-  height: 32px !important;
-  background: transparent !important;
-}
-
-.scene-tabs-actions {
-  background: transparent !important;
-  border: none !important;
-  box-shadow: none !important;
-  padding: 0 !important;
-  backdrop-filter: none !important;
-  -webkit-backdrop-filter: none !important;
-}
-
-.scene-add-button,
-.scene-duplicate-button {
-  background: rgba(255, 255, 255, 0.06) !important;
-  border: 1px solid rgba(255, 255, 255, 0.08) !important;
-}
-
-.scene-add-button:hover:not(:disabled),
-.scene-duplicate-button:hover:not(:disabled) {
-  background: rgba(255, 255, 255, 0.15) !important;
-  border-color: rgba(255, 255, 255, 0.2) !important;
-  box-shadow: 0 4px 12px rgba(0, 0, 0, 0.2) !important;
-}
-
-.scene-transitioning .stage-host {
-  animation: scene-fade-in 250ms cubic-bezier(0.16, 1, 0.3, 1) forwards;
-}
-
-@keyframes scene-fade-in {
-  0% { opacity: 0; filter: blur(8px) saturate(0.5); transform: scale(0.98); }
-  100% { opacity: 1; filter: blur(0) saturate(1); transform: scale(1); }
-}
-

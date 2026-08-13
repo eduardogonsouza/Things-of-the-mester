@@ -54,6 +54,65 @@
   color: var(--brand);
 }
 
+.minimap-container {
+  position: absolute;
+  bottom: 16px;
+  right: 16px;
+  z-index: 40;
+  background: rgba(8, 14, 26, 0.88);
+  border: 1px solid var(--border-strong);
+  border-radius: 10px;
+  box-shadow:
+    var(--elevation-3),
+    0 0 16px rgba(0, 0, 0, 0.6);
+  backdrop-filter: blur(16px) saturate(120%);
+  overflow: hidden;
+  transition: all 220ms cubic-bezier(0.16, 1, 0.3, 1);
+}
+
+.minimap-container.is-collapsed {
+  width: 36px !important;
+  height: 36px !important;
+  border-radius: 8px;
+}
+
+.minimap-toggle-btn {
+  position: absolute;
+  top: 4px;
+  right: 4px;
+  z-index: 2;
+  width: 24px;
+  height: 24px;
+  display: grid;
+  place-items: center;
+  border-radius: 5px;
+  background: rgba(4, 7, 13, 0.6);
+  color: var(--text-secondary);
+  border: 1px solid var(--border-subtle);
+  cursor: pointer;
+  transition: all 150ms ease;
+}
+
+.minimap-toggle-btn:hover {
+  background: var(--surface-hover);
+  color: var(--text-primary);
+}
+
+.minimap-canvas {
+  display: block;
+  cursor: pointer;
+  image-rendering: auto;
+}
+
+.minimap-viewport-indicator {
+  position: absolute;
+  border: 1.5px solid var(--brand);
+  background: rgba(123, 139, 255, 0.15);
+  box-shadow: 0 0 8px rgba(123, 139, 255, 0.35);
+  pointer-events: none;
+  border-radius: 2px;
+}
+
 .quick-dice-panel {
   display: flex;
   flex-direction: column;
