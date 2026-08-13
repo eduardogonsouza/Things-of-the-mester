@@ -1305,7 +1305,6 @@ export function EditorApp({
   const [fitRequest, setFitRequest] = useState(0);
   const [presentation, setPresentation] = useState(false);
   const [menusCollapsed, setMenusCollapsed] = useState(false);
-  const [sceneRailCollapsed, setSceneRailCollapsed] = useState(false);
   const [playerMonitorOpen, setPlayerMonitorOpen] = useState(false);
   const [playerStatus, setPlayerStatus] =
     useState<LivePlayerStatusMessage | null>(null);
@@ -3556,7 +3555,7 @@ export function EditorApp({
           : ""
       }${topbarNavigation ? " has-topbar-navigation" : ""}${
         menusCollapsed ? " menus-collapsed" : ""
-      }${sceneRailCollapsed ? " scene-rail-collapsed" : ""}`}
+      }`}
       onDragOver={(event) => {
         if (!presentation) {
           event.preventDefault();
@@ -3853,22 +3852,6 @@ export function EditorApp({
           />
         ) : null}
 
-        {!presentation ? (
-          <SceneTabs
-            scenes={tabletop.scenes}
-            activeSceneId={tabletop.activeSceneId}
-            collapsed={sceneRailCollapsed}
-            onToggleCollapsed={() =>
-              setSceneRailCollapsed((collapsed) => !collapsed)
-            }
-            onSwitch={switchScene}
-            onRename={renameScene}
-            onDelete={deleteScene}
-            onDuplicate={duplicateActiveScene}
-            onAdd={addScene}
-          />
-        ) : null}
-
         <section
           id="tabletop-canvas-panel"
           className="canvas-area"
@@ -3876,6 +3859,18 @@ export function EditorApp({
           aria-label="Mesa virtual"
           aria-labelledby={`scene-tab-${tabletop.activeSceneId}`}
         >
+          {!presentation ? (
+            <SceneTabs
+              scenes={tabletop.scenes}
+              activeSceneId={tabletop.activeSceneId}
+              onSwitch={switchScene}
+              onRename={renameScene}
+              onDelete={deleteScene}
+              onDuplicate={duplicateActiveScene}
+              onAdd={addScene}
+            />
+          ) : null}
+
           <TabletopStage
             document={tabletop}
             effects={tabletop.effects}

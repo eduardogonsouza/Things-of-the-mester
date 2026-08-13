@@ -485,16 +485,12 @@
 
 @media (min-width: 801px) {
   .app-shell {
-    --scene-rail-width: var(--shell-rail-width);
-  }
-
-  .app-shell:not(.scene-rail-collapsed) {
-    --scene-rail-width: clamp(200px, 15vw, 240px);
+    --scene-dock-inset: 296px;
   }
 
   .workbench {
-    grid-template-areas: "canvas scenes inspector";
-    grid-template-columns: minmax(0, 1fr) var(--scene-rail-width) auto;
+    grid-template-areas: "canvas inspector";
+    grid-template-columns: minmax(0, 1fr) auto;
     transition: grid-template-columns 200ms ease;
   }
 
@@ -504,7 +500,7 @@
   }
 
   .topbar {
-    right: calc(var(--scene-rail-width) + 10px);
+    right: 10px;
     grid-template-columns: 44px minmax(220px, 380px) minmax(0, 1fr) auto;
   }
 
@@ -523,7 +519,7 @@
   }
 
   .app-shell.has-side-panel .topbar {
-    right: calc(var(--inspector-width) + var(--scene-rail-width) + 10px);
+    right: calc(var(--inspector-width) + 10px);
   }
 
   .document-context {
@@ -596,152 +592,107 @@
     content: "";
   }
 
-  /* Rail de cenas: mesma gramática do account-rail (icones 44px, rótulos
-     revelados ao expandir, toggle no rodapé). */
+  /* Dock de cenas: pílula flutuante centrada no rodapé do canvas. */
   .scene-tabs,
   .app-shell.has-topbar-navigation .scene-tabs,
   .app-shell.has-side-panel .scene-tabs,
   .app-shell.has-topbar-navigation.has-side-panel .scene-tabs {
-    position: relative;
-    z-index: 42;
+    position: absolute;
+    z-index: 46;
     top: auto;
     right: auto;
-    bottom: auto;
-    left: auto;
-    grid-area: scenes;
+    bottom: 16px;
+    left: 50%;
     display: flex;
-    width: var(--scene-rail-width);
-    min-width: 0;
-    height: 100%;
-    flex-direction: column;
-    align-items: stretch;
-    gap: var(--space-2);
-    padding: 64px 10px 12px;
-    overflow: hidden;
-    border-left: 1px solid var(--border-default);
-    background: color-mix(in srgb, var(--surface-raised) 96%, transparent);
-    box-shadow: -12px 0 34px rgba(0, 0, 0, 0.16);
+    width: fit-content;
+    max-width: calc(100% - 2 * var(--scene-dock-inset));
+    height: 56px;
+    align-items: center;
+    gap: 8px;
+    margin-inline: 0;
+    padding: 8px;
+    transform: translateX(-50%);
+    border: 1px solid rgba(255, 255, 255, 0.1);
+    border-radius: 99px;
+    background: rgba(12, 14, 18, 0.72);
+    box-shadow:
+      0 16px 40px rgba(0, 0, 0, 0.4),
+      inset 0 1px 0 rgba(255, 255, 255, 0.05);
     pointer-events: auto;
-    transition: width 200ms ease, padding 200ms ease;
-  }
-
-  .app-shell.scene-rail-collapsed .scene-tabs {
-    align-items: center;
-    padding-inline: 10px;
-  }
-
-  .scene-add-button,
-  .scene-rail-toggle {
-    display: flex;
-    width: 44px;
-    min-height: 44px;
-    flex: 0 0 44px;
-    align-items: center;
-    gap: 10px;
-    overflow: hidden;
-    padding: 0 12px;
-    border: 1px solid transparent;
-    border-radius: var(--radius-md);
-    color: var(--text-secondary);
-    background: transparent;
-    white-space: nowrap;
-    transition: 150ms ease;
-  }
-
-  .scene-add-button:hover,
-  .scene-add-button:focus-visible,
-  .scene-rail-toggle:hover,
-  .scene-rail-toggle:focus-visible {
-    border-color: var(--border-default);
-    color: var(--text-primary);
-    background: var(--surface-hover);
-  }
-
-  .app-shell:not(.scene-rail-collapsed) .scene-add-button,
-  .app-shell:not(.scene-rail-collapsed) .scene-rail-toggle {
-    width: 100%;
-  }
-
-  .scene-add-button span,
-  .scene-rail-toggle span {
-    overflow: hidden;
-    color: inherit;
-    font-size: var(--text-xs);
-    opacity: 0;
-    text-overflow: ellipsis;
-  }
-
-  .app-shell:not(.scene-rail-collapsed) .scene-add-button span,
-  .app-shell:not(.scene-rail-collapsed) .scene-rail-toggle span {
-    opacity: 1;
-  }
-
-  .scene-rail-toggle svg {
-    flex: 0 0 auto;
-    transition: transform 200ms ease;
-    transform: rotate(90deg);
-  }
-
-  .app-shell:not(.scene-rail-collapsed) .scene-rail-toggle svg {
-    transform: rotate(-90deg);
+    backdrop-filter: blur(28px) saturate(130%);
+    -webkit-backdrop-filter: blur(28px) saturate(130%);
   }
 
   .scene-tabs-scroll {
     display: flex;
     min-width: 0;
-    min-height: 0;
     flex: 1 1 auto;
-    flex-direction: column;
+    flex-direction: row;
     align-items: center;
-    gap: 6px;
+    gap: 4px;
     padding: 0;
-    overflow-x: hidden;
-    overflow-y: auto;
+    overflow-x: auto;
+    overflow-y: hidden;
+    border: 0;
+    border-radius: 0;
+    background: transparent;
+    box-shadow: none;
+    backdrop-filter: none;
+    -webkit-backdrop-filter: none;
   }
 
-  .app-shell:not(.scene-rail-collapsed) .scene-tabs-scroll {
-    align-items: stretch;
-  }
-
-  .scene-tab {
+  .scene-tabs .scene-tab {
     display: flex;
-    width: 44px;
+    width: auto;
     min-width: 0;
-    height: 44px;
-    flex: 0 0 44px;
+    max-width: 210px;
+    height: 40px;
+    flex: 0 0 auto;
     align-items: center;
     gap: 6px;
-    padding: 0;
+    padding: 0 6px 0 4px;
     border: 1px solid transparent;
-    border-radius: var(--radius-md);
+    border-radius: 99px;
+    background: transparent;
     color: var(--text-secondary);
   }
 
-  .app-shell:not(.scene-rail-collapsed) .scene-tab {
-    width: 100%;
-    padding-right: 4px;
+  .scene-tabs .scene-tab::after {
+    display: none;
   }
 
-  .scene-tab.is-active {
+  .scene-tabs .scene-tab:hover {
+    color: var(--text-primary);
+    background: rgba(255, 255, 255, 0.05);
+  }
+
+  .scene-tabs .scene-tab.is-active {
     border-color: var(--alpha-periwinkle-32);
     color: var(--brand-hover);
     background: var(--brand-subtle);
+    box-shadow: none;
   }
 
-  .scene-tab-badge {
+  .scene-tabs .scene-tab-badge {
     display: grid;
-    width: 44px;
-    height: 44px;
-    flex: 0 0 44px;
+    width: 30px;
+    height: 30px;
+    flex: 0 0 30px;
     place-items: center;
-    border-radius: var(--radius-md);
+    border-radius: 99px;
     color: inherit;
-    font-size: 13px;
+    background: rgba(255, 255, 255, 0.06);
+    font-size: 12px;
     font-weight: 700;
   }
 
-  .scene-tab-name {
+  .scene-tabs .scene-tab.is-active .scene-tab-badge {
+    background: var(--alpha-periwinkle-32);
+  }
+
+  .scene-tabs .scene-tab-name {
     overflow: hidden;
+    padding-right: 2px;
     color: inherit;
     font-size: var(--text-sm);
     font-weight: 550;
@@ -749,36 +700,60 @@
     white-space: nowrap;
   }
 
-  .scene-tab .scene-close-button {
+  .scene-tabs .scene-tab-rename {
+    width: 132px;
+    height: 30px;
+    min-width: 0;
+    flex: 0 1 132px;
+  }
+
+  .scene-tabs .scene-tab .scene-close-button {
     width: 26px;
     height: 26px;
     flex: 0 0 26px;
-    margin-left: auto;
-  }
-
-  .scene-tab-rename {
-    height: 30px;
-    min-width: 0;
-    flex: 1 1 auto;
+    border-radius: 99px;
   }
 
   .scene-tabs-actions {
     display: flex;
-    width: 100%;
+    width: auto;
+    flex: 0 0 auto;
+    gap: 4px;
+    padding: 0;
+    border: 0;
+    border-radius: 0;
+    background: transparent;
+    box-shadow: none;
+    backdrop-filter: none;
+    -webkit-backdrop-filter: none;
   }
 
-  .scene-duplicate-button {
-    width: 100%;
-    height: 36px;
+  .scene-tabs .scene-add-button,
+  .scene-tabs .scene-duplicate-button {
+    display: grid;
+    width: 40px;
+    height: 40px;
+    flex: 0 0 40px;
     justify-content: center;
-    gap: 7px;
-    border: 1px solid var(--border-default);
-    border-radius: var(--radius-md);
+    place-items: center;
+    padding: 0;
+    border: 1px solid rgba(255, 255, 255, 0.08);
+    border-radius: 99px;
     color: var(--text-secondary);
+    background: rgba(255, 255, 255, 0.06);
   }
 
-  .scene-duplicate-button span {
-    font-size: var(--text-xs);
+  .scene-tabs .scene-add-button:hover:not(:disabled),
+  .scene-tabs .scene-add-button:focus-visible,
+  .scene-tabs .scene-duplicate-button:hover:not(:disabled),
+  .scene-tabs .scene-duplicate-button:focus-visible {
+    border-color: rgba(255, 255, 255, 0.2);
+    color: var(--text-primary);
+    background: rgba(255, 255, 255, 0.15);
+  }
+
+  .canvas-area:has(.scene-tabs) .zoom-controls {
+    bottom: 16px;
   }
 
   .canvas-area .brush-control {
@@ -787,6 +762,10 @@
     bottom: 12px;
     left: 50%;
     transform: translateX(-50%);
+  }
+
+  .canvas-area:has(.scene-tabs) .brush-control {
+    bottom: 84px;
   }
 }
 
@@ -851,5 +830,96 @@
   .app-shell.menus-collapsed .workbench {
     grid-template-areas: "canvas";
     grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+@media (max-width: 800px) {
+  .scene-tabs,
+  .app-shell.has-topbar-navigation .scene-tabs,
+  .app-shell.has-side-panel .scene-tabs,
+  .app-shell.has-topbar-navigation.has-side-panel .scene-tabs {
+    position: absolute;
+    z-index: 46;
+    top: auto;
+    right: auto;
+    bottom: 10px;
+    left: calc(50% + 26px);
+    display: flex;
+    width: fit-content;
+    max-width: calc(100% - 92px);
+    height: 52px;
+    align-items: center;
+    gap: 6px;
+    margin-inline: 0;
+    padding: 6px;
+    transform: translateX(-50%);
+    border: 1px solid rgba(255, 255, 255, 0.1);
+    border-radius: 99px;
+    background: rgba(12, 14, 18, 0.82);
+    box-shadow: 0 14px 34px rgba(0, 0, 0, 0.45);
+    pointer-events: auto;
+    backdrop-filter: blur(24px) saturate(130%);
+    -webkit-backdrop-filter: blur(24px) saturate(130%);
+  }
+
+  .scene-tabs-scroll {
+    display: flex;
+    min-width: 0;
+    flex: 1 1 auto;
+    align-items: center;
+    gap: 4px;
+    padding: 0;
+    overflow-x: auto;
+    overflow-y: hidden;
+    border: 0;
+    border-radius: 0;
+    background: transparent;
+    box-shadow: none;
+    backdrop-filter: none;
+    -webkit-backdrop-filter: none;
+  }
+
+  .scene-tabs .scene-tab {
+    width: auto;
+    min-width: 0;
+    max-width: 170px;
+    height: 40px;
+    flex: 0 0 auto;
+    gap: 4px;
+    padding: 0 4px;
+    border-radius: 99px;
+  }
+
+  .scene-tabs .scene-tab-badge {
+    width: 30px;
+    height: 30px;
+    flex: 0 0 30px;
+    border-radius: 99px;
+  }
+
+  .scene-tabs-actions {
+    width: auto;
+    flex: 0 0 auto;
+    gap: 4px;
+    padding: 0;
+    border: 0;
+    background: transparent;
+    box-shadow: none;
+    backdrop-filter: none;
+    -webkit-backdrop-filter: none;
+  }
+
+  .scene-tabs .scene-add-button,
+  .scene-tabs .scene-duplicate-button {
+    width: 38px;
+    height: 38px;
+    flex: 0 0 38px;
+    padding: 0;
+    border-radius: 99px;
+  }
+
+  .canvas-area:has(.scene-tabs) .brush-control {
+    top: auto;
+    bottom: 72px;
   }
 }
