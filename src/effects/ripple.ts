@@ -1,7 +1,14 @@
-import { Container, Graphics } from "pixi.js";
+import { Container } from "pixi.js";
 
 import type { SceneEffect } from "../model";
-import { attachEffectUpdater, type AnimatedEffectContainer } from "./updateEffects";
+import { ringTexture } from "./effectTextures";
+import { applyDensity, createSpriteField, scaleToRadius } from "./spriteField";
+import {
+  attachEffectUpdater,
+  radialBounds,
+  worldBounds,
+  type AnimatedEffectContainer,
+} from "./updateEffects";
 
 interface RippleRing {
   x: number;
@@ -16,7 +23,6 @@ export function createRippleEffect(
   worldHeight: number,
 ): AnimatedEffectContainer {
   const container = new Container();
-  const graphics = new Graphics();
   const radius = Math.max(30, effect.radius);
   const count = Math.max(2, Math.round(3 + effect.intensity * 10));
 
@@ -39,23 +45,35 @@ export function createRippleEffect(
   container.label = `effect:${effect.id}:ripple`;
   container.alpha = effect.opacity;
   container.blendMode = "add";
-  container.addChild(graphics);
+
+  const sprites = createSpriteField(
+    container,
+    ringTexture(),
+    count,
+    effect.color,
+  );
+  let activeCount = count;
 
   const draw = (deltaSeconds: number) => {
-    graphics.clear();
-    for (const ring of rings) {
+    for (let index = 0; index < activeCount; index += 1) {
+      const ring = rings[index];
       ring.age += deltaSeconds * (0.6 + effect.intensity * 0.8);
       if (ring.age >= ring.lifetime) reset(ring);
       const progress = ring.age / ring.lifetime;
-      const ringRadius = radius * (0.08 + progress * 0.92);
-      graphics.circle(ring.x, ring.y, ringRadius).stroke({
-        color: effect.color,
-        width: Math.max(0.8, 3.2 * (1 - progress)),
-        alpha: Math.pow(1 - progress, 1.5) * 0.75,
-      });
+      const sprite = sprites[index];
+      sprite.position.set(ring.x, ring.y);
+      sprite.scale.set(scaleToRadius(radius * (0.08 + progress * 0.92)));
+      sprite.alpha = Math.pow(1 - progress, 1.5) * 0.75;
     }
   };
 
   draw(0);
-  return attachEffectUpdater(container, draw);
+  return attachEffectUpdater(container, draw, {
+    bounds: effect.position
+      ? radialBounds(effect.position, radius * 1.3)
+      : worldBounds(worldWidth, worldHeight),
+    applyDensity: (density) => {
+      activeCount = applyDensity(sprites, density);
+    },
+  });
 }

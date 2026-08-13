@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState, type FormEvent } from "react";
+import { useCallback, useEffect, useRef, useState, type FormEvent } from "react";
 import { useNavigate } from "react-router-dom";
 import { toast } from "sonner";
 import {
@@ -25,7 +25,8 @@ import { ApiError } from "../api/client";
 import { deleteAccount, getProfile, updateProfile } from "../api/profile";
 import { useAuth } from "../auth/AuthProvider";
 import { useAsyncData } from "../hooks/useAsyncData";
-import { AppShell, StateMessage } from "./AppShell";
+import { OtpField, type OtpFieldHandle } from "../components/OtpField";
+import { PageShell, StateMessage } from "./AppShell";
 
 function describe(error: unknown, fallback: string): string {
   return error instanceof ApiError ? error.message : fallback;
@@ -42,6 +43,8 @@ export function SettingsPage() {
   const [savingName, setSavingName] = useState(false);
   const [deleteCode, setDeleteCode] = useState("");
   const [deleting, setDeleting] = useState(false);
+  const [deleteCodeError, setDeleteCodeError] = useState<string | null>(null);
+  const deleteOtpRef = useRef<OtpFieldHandle>(null);
 
   useEffect(() => {
     if (profile.data) {
@@ -60,7 +63,7 @@ export function SettingsPage() {
       profile.reload();
       toast.success("Perfil atualizado.");
     } catch (cause) {
-      toast.error(describe(cause, "Nao foi possivel salvar o perfil."));
+      toast.error(describe(cause, "Não foi possível salvar o perfil."));
     } finally {
       setSavingName(false);
     }
@@ -77,18 +80,19 @@ export function SettingsPage() {
       void navigate("/", { replace: true });
     } catch (cause) {
       setDeleteCode("");
-      toast.error(describe(cause, "Nao foi possivel excluir a conta."));
+      setDeleteCodeError(describe(cause, "Não foi possível confirmar o código."));
+      window.requestAnimationFrame(() => deleteOtpRef.current?.focus());
     } finally {
       setDeleting(false);
     }
   }
 
   return (
-    <AppShell
-      title="Configuracoes"
+    <PageShell
+      title="Configurações"
       description="Dados da conta e gerenciamento do acesso."
     >
-      <StateMessage loading={profile.loading} error={profile.error} />
+      <StateMessage loading={profile.loading} error={profile.error} onRetry={profile.reload} />
 
       {profile.data ? (
         <div className="grid gap-6 lg:grid-cols-2">
@@ -96,7 +100,7 @@ export function SettingsPage() {
             <CardHeader>
               <CardTitle>Perfil</CardTitle>
               <CardDescription>
-                O e-mail identifica a conta e nao pode ser alterado.
+                O e-mail identifica a conta e não pode ser alterado.
               </CardDescription>
             </CardHeader>
             <CardContent>
@@ -113,7 +117,7 @@ export function SettingsPage() {
                     maxLength={80}
                     value={displayName}
                     onChange={(event) => setDisplayName(event.target.value)}
-                    placeholder="Como voce quer ser chamado"
+                    placeholder="Como você quer ser chamado"
                   />
                 </div>
 
@@ -128,7 +132,7 @@ export function SettingsPage() {
             <CardHeader>
               <CardTitle>Excluir a conta</CardTitle>
               <CardDescription>
-                Remove campanhas, mesas, biblioteca e imagens. Nao ha como
+                Remove campanhas, mesas, biblioteca e imagens. Não há como
                 desfazer. Exporte o que quiser guardar antes.
               </CardDescription>
             </CardHeader>
@@ -141,23 +145,23 @@ export function SettingsPage() {
                   <AlertDialogHeader>
                     <AlertDialogTitle>Excluir a conta?</AlertDialogTitle>
                     <AlertDialogDescription>
-                      Confirme com o codigo do autenticador. Ele e exigido
-                      agora, e nao apenas no login, por ser uma acao
-                      irreversivel.
+                      Confirme com o código do autenticador. Ele é exigido
+                      agora, e não apenas no login, por ser uma ação
+                      irreversível.
                     </AlertDialogDescription>
                   </AlertDialogHeader>
 
-                  <div className="space-y-2">
-                    <Label htmlFor="deleteCode">Codigo do autenticador</Label>
-                    <Input
-                      id="deleteCode"
-                      inputMode="numeric"
-                      maxLength={6}
-                      value={deleteCode}
-                      onChange={(event) => setDeleteCode(event.target.value)}
-                      placeholder="000000"
-                    />
-                  </div>
+                  <OtpField
+                    ref={deleteOtpRef}
+                    id="deleteCode"
+                    value={deleteCode}
+                    error={deleteCodeError}
+                    disabled={deleting}
+                    onChange={(next) => {
+                      setDeleteCode(next);
+                      if (deleteCodeError) setDeleteCodeError(null);
+                    }}
+                  />
 
                   <AlertDialogFooter>
                     <AlertDialogCancel>Cancelar</AlertDialogCancel>
@@ -175,6 +179,6 @@ export function SettingsPage() {
           </Card>
         </div>
       ) : null}
-    </AppShell>
+    </PageShell>
   );
 }

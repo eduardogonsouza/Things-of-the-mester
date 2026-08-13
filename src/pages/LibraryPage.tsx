@@ -1,6 +1,7 @@
 import { useCallback } from "react";
 import { toast } from "sonner";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
+import { signAssets } from "../api/assets";
 import { ApiError } from "../api/client";
 import {
   deleteObjectItem,
@@ -9,21 +10,14 @@ import {
   listTokenItems,
 } from "../api/library";
 import { useAsyncData } from "../hooks/useAsyncData";
-import { AppShell, StateMessage } from "./AppShell";
-import { EntityGrid, formatUpdatedAt } from "./EntityGrid";
+import { PageShell, StateMessage } from "./AppShell";
+import { EntityGrid, formatUpdatedAt, formatUpdatedAtTitle } from "./EntityGrid";
+import { LibraryItemCreator } from "./LibraryItemCreator";
 
 function describe(error: unknown, fallback: string): string {
   return error instanceof ApiError ? error.message : fallback;
 }
 
-/**
- * Biblioteca da conta, compartilhada por todas as campanhas.
- *
- * A biblioteca ainda e alimentada pelo editor, que guarda os itens dentro do
- * documento da mesa. A extracao para a conta acontece na etapa de biblioteca
- * global do plano; por enquanto esta tela lista e remove o que ja existe no
- * servidor.
- */
 export function LibraryPage() {
   const loadTokens = useCallback(() => listTokenItems(), []);
   const loadObjects = useCallback(() => listObjectItems(), []);
@@ -34,8 +28,37 @@ export function LibraryPage() {
   const tokenItems = tokens.data ?? [];
   const objectItems = objects.data ?? [];
 
+  /**
+   * As imagens vivem no Storage privado, entao a listagem so traz o id do
+   * asset. Uma unica chamada assina todas as miniaturas das duas abas de uma
+   * vez, em vez de uma requisicao por cartao.
+   */
+  const loadThumbnails = useCallback(async () => {
+    const ids = [
+      ...tokenItems.map((item) => item.imageAssetId),
+      ...objectItems.map((item) => item.imageAssetId),
+    ].filter((id): id is string => id !== null);
+
+    if (ids.length === 0) return new Map<string, string>();
+
+    const { assets } = await signAssets([...new Set(ids)]);
+    return new Map(
+      assets
+        .filter((asset) => asset.url)
+        .map((asset) => [asset.id, asset.url as string]),
+    );
+  }, [tokenItems, objectItems]);
+
+  const thumbnails = useAsyncData(loadThumbnails, [
+    tokenItems.length,
+    objectItems.length,
+  ]);
+
+  const thumbnailFor = (assetId: string | null) =>
+    assetId ? (thumbnails.data?.get(assetId) ?? null) : null;
+
   return (
-    <AppShell
+    <PageShell
       title="Biblioteca"
       description="Tokens e objetos reutilizaveis da sua conta, disponiveis em qualquer campanha."
     >
@@ -50,9 +73,12 @@ export function LibraryPage() {
         </TabsList>
 
         <TabsContent value="tokens" className="mt-6">
+          <LibraryItemCreator kind="token" onCreated={tokens.reload} />
+
           <StateMessage
             loading={tokens.loading}
             error={tokens.error}
+            onRetry={tokens.reload}
             empty={!tokens.loading && !tokens.error && tokenItems.length === 0}
             emptyMessage="Nenhum token na biblioteca da conta ainda."
           />
@@ -62,10 +88,12 @@ export function LibraryPage() {
               items={tokenItems.map((item) => ({
                 id: item.id,
                 name: item.name,
-                subtitle: `Tamanho ${Math.round(item.defaultSize)} · moldura ${item.frame}`,
+                subtitle: `Tamanho ${Math.round(item.defaultSize)} · moldura ${{ circle: "circular", square: "quadrada", none: "sem moldura" }[item.frame]}`,
                 meta: formatUpdatedAt(item.updatedAt),
+                metaTitle: formatUpdatedAtTitle(item.updatedAt),
+                imageUrl: thumbnailFor(item.imageAssetId),
               }))}
-              linkTo={() => "/library"}
+              linkTo={(id) => `/library/token/${id}`}
               openLabel="Detalhes"
               deleteTitle="Excluir o token"
               deleteDescription="As mesas que usam este item passam a tratar as copias existentes como independentes."
@@ -76,7 +104,7 @@ export function LibraryPage() {
                     toast.success("Token removido da biblioteca.");
                   })
                   .catch((cause: unknown) => {
-                    toast.error(describe(cause, "Nao foi possivel remover."));
+                    toast.error(describe(cause, "Não foi possível remover."));
                   });
               }}
             />
@@ -84,9 +112,12 @@ export function LibraryPage() {
         </TabsContent>
 
         <TabsContent value="objects" className="mt-6">
+          <LibraryItemCreator kind="object" onCreated={objects.reload} />
+
           <StateMessage
             loading={objects.loading}
             error={objects.error}
+            onRetry={objects.reload}
             empty={
               !objects.loading && !objects.error && objectItems.length === 0
             }
@@ -100,11 +131,13 @@ export function LibraryPage() {
                 name: item.name,
                 subtitle: `${Math.round(item.defaultWidth)} × ${Math.round(item.defaultHeight)} · ${item.defaultLayer === "below-tokens" ? "abaixo dos tokens" : "acima dos tokens"}`,
                 meta: formatUpdatedAt(item.updatedAt),
+                metaTitle: formatUpdatedAtTitle(item.updatedAt),
+                imageUrl: thumbnailFor(item.imageAssetId),
               }))}
-              linkTo={() => "/library"}
+              linkTo={(id) => `/library/object/${id}`}
               openLabel="Detalhes"
               deleteTitle="Excluir o objeto"
-              deleteDescription="As instancias deste objeto nas mesas tambem deixam de encontrar a definicao."
+              deleteDescription="As instâncias deste objeto nas mesas também deixam de encontrar a definição."
               onDelete={(id) => {
                 void deleteObjectItem(id)
                   .then(() => {
@@ -112,13 +145,13 @@ export function LibraryPage() {
                     toast.success("Objeto removido da biblioteca.");
                   })
                   .catch((cause: unknown) => {
-                    toast.error(describe(cause, "Nao foi possivel remover."));
+                    toast.error(describe(cause, "Não foi possível remover."));
                   });
               }}
             />
           ) : null}
         </TabsContent>
       </Tabs>
-    </AppShell>
+    </PageShell>
   );
 }

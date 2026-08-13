@@ -1,8 +1,8 @@
 # Mester Tabletop
 
-Mester Tabletop é uma mesa virtual local para sessões de RPG. O aplicativo permite preparar mapas, organizar cenas, posicionar tokens e objetos de cenário, controlar a névoa de guerra, realizar medições e abrir uma visualização separada destinada aos jogadores. A interface utiliza componentes do shadcn/ui sobre Base UI e Tailwind CSS.
+Mester Tabletop é uma mesa virtual para sessões de RPG. O aplicativo permite preparar mapas, organizar cenas, posicionar tokens e objetos de cenário, controlar a névoa de guerra, realizar medições e abrir uma visualização separada destinada aos jogadores. A interface utiliza componentes do shadcn/ui sobre Base UI e Tailwind CSS.
 
-O projeto funciona integralmente no navegador. Não há servidor de aplicação, autenticação, banco de dados remoto ou colaboração pela internet. Os dados são mantidos no navegador em uso e podem ser transportados por arquivos JSON.
+O editor continua funcionando integralmente no navegador no modo convidado, sem backend ou cadastro. Quando `VITE_API_BASE_URL` e as variáveis do Supabase estão configuradas, o aplicativo também oferece conta protegida por TOTP, campanhas, biblioteca global, armazenamento privado de imagens e sincronização de mesas por meio da API companion. A tela de jogadores usa outra janela do mesmo navegador; transmissão colaborativa pela internet ainda não faz parte deste frontend.
 
 ## Funcionalidades
 
@@ -21,6 +21,7 @@ O projeto funciona integralmente no navegador. Não há servidor de aplicação,
 - Visualização dos jogadores em outra janela, sincronizada no mesmo navegador.
 - Modo de apresentação em tela cheia.
 - Salvamento automático local e importação ou exportação em JSON.
+- Conta opcional com campanhas, biblioteca global, TOTP e sincronização remota.
 
 ## Requisitos
 
@@ -80,4 +81,4 @@ O salvamento ocorre automaticamente, aproximadamente 450 ms após uma alteraçã
 
 Mapas e imagens de tokens ou objetos são convertidos em Data URLs e armazenados dentro do documento. Instâncias do mesmo objeto reutilizam a imagem mantida na biblioteca, mas bibliotecas com muitos arquivos ainda podem consumir uma quantidade relevante da cota do navegador. Limpar os dados do site, usar outro perfil ou trocar de navegador pode tornar o salvamento inacessível. A exportação em JSON é a forma indicada de cópia de segurança e transferência.
 
-Nenhum dado é enviado automaticamente para serviços externos.
+No modo convidado, nenhum dado é enviado a serviços externos. Em uma conta configurada, snapshots e imagens são enviados à API para sincronização e permanecem vinculados ao proprietário autenticado.

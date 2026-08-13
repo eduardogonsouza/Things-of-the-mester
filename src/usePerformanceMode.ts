@@ -12,12 +12,10 @@ function readPerformanceMode(): boolean {
       return false;
     }
   } catch {
-    // A detecção automática continua funcionando sem armazenamento local.
+
   }
 
-  // Instalações novas começam leves. A preferência por qualidade total pode
-  // ser ativada no topo e permanece salva para as próximas sessões.
-  return true;
+return false;
 }
 
 export function usePerformanceMode(): [boolean, (enabled: boolean) => void] {
@@ -31,7 +29,7 @@ export function usePerformanceMode(): [boolean, (enabled: boolean) => void] {
         nextEnabled ? "low" : "full",
       );
     } catch {
-      // O modo ainda vale para a janela atual quando o storage está indisponível.
+
     }
   }, []);
 

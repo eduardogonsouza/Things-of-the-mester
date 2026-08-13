@@ -1,9 +1,12 @@
-import { Container, Graphics } from "pixi.js";
+import { Container } from "pixi.js";
 
 import type { SceneEffect } from "../model";
+import { STREAK_CORE_WIDTH, TEXTURE_SIZE, streakTexture } from "./effectTextures";
+import { applyDensity, createSpriteField } from "./spriteField";
+import { particleDensityMultiplier } from "./qualityProfile";
 import {
   attachEffectUpdater,
-  particleDensityMultiplier,
+  worldBounds,
   type AnimatedEffectContainer,
 } from "./updateEffects";
 
@@ -21,7 +24,6 @@ export function createRainEffect(
   worldHeight: number,
 ): AnimatedEffectContainer {
   const container = new Container();
-  const graphics = new Graphics();
   const count = Math.round(
     effect.intensity * 300 * particleDensityMultiplier(),
   );
@@ -35,30 +37,48 @@ export function createRainEffect(
 
   container.label = `effect:${effect.id}:rain`;
   container.alpha = effect.opacity;
-  container.addChild(graphics);
+
+  const sprites = createSpriteField(
+    container,
+    streakTexture(),
+    count,
+    effect.color,
+  );
+  const width = 1 + effect.intensity * 1.2;
+  const slantRatio = 0.27;
+  const rotation = Math.atan(slantRatio);
+  drops.forEach((drop, index) => {
+    const sprite = sprites[index];
+    sprite.rotation = -rotation;
+    sprite.scale.set(
+      width / STREAK_CORE_WIDTH,
+      (drop.length * Math.hypot(1, slantRatio)) / TEXTURE_SIZE,
+    );
+    sprite.alpha = 0.42 + Math.random() * 0.28;
+  });
+  let activeCount = count;
 
   const draw = (deltaSeconds: number) => {
-    graphics.clear();
-    for (const drop of drops) {
+    for (let index = 0; index < activeCount; index += 1) {
+      const drop = drops[index];
       drop.x += drop.drift * deltaSeconds;
       drop.y += drop.speed * deltaSeconds;
       if (drop.y - drop.length > worldHeight || drop.x > worldWidth + 100) {
         drop.x = Math.random() * (worldWidth + 100) - 100;
         drop.y = -drop.length - Math.random() * 120;
       }
-
-      const slant = drop.length * 0.27;
-      graphics
-        .moveTo(drop.x, drop.y)
-        .lineTo(drop.x + slant, drop.y + drop.length)
-        .stroke({
-          color: effect.color,
-          width: 1 + effect.intensity * 1.2,
-          alpha: 0.42 + Math.random() * 0.28,
-        });
+      sprites[index].position.set(
+        drop.x + (drop.length * slantRatio) / 2,
+        drop.y + drop.length / 2,
+      );
     }
   };
 
   draw(0);
-  return attachEffectUpdater(container, draw);
+  return attachEffectUpdater(container, draw, {
+    bounds: worldBounds(worldWidth, worldHeight),
+    applyDensity: (density) => {
+      activeCount = applyDensity(sprites, density);
+    },
+  });
 }

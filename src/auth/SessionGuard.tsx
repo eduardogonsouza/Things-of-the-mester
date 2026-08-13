@@ -8,18 +8,11 @@ function Restoring() {
       className="flex min-h-screen items-center justify-center bg-background text-sm text-muted-foreground"
       role="status"
     >
-      Restaurando a sessao...
+      Restaurando a sessão…
     </div>
   );
 }
 
-/**
- * Protege as rotas que dependem de conta.
- *
- * Enquanto a sessao guardada esta sendo restaurada, nada e decidido: redirecionar
- * nesse intervalo jogaria para a tela de login todo mundo que apenas recarregou
- * a pagina.
- */
 export function RequireAuth({ children }: { children: ReactNode }) {
   const { status } = useAuth();
   const location = useLocation();
@@ -29,14 +22,19 @@ export function RequireAuth({ children }: { children: ReactNode }) {
   }
 
   if (status !== "authenticated") {
-    // `from` permite voltar ao destino original depois do login.
-    return <Navigate to="/" replace state={{ from: location.pathname }} />;
+
+    return (
+      <Navigate
+        to="/"
+        replace
+        state={{ from: `${location.pathname}${location.search}${location.hash}` }}
+      />
+    );
   }
 
   return children;
 }
 
-/** Evita que quem ja entrou volte para a tela de login. */
 export function RedirectIfAuthenticated({ children }: { children: ReactNode }) {
   const { status } = useAuth();
 

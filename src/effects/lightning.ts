@@ -1,7 +1,13 @@
 import { Container, Graphics } from "pixi.js";
 
 import type { Point, SceneEffect } from "../model";
-import { attachEffectUpdater, type AnimatedEffectContainer } from "./updateEffects";
+import { effectQualityMultiplier } from "./qualityProfile";
+import {
+  attachEffectUpdater,
+  radialBounds,
+  worldBounds,
+  type AnimatedEffectContainer,
+} from "./updateEffects";
 
 interface LightningPath {
   points: number[];
@@ -16,6 +22,7 @@ export function createLightningEffect(
 ): AnimatedEffectContainer {
   const container = new Container();
   const graphics = new Graphics();
+  const quality = effectQualityMultiplier();
   let timeUntilStrike = 0.15 + Math.random() * 0.8;
   let flashRemaining = 0;
   let paths: LightningPath[] = [];
@@ -30,7 +37,9 @@ export function createLightningEffect(
       y: 0,
     };
     const main: Point[] = [start];
-    const segments = 12 + Math.round(effect.intensity * 8);
+    const segments =
+      (quality < 0.7 ? 7 : 12) +
+      Math.round(effect.intensity * (quality < 0.7 ? 4 : 8));
     for (let index = 1; index <= segments; index += 1) {
       const progress = index / segments;
       main.push({
@@ -49,7 +58,11 @@ export function createLightningEffect(
         alpha: 1,
       },
     ];
-    for (let index = 3; index < main.length - 2; index += 3) {
+    for (
+      let index = 3;
+      index < main.length - 2;
+      index += quality < 0.7 ? 5 : 3
+    ) {
       if (Math.random() > 0.68 + effect.intensity * 0.18) continue;
       const origin = main[index];
       const branch: Point[] = [origin];
@@ -67,20 +80,28 @@ export function createLightningEffect(
       });
     }
     flashRemaining = 0.09 + effect.intensity * 0.1;
-    timeUntilStrike =
-      0.45 + Math.random() * (2.8 - effect.intensity * 2.15);
+    timeUntilStrike = 0.45 + Math.random() * (2.8 - effect.intensity * 2.15);
   };
 
   container.label = `effect:${effect.id}:lightning`;
   container.blendMode = "add";
   container.addChild(graphics);
 
+  let painted = false;
+
   const draw = (deltaSeconds: number) => {
-    graphics.clear();
     if (effect.intensity <= 0) return;
     timeUntilStrike -= deltaSeconds;
     if (timeUntilStrike <= 0) createStrike();
-    if (flashRemaining <= 0) return;
+    if (flashRemaining <= 0) {
+      if (painted) {
+        graphics.clear();
+        painted = false;
+      }
+      return;
+    }
+    graphics.clear();
+    painted = true;
     flashRemaining -= deltaSeconds;
     const flash = Math.max(0, flashRemaining / (0.09 + effect.intensity * 0.1));
     for (const path of paths) {
@@ -98,5 +119,9 @@ export function createLightningEffect(
     container.alpha = effect.opacity;
   };
 
-  return attachEffectUpdater(container, draw);
+  return attachEffectUpdater(container, draw, {
+    bounds: effect.position
+      ? radialBounds(effect.position, Math.max(worldWidth, worldHeight) * 0.5)
+      : worldBounds(worldWidth, worldHeight),
+  });
 }

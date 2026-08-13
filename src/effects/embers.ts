@@ -1,9 +1,18 @@
-import { Container, Graphics } from "pixi.js";
+import { Container } from "pixi.js";
 
 import type { SceneEffect } from "../model";
 import {
+  STREAK_CORE_WIDTH,
+  TEXTURE_SIZE,
+  discTexture,
+  streakTexture,
+} from "./effectTextures";
+import { applyDensity, createSpriteField, scaleToRadius } from "./spriteField";
+import { particleDensityMultiplier } from "./qualityProfile";
+import {
   attachEffectUpdater,
-  particleDensityMultiplier,
+  radialBounds,
+  worldBounds,
   type AnimatedEffectContainer,
 } from "./updateEffects";
 
@@ -24,7 +33,6 @@ export function createEmbersEffect(
   worldHeight: number,
 ): AnimatedEffectContainer {
   const container = new Container();
-  const graphics = new Graphics();
   const count = Math.round(
     effect.intensity * 150 * particleDensityMultiplier(),
   );
@@ -61,32 +69,72 @@ export function createEmbersEffect(
   container.label = `effect:${effect.id}:embers`;
   container.alpha = effect.opacity;
   container.blendMode = "add";
-  container.addChild(graphics);
+
+  const tails = createSpriteField(
+    container,
+    streakTexture(),
+    count,
+    effect.color,
+  );
+  const cores = createSpriteField(container, discTexture(), count, effect.color);
+
+  const configureTail = (index: number) => {
+    const particle = particles[index];
+    const tail = tails[index];
+    const spanX = -particle.vx * 0.035;
+    const spanY = particle.size * 3;
+    tail.rotation = -Math.atan2(spanX, spanY);
+    tail.scale.set(
+      (particle.size * 0.55) / STREAK_CORE_WIDTH,
+      Math.hypot(spanX, spanY) / TEXTURE_SIZE,
+    );
+  };
+
+  particles.forEach((particle, index) => {
+    cores[index].scale.set(scaleToRadius(particle.size));
+    configureTail(index);
+  });
+  let activeCount = count;
 
   const draw = (deltaSeconds: number) => {
-    graphics.clear();
-    for (const particle of particles) {
+    for (let index = 0; index < activeCount; index += 1) {
+      const particle = particles[index];
       particle.age += deltaSeconds;
       if (particle.age >= particle.lifetime) {
         reset(particle);
+        cores[index].scale.set(scaleToRadius(particle.size));
+        configureTail(index);
       }
       const progress = particle.age / particle.lifetime;
       particle.phase += deltaSeconds * 3;
       particle.x +=
         (particle.vx + Math.sin(particle.phase) * 10) * deltaSeconds;
       particle.y += particle.vy * deltaSeconds;
-      const alpha = Math.max(0, (1 - progress) * (0.65 + Math.sin(particle.phase) * 0.25));
-      graphics.circle(particle.x, particle.y, particle.size).fill({
-        color: effect.color,
-        alpha,
-      });
-      graphics
-        .moveTo(particle.x, particle.y + particle.size)
-        .lineTo(particle.x - particle.vx * 0.035, particle.y + particle.size * 4)
-        .stroke({ color: effect.color, width: particle.size * 0.55, alpha: alpha * 0.4 });
+      const alpha = Math.max(
+        0,
+        (1 - progress) * (0.65 + Math.sin(particle.phase) * 0.25),
+      );
+      const core = cores[index];
+      core.position.set(particle.x, particle.y);
+      core.alpha = alpha;
+
+      const tail = tails[index];
+      tail.position.set(
+        particle.x - particle.vx * 0.0175,
+        particle.y + particle.size * 2.5,
+      );
+      tail.alpha = alpha * 0.4;
     }
   };
 
   draw(0);
-  return attachEffectUpdater(container, draw);
+  return attachEffectUpdater(container, draw, {
+    bounds: effect.position
+      ? radialBounds(effect.position, radius + 320)
+      : worldBounds(worldWidth, worldHeight),
+    applyDensity: (density) => {
+      applyDensity(tails, density);
+      activeCount = applyDensity(cores, density);
+    },
+  });
 }

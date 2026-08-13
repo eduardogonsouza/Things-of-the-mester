@@ -7,6 +7,7 @@ import {
   Layer,
   Line,
   Rect,
+  Shape,
   Stage,
   Text,
   Transformer,
@@ -19,9 +20,12 @@ import {
   Suspense,
   useCallback,
   useEffect,
+  useLayoutEffect,
   useMemo,
   useRef,
   useState,
+  type KeyboardEvent as ReactKeyboardEvent,
+  type RefObject,
 } from "react";
 import {
   clamp,
@@ -41,19 +45,41 @@ import { isGifImageSource } from "../files";
 import { useLoadedImage } from "../useLoadedImage";
 import { useRenderableImage } from "../useRenderableImage";
 import type { LiveMeasurementOverlay } from "../liveSync";
-
+function queryFlag(name: string, fallback: boolean): boolean {
+  if (typeof window === "undefined") {
+    return fallback;
+  }
+  try {
+    const value = new URLSearchParams(window.location.search).get(name);
+    if (value === null) {
+      return fallback;
+    }
+    return value !== "0" && value !== "false";
+  } catch {
+    return fallback;
+  }
+}
+const viewportCacheEnabled = queryFlag("viewportCache", true);
+const cullingEnabled = queryFlag("culling", true);
+const incrementalFogEnabled = queryFlag("incrementalFog", true);
+const interactionCssEnabled = queryFlag("interactionCss", true);
+const VIEWPORT_SETTLE_MS = 320;
+const ENTITY_CULLING_THRESHOLD = 300;
+const FOG_MASK_MAX_PIXELS = 8000000;
 const PixiEffectsOverlay = lazy(() =>
   import("./PixiEffectsOverlay").then((module) => ({
     default: module.PixiEffectsOverlay,
   })),
 );
-
 export interface Viewport {
   x: number;
   y: number;
   scale: number;
 }
-
+export interface EntityMover {
+  moveToken: (tokenId: string, x: number, y: number) => boolean;
+  moveObject: (objectId: string, x: number, y: number) => boolean;
+}
 interface TabletopStageProps {
   document: TabletopDocument;
   effects?: SceneEffect[];
@@ -73,6 +99,7 @@ interface TabletopStageProps {
   fogShape?: FogShape;
   effectPlacementId?: string | null;
   onViewportChange: (viewport: Viewport) => void;
+  onPreviewViewport?: (viewport: Viewport) => void;
   onSelectToken: (tokenId: string | null) => void;
   onSelectObject: (objectId: string | null) => void;
   onAddToken: (point: Point) => void;
@@ -82,23 +109,26 @@ interface TabletopStageProps {
   onPreviewToken?: (
     tokenId: string,
     position: Pick<TokenEntity, "x" | "y">,
+    final?: boolean,
   ) => void;
   onPreviewObject?: (
     objectId: string,
     position: Pick<ObjectEntity, "x" | "y">,
+    final?: boolean,
   ) => void;
   onAddFogStroke: (stroke: FogStroke) => void;
   onMeasurementChange?: (measurement: LiveMeasurementOverlay | null) => void;
   onFogPreviewChange?: (stroke: FogStroke | null) => void;
   onPointerWorldChange?: (point: Point | null) => void;
   onPlaceEffect?: (point: Point) => void;
+  onInteractionStart?: () => void;
+  onInteractionEnd?: () => void;
+  onRegisterEntityMover?: (mover: EntityMover | null) => void;
 }
-
 interface StageSize {
   width: number;
   height: number;
 }
-
 interface TokenNodeProps {
   token: TokenEntity;
   animationFps: number;
@@ -107,12 +137,21 @@ interface TokenNodeProps {
   tool: Tool;
   worldWidth: number;
   worldHeight: number;
-  onSelect: () => void;
-  onUpdate: (patch: Partial<TokenEntity>) => void;
-  onPreview: (position: Pick<TokenEntity, "x" | "y">) => void;
-  onNodeReady: (node: Konva.Group | null) => void;
+  lowDetail: boolean;
+  animationsPausedRef: RefObject<boolean>;
+  animationDrawDeferredRef: RefObject<boolean>;
+  interactionLayerRef: RefObject<Konva.Layer | null>;
+  onSelect: (tokenId: string) => void;
+  onUpdate: (tokenId: string, patch: Partial<TokenEntity>) => void;
+  onPreview: (
+    tokenId: string,
+    position: Pick<TokenEntity, "x" | "y">,
+    final?: boolean,
+  ) => void;
+  onNodeReady: (tokenId: string, node: Konva.Group | null) => void;
+  onInteractionStart: () => void;
+  onInteractionEnd: () => void;
 }
-
 interface ObjectNodeProps {
   object: ObjectEntity;
   imageDataUrl: string | null;
@@ -123,18 +162,58 @@ interface ObjectNodeProps {
   worldHeight: number;
   gridSize: number;
   snapToGrid: boolean;
-  onSelect: () => void;
-  onUpdate: (patch: Partial<ObjectEntity>) => void;
-  onPreview: (position: Pick<ObjectEntity, "x" | "y">) => void;
-  onNodeReady: (node: Konva.Group | null) => void;
+  lowDetail: boolean;
+  interactionLayerRef: RefObject<Konva.Layer | null>;
+  onSelect: (objectId: string) => void;
+  onUpdate: (objectId: string, patch: Partial<ObjectEntity>) => void;
+  onPreview: (
+    objectId: string,
+    position: Pick<ObjectEntity, "x" | "y">,
+    final?: boolean,
+  ) => void;
+  onNodeReady: (objectId: string, node: Konva.Group | null) => void;
+  onInteractionStart: () => void;
+  onInteractionEnd: () => void;
 }
-
 const MIN_ZOOM = 0.15;
 const MAX_ZOOM = 4;
 const MIN_TOKEN_SIZE = 24;
 const MAX_TOKEN_SIZE = 320;
+const BACKGROUND_GRADIENT_START = { x: 0, y: 0 };
+const BACKGROUND_GRADIENT_STOPS = [
+  0,
+  "rgba(255,255,255,0.055)",
+  0.45,
+  "rgba(255,255,255,0)",
+  1,
+  "rgba(0,0,0,0.22)",
+];
+const TOKEN_TRANSFORMER_ANCHORS = [
+  "top-left",
+  "top-right",
+  "bottom-left",
+  "bottom-right",
+];
+const OBJECT_TRANSFORMER_ANCHORS = [
+  "top-left",
+  "top-center",
+  "top-right",
+  "middle-left",
+  "middle-right",
+  "bottom-left",
+  "bottom-center",
+  "bottom-right",
+];
+const TRANSFORMER_BORDER_DASH = [5, 4];
+const EMPTY_POINTS: number[] = [];
+const constrainTokenTransformerBox: NonNullable<
+  Konva.TransformerConfig["boundBoxFunc"]
+> = (oldBox, newBox) =>
+  Math.abs(newBox.width) < MIN_TOKEN_SIZE ||
+  Math.abs(newBox.height) < MIN_TOKEN_SIZE
+    ? oldBox
+    : newBox;
 const pendingAnimatedLayerDraws = new WeakMap<Konva.Layer, Array<() => void>>();
-
 function scheduleAnimatedLayerDraw(
   layer: Konva.Layer,
   afterDraw?: () => void,
@@ -146,28 +225,70 @@ function scheduleAnimatedLayerDraw(
     }
     return;
   }
-
   pendingAnimatedLayerDraws.set(layer, afterDraw ? [afterDraw] : []);
   requestAnimationFrame(() => {
     const callbacks = pendingAnimatedLayerDraws.get(layer) ?? [];
     pendingAnimatedLayerDraws.delete(layer);
     if (layer.getStage()) {
-      // Os quadros não alteram a área clicável; redesenhar somente a cena
-      // evita reconstruir o hit-canvas inteiro a cada frame do GIF.
       layer.drawScene();
       callbacks.forEach((callback) => callback());
     }
   });
 }
-
+function restoreEntityHome(
+  node: Konva.Group | null,
+  homeLayer: Konva.Layer | null,
+  homeZIndex: number,
+): void {
+  if (!node || !homeLayer || node.getLayer() === homeLayer) {
+    return;
+  }
+  const interactionLayer = node.getLayer();
+  node.moveTo(homeLayer);
+  node.zIndex(homeZIndex);
+  homeLayer.batchDraw();
+  interactionLayer?.batchDraw();
+}
+function useAbandonedDragRecovery(
+  draggingRef: RefObject<boolean>,
+  groupRef: RefObject<Konva.Group | null>,
+  homeLayerRef: RefObject<Konva.Layer | null>,
+  homeZIndexRef: RefObject<number>,
+  onInteractionEnd: () => void,
+): void {
+  const onInteractionEndRef = useRef(onInteractionEnd);
+  useEffect(() => {
+    onInteractionEndRef.current = onInteractionEnd;
+  }, [onInteractionEnd]);
+  useEffect(() => {
+    const abandonDrag = () => {
+      if (!draggingRef.current) {
+        return;
+      }
+      draggingRef.current = false;
+      groupRef.current?.stopDrag();
+      restoreEntityHome(
+        groupRef.current,
+        homeLayerRef.current,
+        homeZIndexRef.current,
+      );
+      onInteractionEndRef.current();
+    };
+    window.addEventListener("pointercancel", abandonDrag);
+    window.addEventListener("blur", abandonDrag);
+    return () => {
+      window.removeEventListener("pointercancel", abandonDrag);
+      window.removeEventListener("blur", abandonDrag);
+      abandonDrag();
+    };
+  }, [draggingRef, groupRef, homeLayerRef, homeZIndexRef]);
+}
 function pointsToFlat(points: Point[]): number[] {
   return points.flatMap((point) => [point.x, point.y]);
 }
-
 function boundsFromPoints(points: Point[]) {
   const start = points[0];
   const end = points[1] ?? start;
-
   return {
     x: Math.min(start.x, end.x),
     y: Math.min(start.y, end.y),
@@ -177,14 +298,140 @@ function boundsFromPoints(points: Point[]) {
     centerY: (start.y + end.y) / 2,
   };
 }
-
+function fogControlPoints(
+  previous: Point,
+  current: Point,
+  next: Point,
+  tension: number,
+): [number, number, number, number] {
+  const previousDistance = Math.hypot(
+    current.x - previous.x,
+    current.y - previous.y,
+  );
+  const nextDistance = Math.hypot(next.x - current.x, next.y - current.y);
+  const total = previousDistance + nextDistance;
+  if (total === 0) {
+    return [current.x, current.y, current.x, current.y];
+  }
+  const before = (tension * previousDistance) / total;
+  const after = (tension * nextDistance) / total;
+  return [
+    current.x - before * (next.x - previous.x),
+    current.y - before * (next.y - previous.y),
+    current.x + after * (next.x - previous.x),
+    current.y + after * (next.y - previous.y),
+  ];
+}
+function drawFogStroke(
+  context: CanvasRenderingContext2D,
+  stroke: FogStroke,
+): void {
+  const first = stroke.points[0];
+  if (!first) {
+    return;
+  }
+  context.save();
+  context.globalCompositeOperation =
+    stroke.mode === "reveal" ? "destination-out" : "source-over";
+  context.fillStyle = "#050507";
+  context.strokeStyle = "#050507";
+  if (stroke.shape === "rectangle") {
+    const bounds = boundsFromPoints(stroke.points);
+    context.fillRect(bounds.x, bounds.y, bounds.width, bounds.height);
+    context.restore();
+    return;
+  }
+  if (stroke.shape === "ellipse") {
+    const bounds = boundsFromPoints(stroke.points);
+    context.beginPath();
+    context.ellipse(
+      bounds.centerX,
+      bounds.centerY,
+      bounds.width / 2,
+      bounds.height / 2,
+      0,
+      0,
+      Math.PI * 2,
+    );
+    context.fill();
+    context.restore();
+    return;
+  }
+  context.beginPath();
+  context.moveTo(first.x, first.y);
+  if (stroke.points.length > 2) {
+    const controls = [] as Array<[number, number, number, number]>;
+    for (let index = 1; index < stroke.points.length - 1; index += 1) {
+      controls.push(
+        fogControlPoints(
+          stroke.points[index - 1],
+          stroke.points[index],
+          stroke.points[index + 1],
+          0.25,
+        ),
+      );
+    }
+    const firstControl = controls[0];
+    context.quadraticCurveTo(
+      firstControl[0],
+      firstControl[1],
+      stroke.points[1].x,
+      stroke.points[1].y,
+    );
+    for (let index = 1; index < controls.length; index += 1) {
+      const previousControl = controls[index - 1];
+      const control = controls[index];
+      context.bezierCurveTo(
+        previousControl[2],
+        previousControl[3],
+        control[0],
+        control[1],
+        stroke.points[index + 1].x,
+        stroke.points[index + 1].y,
+      );
+    }
+    const lastControl = controls[controls.length - 1];
+    const last = stroke.points[stroke.points.length - 1];
+    context.quadraticCurveTo(lastControl[2], lastControl[3], last.x, last.y);
+  } else {
+    for (const point of stroke.points.slice(1)) {
+      context.lineTo(point.x, point.y);
+    }
+  }
+  context.lineWidth = stroke.size;
+  context.lineCap = "round";
+  context.lineJoin = "round";
+  context.stroke();
+  context.restore();
+}
+function entityIntersectsViewport(
+  entry: ReturnType<typeof getTabletopStackEntries>[number],
+  bounds: {
+    left: number;
+    top: number;
+    right: number;
+    bottom: number;
+  },
+): boolean {
+  const radius =
+    entry.kind === "token"
+      ? entry.entity.size / 2 + (entry.entity.showLabel ? 36 : 8)
+      : Math.hypot(entry.entity.width, entry.entity.height) / 2 + 12;
+  const { x, y } = entry.entity;
+  return (
+    x + radius >= bounds.left &&
+    x - radius <= bounds.right &&
+    y + radius >= bounds.top &&
+    y - radius <= bounds.bottom
+  );
+}
 function formatMeasure(value: number): string {
   if (value < 10) {
     return value.toFixed(1).replace(".0", "").replace(".", ",");
   }
   return Math.round(value).toString();
 }
-
+let animatedFrameVersion = 0;
 function TokenNode({
   token,
   animationFps,
@@ -193,37 +440,57 @@ function TokenNode({
   tool,
   worldWidth,
   worldHeight,
+  lowDetail,
+  animationsPausedRef,
+  animationDrawDeferredRef,
+  interactionLayerRef,
   onSelect,
   onUpdate,
   onPreview,
   onNodeReady,
+  onInteractionStart,
+  onInteractionEnd,
 }: TokenNodeProps) {
   const groupRef = useRef<Konva.Group | null>(null);
   const imageNodeRef = useRef<Konva.Image | null>(null);
-  const animatedFrameVersionRef = useRef(0);
+  const homeLayerRef = useRef<Konva.Layer | null>(null);
+  const homeZIndexRef = useRef(0);
+  const draggingRef = useRef(false);
+  useAbandonedDragRecovery(
+    draggingRef,
+    groupRef,
+    homeLayerRef,
+    homeZIndexRef,
+    onInteractionEnd,
+  );
   const redrawImageFrame = useCallback(
     (frameImage: CanvasImageSource, frameIndex: number) => {
+      if (animationsPausedRef.current) {
+        animationDrawDeferredRef.current = true;
+        return;
+      }
       const group = groupRef.current;
       if (!group) {
         return;
       }
-
-      imageNodeRef.current?.image(frameImage);
+      const imageNode = imageNodeRef.current;
+      if (imageNode && imageNode.image() !== frameImage) {
+        imageNode.image(frameImage);
+      }
       const layer = group.getLayer();
       if (!layer) {
         return;
       }
-
       const reportRenderedFrame = import.meta.env.DEV
         ? () => {
-            animatedFrameVersionRef.current += 1;
+            animatedFrameVersion += 1;
             const stageHost = group
               .getStage()
               ?.container()
               .closest<HTMLElement>(".stage-host");
             stageHost?.setAttribute(
               "data-animated-frame-version",
-              String(animatedFrameVersionRef.current),
+              String(animatedFrameVersion),
             );
             stageHost?.setAttribute(
               "data-animated-frame-index",
@@ -231,36 +498,37 @@ function TokenNode({
             );
           }
         : undefined;
-
       scheduleAnimatedLayerDraw(layer, reportRenderedFrame);
     },
-    [],
+    [animationDrawDeferredRef, animationsPausedRef],
   );
   const image = useRenderableImage(
     token.imageDataUrl,
     redrawImageFrame,
     animationFps,
+    {
+      active: !presentation || token.visible,
+      desiredMaxEdge: Math.max(64, Math.ceil(token.size * 2)),
+    },
   );
   const canInteract = !presentation && tool === "select" && !token.locked;
+  const simplified = lowDetail && !selected;
   const labelWidth = clamp(token.name.length * 7.2 + 18, 58, 180);
-
+  const tokenId = token.id;
   useEffect(() => {
-    onNodeReady(groupRef.current);
-    return () => onNodeReady(null);
-  }, [onNodeReady]);
-
+    onNodeReady(tokenId, groupRef.current);
+    return () => onNodeReady(tokenId, null);
+  }, [onNodeReady, tokenId]);
   const imageGeometry = useMemo(() => {
     if (!image) {
       return null;
     }
-
     const scale =
       token.frame === "none"
         ? Math.min(token.size / image.width, token.size / image.height)
         : Math.max(token.size / image.width, token.size / image.height);
     const width = image.width * scale;
     const height = image.height * scale;
-
     return {
       x: -width / 2,
       y: -height / 2,
@@ -268,11 +536,9 @@ function TokenNode({
       height,
     };
   }, [image, token.frame, token.size]);
-
   if (presentation && !token.visible) {
     return null;
   }
-
   return (
     <Group
       ref={(node) => {
@@ -286,18 +552,31 @@ function TokenNode({
       onClick={(event) => {
         event.cancelBubble = true;
         if (!presentation && tool === "select") {
-          onSelect();
+          onSelect(tokenId);
         }
       }}
       onTap={(event) => {
         event.cancelBubble = true;
         if (!presentation && tool === "select") {
-          onSelect();
+          onSelect(tokenId);
         }
+      }}
+      onDragStart={() => {
+        onInteractionStart();
+        const node = groupRef.current;
+        const interactionLayer = interactionLayerRef.current;
+        if (!node || !interactionLayer) {
+          return;
+        }
+        draggingRef.current = true;
+        homeLayerRef.current = node.getLayer();
+        homeZIndexRef.current = node.zIndex();
+        node.moveTo(interactionLayer);
+        interactionLayer.batchDraw();
       }}
       onDragMove={(event) => {
         const half = token.size / 2;
-        onPreview({
+        onPreview(tokenId, {
           x: clamp(event.target.x(), half, worldWidth - half),
           y: clamp(event.target.y(), half, worldHeight - half),
         });
@@ -306,16 +585,38 @@ function TokenNode({
         const half = token.size / 2;
         const x = clamp(event.target.x(), half, worldWidth - half);
         const y = clamp(event.target.y(), half, worldHeight - half);
-
         event.target.position({ x, y });
-        onUpdate({ x, y });
+        onPreview(tokenId, { x, y }, true);
+        draggingRef.current = false;
+        restoreEntityHome(
+          groupRef.current,
+          homeLayerRef.current,
+          homeZIndexRef.current,
+        );
+        onUpdate(tokenId, { x, y });
+        onInteractionEnd();
+      }}
+      onTransformStart={() => {
+        onInteractionStart();
+        const node = groupRef.current;
+        const interactionLayer = interactionLayerRef.current;
+        if (!node || !interactionLayer) {
+          return;
+        }
+        draggingRef.current = true;
+        homeLayerRef.current = node.getLayer();
+        homeZIndexRef.current = node.zIndex();
+        node.moveTo(interactionLayer);
+        interactionLayer.batchDraw();
       }}
       onTransformEnd={() => {
         const node = groupRef.current;
+        draggingRef.current = false;
+        restoreEntityHome(node, homeLayerRef.current, homeZIndexRef.current);
         if (!node) {
+          onInteractionEnd();
           return;
         }
-
         const scale = Math.max(
           Math.abs(node.scaleX()),
           Math.abs(node.scaleY()),
@@ -325,226 +626,233 @@ function TokenNode({
         const x = clamp(node.x(), half, worldWidth - half);
         const y = clamp(node.y(), half, worldHeight - half);
         const rotation = ((node.rotation() % 360) + 360) % 360;
-
         node.scale({ x: 1, y: 1 });
         node.position({ x, y });
-        onUpdate({ size, x, y, rotation });
+        onUpdate(tokenId, { size, x, y, rotation });
+        onInteractionEnd();
       }}
     >
-      {selected && !presentation ? (
-        token.frame === "circle" || (!image && token.frame === "none") ? (
-          <Circle
-            radius={token.size / 2 + 5}
-            fill="rgba(255,255,255,0.001)"
-            stroke="#eef2ff"
-            strokeWidth={3}
-            shadowColor="#000000"
-            shadowBlur={18}
-            shadowOpacity={0.5}
-          />
-        ) : (
-          <Rect
-            x={-token.size / 2 - 5}
-            y={-token.size / 2 - 5}
-            width={token.size + 10}
-            height={token.size + 10}
-            cornerRadius={token.frame === "square" ? 10 : 3}
-            fill="rgba(255,255,255,0.001)"
-            stroke="#eef2ff"
-            strokeWidth={3}
-            dash={token.frame === "none" ? [7, 5] : undefined}
-            shadowColor="#000000"
-            shadowBlur={18}
-            shadowOpacity={0.5}
-          />
-        )
-      ) : null}
+      <Rect
+        x={-token.size / 2}
+        y={-token.size / 2}
+        width={token.size}
+        height={token.size}
+        fill="rgba(255,255,255,0.001)"
+      />
+      <Group listening={false}>
+        {selected && !presentation ? (
+          token.frame === "circle" || (!image && token.frame === "none") ? (
+            <Circle
+              radius={token.size / 2 + 5}
+              fill="rgba(255,255,255,0.001)"
+              stroke="#eef2ff"
+              strokeWidth={3}
+              shadowColor="#000000"
+              shadowBlur={18}
+              shadowOpacity={0.5}
+            />
+          ) : (
+            <Rect
+              x={-token.size / 2 - 5}
+              y={-token.size / 2 - 5}
+              width={token.size + 10}
+              height={token.size + 10}
+              cornerRadius={token.frame === "square" ? 10 : 3}
+              fill="rgba(255,255,255,0.001)"
+              stroke="#eef2ff"
+              strokeWidth={3}
+              dash={token.frame === "none" ? [7, 5] : undefined}
+              shadowColor="#000000"
+              shadowBlur={18}
+              shadowOpacity={0.5}
+            />
+          )
+        ) : null}
 
-      {token.frame === "square" ? (
-        <>
-          <Rect
-            x={-token.size / 2}
-            y={-token.size / 2}
-            width={token.size}
-            height={token.size}
-            cornerRadius={Math.max(5, token.size * 0.1)}
-            fill={token.color}
-            shadowColor="#000000"
-            shadowBlur={10}
-            shadowOpacity={0.45}
-            shadowOffsetY={4}
-          />
-          {image && imageGeometry ? (
-            <Group
-              clipX={-token.size / 2 + 3}
-              clipY={-token.size / 2 + 3}
-              clipWidth={token.size - 6}
-              clipHeight={token.size - 6}
-            >
+        {token.frame === "square" ? (
+          <>
+            <Rect
+              x={-token.size / 2}
+              y={-token.size / 2}
+              width={token.size}
+              height={token.size}
+              cornerRadius={Math.max(5, token.size * 0.1)}
+              fill={token.color}
+              shadowColor="#000000"
+              shadowBlur={simplified ? 0 : 10}
+              shadowOpacity={simplified ? 0 : 0.45}
+              shadowOffsetY={4}
+            />
+            {image && imageGeometry ? (
               <Group
-                scaleX={token.mirrorX ? -1 : 1}
-                scaleY={token.mirrorY ? -1 : 1}
+                clipX={-token.size / 2 + 3}
+                clipY={-token.size / 2 + 3}
+                clipWidth={token.size - 6}
+                clipHeight={token.size - 6}
               >
-                <KonvaImage
-                  ref={imageNodeRef}
-                  image={image}
-                  {...imageGeometry}
-                  listening={false}
-                />
+                <Group
+                  scaleX={token.mirrorX ? -1 : 1}
+                  scaleY={token.mirrorY ? -1 : 1}
+                >
+                  <KonvaImage
+                    ref={imageNodeRef}
+                    image={image}
+                    {...imageGeometry}
+                    listening={false}
+                  />
+                </Group>
               </Group>
+            ) : null}
+            <Rect
+              x={-token.size / 2 + 2}
+              y={-token.size / 2 + 2}
+              width={token.size - 4}
+              height={token.size - 4}
+              cornerRadius={Math.max(4, token.size * 0.09)}
+              stroke="rgba(255, 255, 255, 0.72)"
+              strokeWidth={2}
+              listening={false}
+            />
+          </>
+        ) : token.frame === "none" && image && imageGeometry ? (
+          <>
+            <Rect
+              x={-token.size / 2}
+              y={-token.size / 2}
+              width={token.size}
+              height={token.size}
+              fill="rgba(255,255,255,0.001)"
+            />
+            <Group
+              scaleX={token.mirrorX ? -1 : 1}
+              scaleY={token.mirrorY ? -1 : 1}
+            >
+              <KonvaImage
+                ref={imageNodeRef}
+                image={image}
+                {...imageGeometry}
+                listening={false}
+                shadowColor="#000000"
+                shadowBlur={simplified ? 0 : 9}
+                shadowOpacity={simplified ? 0 : 0.32}
+                shadowOffsetY={3}
+              />
             </Group>
-          ) : null}
-          <Rect
-            x={-token.size / 2 + 2}
-            y={-token.size / 2 + 2}
-            width={token.size - 4}
-            height={token.size - 4}
-            cornerRadius={Math.max(4, token.size * 0.09)}
-            stroke="rgba(255, 255, 255, 0.72)"
-            strokeWidth={2}
+          </>
+        ) : (
+          <>
+            <Circle
+              radius={token.size / 2 + 2}
+              fill="rgba(4, 5, 8, 0.78)"
+              shadowColor="#000000"
+              shadowBlur={simplified ? 0 : 10}
+              shadowOpacity={simplified ? 0 : 0.45}
+              shadowOffsetY={4}
+            />
+            <Circle radius={token.size / 2} fill={token.color} />
+            {image && imageGeometry ? (
+              <Group
+                clipFunc={(context) => {
+                  context.arc(0, 0, token.size / 2 - 4, 0, Math.PI * 2, false);
+                }}
+              >
+                <Group
+                  scaleX={token.mirrorX ? -1 : 1}
+                  scaleY={token.mirrorY ? -1 : 1}
+                >
+                  <KonvaImage
+                    ref={imageNodeRef}
+                    image={image}
+                    {...imageGeometry}
+                    listening={false}
+                  />
+                </Group>
+              </Group>
+            ) : null}
+            <Circle
+              radius={token.size / 2 - 2}
+              stroke="rgba(255, 255, 255, 0.72)"
+              strokeWidth={2}
+              listening={false}
+            />
+          </>
+        )}
+
+        {!image ? (
+          <Text
+            x={-token.size / 2}
+            y={-token.size * 0.19}
+            width={token.size}
+            align="center"
+            text={
+              token.name
+                .split(/\s+/)
+                .slice(0, 2)
+                .map((part) => part[0] ?? "")
+                .join("")
+                .toUpperCase() || "T"
+            }
+            fill="#ffffff"
+            fontFamily="Inter, Arial, sans-serif"
+            fontSize={Math.max(14, token.size * 0.34)}
+            fontStyle="bold"
             listening={false}
           />
-        </>
-      ) : token.frame === "none" && image && imageGeometry ? (
-        <>
-          <Rect
-            x={-token.size / 2}
-            y={-token.size / 2}
-            width={token.size}
-            height={token.size}
-            fill="rgba(255,255,255,0.001)"
-          />
+        ) : null}
+
+        {token.showLabel && !simplified ? (
           <Group
-            scaleX={token.mirrorX ? -1 : 1}
-            scaleY={token.mirrorY ? -1 : 1}
+            x={-labelWidth / 2}
+            y={token.size / 2 + 10}
+            rotation={-token.rotation}
+            listening={false}
           >
-            <KonvaImage
-              ref={imageNodeRef}
-              image={image}
-              {...imageGeometry}
-              listening={false}
-              shadowColor="#000000"
-              shadowBlur={9}
-              shadowOpacity={0.32}
-              shadowOffsetY={3}
+            <Rect
+              width={labelWidth}
+              height={25}
+              cornerRadius={8}
+              fill="rgba(9, 10, 14, 0.88)"
+              stroke="rgba(255,255,255,0.12)"
+              strokeWidth={1}
+            />
+            <Text
+              x={7}
+              y={6}
+              width={labelWidth - 14}
+              text={token.name}
+              align="center"
+              fill="#f4f4f5"
+              fontFamily="Inter, Arial, sans-serif"
+              fontSize={11}
+              ellipsis
+              wrap="none"
             />
           </Group>
-        </>
-      ) : (
-        <>
-          <Circle
-            radius={token.size / 2 + 2}
-            fill="rgba(4, 5, 8, 0.78)"
-            shadowColor="#000000"
-            shadowBlur={10}
-            shadowOpacity={0.45}
-            shadowOffsetY={4}
-          />
-          <Circle radius={token.size / 2} fill={token.color} />
-          {image && imageGeometry ? (
-            <Group
-              clipFunc={(context) => {
-                context.arc(0, 0, token.size / 2 - 4, 0, Math.PI * 2, false);
-              }}
-            >
-              <Group
-                scaleX={token.mirrorX ? -1 : 1}
-                scaleY={token.mirrorY ? -1 : 1}
-              >
-                <KonvaImage
-                  ref={imageNodeRef}
-                  image={image}
-                  {...imageGeometry}
-                  listening={false}
-                />
-              </Group>
-            </Group>
-          ) : null}
-          <Circle
-            radius={token.size / 2 - 2}
-            stroke="rgba(255, 255, 255, 0.72)"
-            strokeWidth={2}
-            listening={false}
-          />
-        </>
-      )}
-
-      {!image ? (
-        <Text
-          x={-token.size / 2}
-          y={-token.size * 0.19}
-          width={token.size}
-          align="center"
-          text={
-            token.name
-              .split(/\s+/)
-              .slice(0, 2)
-              .map((part) => part[0] ?? "")
-              .join("")
-              .toUpperCase() || "T"
-          }
-          fill="#ffffff"
-          fontFamily="Inter, Arial, sans-serif"
-          fontSize={Math.max(14, token.size * 0.34)}
-          fontStyle="bold"
-          listening={false}
-        />
-      ) : null}
-
-      {token.showLabel ? (
-        <Group
-          x={-labelWidth / 2}
-          y={token.size / 2 + 10}
-          rotation={-token.rotation}
-          listening={false}
-        >
-          <Rect
-            width={labelWidth}
-            height={25}
-            cornerRadius={8}
-            fill="rgba(9, 10, 14, 0.88)"
-            stroke="rgba(255,255,255,0.12)"
-            strokeWidth={1}
-          />
-          <Text
-            x={7}
-            y={6}
-            width={labelWidth - 14}
-            text={token.name}
-            align="center"
-            fill="#f4f4f5"
-            fontFamily="Inter, Arial, sans-serif"
-            fontSize={11}
-            ellipsis
-            wrap="none"
-          />
-        </Group>
-      ) : null}
-      {!token.visible && !presentation ? (
-        <Group
-          x={token.size / 2 - 8}
-          y={-token.size / 2 + 8}
-          rotation={-token.rotation}
-          listening={false}
-        >
-          <Circle
-            radius={11}
-            fill="#111318"
-            stroke="#ffffff"
-            strokeWidth={1.5}
-          />
-          <Line
-            points={[-5, -5, 5, 5]}
-            stroke="#ffffff"
-            strokeWidth={1.8}
-            lineCap="round"
-          />
-        </Group>
-      ) : null}
+        ) : null}
+        {!token.visible && !presentation ? (
+          <Group
+            x={token.size / 2 - 8}
+            y={-token.size / 2 + 8}
+            rotation={-token.rotation}
+          >
+            <Circle
+              radius={11}
+              fill="#111318"
+              stroke="#ffffff"
+              strokeWidth={1.5}
+            />
+            <Line
+              points={[-5, -5, 5, 5]}
+              stroke="#ffffff"
+              strokeWidth={1.8}
+              lineCap="round"
+            />
+          </Group>
+        ) : null}
+      </Group>
     </Group>
   );
 }
-
 function tokenNodePropsEqual(
   previous: TokenNodeProps,
   next: TokenNodeProps,
@@ -556,12 +864,11 @@ function tokenNodePropsEqual(
     previous.presentation === next.presentation &&
     previous.tool === next.tool &&
     previous.worldWidth === next.worldWidth &&
-    previous.worldHeight === next.worldHeight
+    previous.worldHeight === next.worldHeight &&
+    previous.lowDetail === next.lowDetail
   );
 }
-
 const MemoTokenNode = memo(TokenNode, tokenNodePropsEqual);
-
 function ObjectNode({
   object,
   imageDataUrl,
@@ -572,24 +879,43 @@ function ObjectNode({
   worldHeight,
   gridSize,
   snapToGrid,
+  lowDetail,
+  interactionLayerRef,
   onSelect,
   onUpdate,
   onPreview,
   onNodeReady,
+  onInteractionStart,
+  onInteractionEnd,
 }: ObjectNodeProps) {
   const groupRef = useRef<Konva.Group | null>(null);
-  const image = useLoadedImage(imageDataUrl);
+  const image = useLoadedImage(imageDataUrl, {
+    active: !presentation || object.visible,
+    desiredMaxEdge: Math.max(
+      64,
+      Math.ceil(Math.max(object.width, object.height) * 2),
+    ),
+  });
   const canInteract = !presentation && tool === "select" && !object.locked;
-
+  const simplified = lowDetail && !selected;
+  const homeLayerRef = useRef<Konva.Layer | null>(null);
+  const homeZIndexRef = useRef(0);
+  const draggingRef = useRef(false);
+  useAbandonedDragRecovery(
+    draggingRef,
+    groupRef,
+    homeLayerRef,
+    homeZIndexRef,
+    onInteractionEnd,
+  );
+  const objectId = object.id;
   useEffect(() => {
-    onNodeReady(groupRef.current);
-    return () => onNodeReady(null);
-  }, [onNodeReady]);
-
+    onNodeReady(objectId, groupRef.current);
+    return () => onNodeReady(objectId, null);
+  }, [onNodeReady, objectId]);
   if (presentation && !object.visible) {
     return null;
   }
-
   return (
     <Group
       ref={(node) => {
@@ -603,17 +929,30 @@ function ObjectNode({
       onClick={(event) => {
         event.cancelBubble = true;
         if (!presentation && tool === "select") {
-          onSelect();
+          onSelect(objectId);
         }
       }}
       onTap={(event) => {
         event.cancelBubble = true;
         if (!presentation && tool === "select") {
-          onSelect();
+          onSelect(objectId);
         }
       }}
+      onDragStart={() => {
+        onInteractionStart();
+        const node = groupRef.current;
+        const interactionLayer = interactionLayerRef.current;
+        if (!node || !interactionLayer) {
+          return;
+        }
+        draggingRef.current = true;
+        homeLayerRef.current = node.getLayer();
+        homeZIndexRef.current = node.zIndex();
+        node.moveTo(interactionLayer);
+        interactionLayer.batchDraw();
+      }}
       onDragMove={(event) => {
-        onPreview({
+        onPreview(objectId, {
           x: clamp(event.target.x(), 0, worldWidth),
           y: clamp(event.target.y(), 0, worldHeight),
         });
@@ -630,14 +969,37 @@ function ObjectNode({
           worldHeight,
         );
         event.target.position({ x, y });
-        onUpdate({ x, y });
+        onPreview(objectId, { x, y }, true);
+        draggingRef.current = false;
+        restoreEntityHome(
+          groupRef.current,
+          homeLayerRef.current,
+          homeZIndexRef.current,
+        );
+        onUpdate(objectId, { x, y });
+        onInteractionEnd();
+      }}
+      onTransformStart={() => {
+        onInteractionStart();
+        const node = groupRef.current;
+        const interactionLayer = interactionLayerRef.current;
+        if (!node || !interactionLayer) {
+          return;
+        }
+        draggingRef.current = true;
+        homeLayerRef.current = node.getLayer();
+        homeZIndexRef.current = node.zIndex();
+        node.moveTo(interactionLayer);
+        interactionLayer.batchDraw();
       }}
       onTransformEnd={() => {
         const node = groupRef.current;
+        draggingRef.current = false;
+        restoreEntityHome(node, homeLayerRef.current, homeZIndexRef.current);
         if (!node) {
+          onInteractionEnd();
           return;
         }
-
         const width = clamp(
           object.width * Math.abs(node.scaleX()),
           12,
@@ -651,10 +1013,10 @@ function ObjectNode({
         const x = clamp(node.x(), 0, worldWidth);
         const y = clamp(node.y(), 0, worldHeight);
         const rotation = ((node.rotation() % 360) + 360) % 360;
-
         node.scale({ x: 1, y: 1 });
         node.position({ x, y });
-        onUpdate({ width, height, x, y, rotation });
+        onUpdate(objectId, { width, height, x, y, rotation });
+        onInteractionEnd();
       }}
     >
       <Rect
@@ -680,8 +1042,8 @@ function ObjectNode({
             width={object.width}
             height={object.height}
             shadowColor="#000000"
-            shadowBlur={8}
-            shadowOpacity={0.24}
+            shadowBlur={simplified ? 0 : 8}
+            shadowOpacity={simplified ? 0 : 0.24}
             shadowOffsetY={3}
             listening={false}
           />
@@ -741,7 +1103,6 @@ function ObjectNode({
     </Group>
   );
 }
-
 function objectNodePropsEqual(
   previous: ObjectNodeProps,
   next: ObjectNodeProps,
@@ -755,12 +1116,11 @@ function objectNodePropsEqual(
     previous.worldWidth === next.worldWidth &&
     previous.worldHeight === next.worldHeight &&
     previous.gridSize === next.gridSize &&
-    previous.snapToGrid === next.snapToGrid
+    previous.snapToGrid === next.snapToGrid &&
+    previous.lowDetail === next.lowDetail
   );
 }
-
 const MemoObjectNode = memo(ObjectNode, objectNodePropsEqual);
-
 export function TabletopStage({
   document,
   effects,
@@ -780,6 +1140,7 @@ export function TabletopStage({
   fogShape = "brush",
   effectPlacementId = null,
   onViewportChange,
+  onPreviewViewport,
   onSelectToken,
   onSelectObject,
   onAddToken,
@@ -793,13 +1154,253 @@ export function TabletopStage({
   onFogPreviewChange,
   onPointerWorldChange,
   onPlaceEffect,
+  onInteractionStart,
+  onInteractionEnd,
+  onRegisterEntityMover,
 }: TabletopStageProps) {
   const hostRef = useRef<HTMLDivElement | null>(null);
+  const pixiInteractionRef = useRef<((active: boolean) => void) | null>(null);
+  const interactionClassTargetsRef = useRef<HTMLElement[]>([]);
+  const gestureOpenRef = useRef(false);
+  const animationDrawDeferredRef = useRef(false);
+  const beginGesture = useCallback(() => {
+    if (gestureOpenRef.current) {
+      return;
+    }
+    gestureOpenRef.current = true;
+    pixiInteractionRef.current?.(true);
+    if (interactionCssEnabled) {
+      const host = hostRef.current;
+      const targets = [
+        host,
+        host?.closest<HTMLElement>(".canvas-area") ?? null,
+        host?.closest<HTMLElement>(".app-shell") ?? null,
+      ].filter((target): target is HTMLElement => target !== null);
+      interactionClassTargetsRef.current = targets;
+      targets.forEach((target) => target.classList.add("is-interacting"));
+    }
+    onInteractionStart?.();
+  }, [onInteractionStart]);
+  const endGesture = useCallback(() => {
+    if (!gestureOpenRef.current) {
+      return;
+    }
+    gestureOpenRef.current = false;
+    window.requestAnimationFrame(() => {
+      if (gestureOpenRef.current) {
+        return;
+      }
+      pixiInteractionRef.current?.(false);
+      if (animationDrawDeferredRef.current) {
+        animationDrawDeferredRef.current = false;
+        for (const layer of [
+          entitiesLayerRef.current,
+          interactionLayerRef.current,
+        ]) {
+          if (layer) {
+            scheduleAnimatedLayerDraw(layer);
+          }
+        }
+      }
+      interactionClassTargetsRef.current.forEach((target) =>
+        target.classList.remove("is-interacting"),
+      );
+      interactionClassTargetsRef.current = [];
+    });
+    onInteractionEnd?.();
+  }, [onInteractionEnd]);
+  useEffect(
+    () => () => {
+      endGesture();
+      interactionClassTargetsRef.current.forEach((target) =>
+        target.classList.remove("is-interacting"),
+      );
+    },
+    [endGesture],
+  );
   const stageRef = useRef<Konva.Stage | null>(null);
   const transformerRef = useRef<Konva.Transformer | null>(null);
   const objectTransformerRef = useRef<Konva.Transformer | null>(null);
   const tokenNodesRef = useRef(new Map<string, Konva.Group>());
   const objectNodesRef = useRef(new Map<string, Konva.Group>());
+  const onPreviewTokenRef = useRef(onPreviewToken);
+  const onPreviewObjectRef = useRef(onPreviewObject);
+  onPreviewTokenRef.current = onPreviewToken;
+  onPreviewObjectRef.current = onPreviewObject;
+  const backgroundLayerRef = useRef<Konva.Layer | null>(null);
+  const gridLayerRef = useRef<Konva.Layer | null>(null);
+  const entitiesLayerRef = useRef<Konva.Layer | null>(null);
+  const selectionLayerRef = useRef<Konva.Layer | null>(null);
+  const interactionLayerRef = useRef<Konva.Layer | null>(null);
+  const fogLayerRef = useRef<Konva.Layer | null>(null);
+  const fogPreviewLineRef = useRef<Konva.Line | null>(null);
+  const fogPreviewRectRef = useRef<Konva.Rect | null>(null);
+  const fogPreviewEllipseRef = useRef<Konva.Ellipse | null>(null);
+  const measurementLayerRef = useRef<Konva.Layer | null>(null);
+  const measurementArrowRef = useRef<Konva.Arrow | null>(null);
+  const measurementStartRef = useRef<Konva.Circle | null>(null);
+  const measurementAreaRef = useRef<Konva.Rect | null>(null);
+  const measurementLabelRef = useRef<Konva.Group | null>(null);
+  const measurementLabelBoxRef = useRef<Konva.Rect | null>(null);
+  const measurementTextRef = useRef<Konva.Text | null>(null);
+  const viewportRef = useRef<Viewport>(viewport);
+  const pixiViewportRef = useRef<((next: Viewport) => void) | null>(null);
+  const viewportFrameRef = useRef<number | null>(null);
+  const pendingViewportRef = useRef<Viewport | null>(null);
+  const interactingRef = useRef(false);
+  const cachedLayersRef = useRef<Konva.Layer[]>([]);
+  const interactionEndTimeoutRef = useRef<number | null>(null);
+  const cacheContentLayers = useCallback(() => {
+    if (!viewportCacheEnabled) {
+      return;
+    }
+    if (cachedLayersRef.current.length > 0) {
+      return;
+    }
+    const cached: Konva.Layer[] = [];
+    for (const ref of [
+      backgroundLayerRef,
+      gridLayerRef,
+      entitiesLayerRef,
+      interactionLayerRef,
+      fogLayerRef,
+    ]) {
+      const layer = ref.current;
+      if (!layer || layer.isCached()) {
+        continue;
+      }
+      const rect = layer.getClientRect({ skipShadow: true });
+      if (rect.width <= 0 || rect.height <= 0) {
+        continue;
+      }
+      layer.cache({ pixelRatio: 1 });
+      cached.push(layer);
+    }
+    if (cached.length > 0) {
+      cachedLayersRef.current = cached;
+    }
+  }, []);
+  const clearContentLayersCache = useCallback(() => {
+    if (cachedLayersRef.current.length === 0) {
+      return;
+    }
+    for (const layer of cachedLayersRef.current) {
+      layer.clearCache();
+    }
+    cachedLayersRef.current = [];
+    stageRef.current?.batchDraw();
+  }, []);
+  const applyViewportPreview = useCallback(
+    (next: Viewport) => {
+      viewportRef.current = next;
+      pendingViewportRef.current = next;
+      if (viewportFrameRef.current !== null) {
+        return;
+      }
+      viewportFrameRef.current = window.requestAnimationFrame(() => {
+        viewportFrameRef.current = null;
+        const pending = pendingViewportRef.current;
+        pendingViewportRef.current = null;
+        if (!pending) {
+          return;
+        }
+        const stage = stageRef.current;
+        if (stage) {
+          stage.position({ x: pending.x, y: pending.y });
+          stage.scale({ x: pending.scale, y: pending.scale });
+          stage.batchDraw();
+        }
+        pixiViewportRef.current?.(pending);
+        onPreviewViewport?.(pending);
+      });
+    },
+    [onPreviewViewport],
+  );
+  const beginViewportInteraction = useCallback(() => {
+    if (interactionEndTimeoutRef.current !== null) {
+      window.clearTimeout(interactionEndTimeoutRef.current);
+      interactionEndTimeoutRef.current = null;
+    }
+    if (interactingRef.current) {
+      return;
+    }
+    interactingRef.current = true;
+    beginGesture();
+    cacheContentLayers();
+  }, [beginGesture, cacheContentLayers]);
+  const commitViewport = useCallback(() => {
+    if (viewportFrameRef.current !== null) {
+      window.cancelAnimationFrame(viewportFrameRef.current);
+      viewportFrameRef.current = null;
+      const pending = pendingViewportRef.current;
+      pendingViewportRef.current = null;
+      if (pending) {
+        const stage = stageRef.current;
+        stage?.position({ x: pending.x, y: pending.y });
+        stage?.scale({ x: pending.scale, y: pending.scale });
+        pixiViewportRef.current?.(pending);
+        onPreviewViewport?.(pending);
+      }
+    }
+    interactingRef.current = false;
+    clearContentLayersCache();
+    onViewportChange({ ...viewportRef.current });
+    endGesture();
+  }, [
+    clearContentLayersCache,
+    endGesture,
+    onPreviewViewport,
+    onViewportChange,
+  ]);
+  const scheduleViewportCommit = useCallback(
+    (delay: number) => {
+      if (interactionEndTimeoutRef.current !== null) {
+        window.clearTimeout(interactionEndTimeoutRef.current);
+      }
+      interactionEndTimeoutRef.current = window.setTimeout(() => {
+        interactionEndTimeoutRef.current = null;
+        commitViewport();
+      }, delay);
+    },
+    [commitViewport],
+  );
+  useEffect(() => {
+    if (interactingRef.current) {
+      return;
+    }
+    viewportRef.current = viewport;
+    pixiViewportRef.current?.(viewport);
+  }, [viewport]);
+  useEffect(() => {
+    if (!interactingRef.current) {
+      return;
+    }
+    const stage = stageRef.current;
+    const live = viewportRef.current;
+    if (!stage) {
+      return;
+    }
+    if (
+      stage.x() !== live.x ||
+      stage.y() !== live.y ||
+      stage.scaleX() !== live.scale
+    ) {
+      stage.position({ x: live.x, y: live.y });
+      stage.scale({ x: live.scale, y: live.scale });
+      stage.batchDraw();
+    }
+  });
+  useEffect(
+    () => () => {
+      if (interactionEndTimeoutRef.current !== null) {
+        window.clearTimeout(interactionEndTimeoutRef.current);
+      }
+      if (viewportFrameRef.current !== null) {
+        window.cancelAnimationFrame(viewportFrameRef.current);
+      }
+    },
+    [],
+  );
   const drawingRef = useRef(false);
   const measuringRef = useRef(false);
   const measurementRef = useRef<LiveMeasurementOverlay | null>(null);
@@ -812,35 +1413,262 @@ export function TabletopStage({
     center: Point;
   } | null>(null);
   const draftStrokeRef = useRef<FogStroke | null>(null);
+  const draftFlatPointsRef = useRef<number[]>([]);
   const lastFitRequestRef = useRef<number | null>(null);
   const [size, setSize] = useState<StageSize>({ width: 0, height: 0 });
-  const [draftStroke, setDraftStroke] = useState<FogStroke | null>(null);
-  const [measurement, setMeasurement] = useState<LiveMeasurementOverlay | null>(
-    null,
-  );
   const [rightPanning, setRightPanning] = useState(false);
+  const [keyboardAnnouncement, setKeyboardAnnouncement] = useState(
+    "Canvas pronto. Pressione Tab para percorrer tokens e objetos.",
+  );
   const backgroundImage = useLoadedImage(document.background.imageDataUrl);
-
+  const fogMask = useMemo(() => {
+    if (!incrementalFogEnabled || typeof globalThis.document === "undefined") {
+      return null;
+    }
+    const worldPixels = Math.max(
+      1,
+      document.world.width * document.world.height,
+    );
+    const pixelBudget = performanceMode
+      ? Math.min(2000000, FOG_MASK_MAX_PIXELS)
+      : FOG_MASK_MAX_PIXELS;
+    const scale = Math.min(
+      1,
+      Math.sqrt(pixelBudget / worldPixels),
+      16384 / document.world.width,
+      16384 / document.world.height,
+    );
+    const canvas = globalThis.document.createElement("canvas");
+    canvas.width = Math.max(1, Math.ceil(document.world.width * scale));
+    canvas.height = Math.max(1, Math.ceil(document.world.height * scale));
+    return { canvas, scale };
+  }, [document.world.height, document.world.width, performanceMode]);
+  const fogMaskStateRef = useRef<{
+    canvas: HTMLCanvasElement;
+    baseHidden: boolean;
+    strokes: FogStroke[];
+  } | null>(null);
+  useLayoutEffect(() => {
+    if (!fogMask) {
+      fogMaskStateRef.current = null;
+      return;
+    }
+    const context = fogMask.canvas.getContext("2d");
+    if (!context) {
+      return;
+    }
+    const previous = fogMaskStateRef.current;
+    const canAppend =
+      previous?.canvas === fogMask.canvas &&
+      previous.baseHidden === document.fog.baseHidden &&
+      document.fog.strokes.length >= previous.strokes.length &&
+      previous.strokes.every(
+        (stroke, index) => document.fog.strokes[index] === stroke,
+      );
+    const startIndex = canAppend ? previous.strokes.length : 0;
+    if (!canAppend) {
+      context.setTransform(1, 0, 0, 1, 0, 0);
+      context.globalCompositeOperation = "source-over";
+      context.clearRect(0, 0, fogMask.canvas.width, fogMask.canvas.height);
+      if (document.fog.baseHidden) {
+        context.fillStyle = "#050507";
+        context.fillRect(0, 0, fogMask.canvas.width, fogMask.canvas.height);
+      }
+    }
+    context.setTransform(fogMask.scale, 0, 0, fogMask.scale, 0, 0);
+    for (
+      let index = startIndex;
+      index < document.fog.strokes.length;
+      index += 1
+    ) {
+      drawFogStroke(context, document.fog.strokes[index]);
+    }
+    context.setTransform(1, 0, 0, 1, 0, 0);
+    fogMaskStateRef.current = {
+      canvas: fogMask.canvas,
+      baseHidden: document.fog.baseHidden,
+      strokes: document.fog.strokes,
+    };
+    fogLayerRef.current?.batchDraw();
+  }, [document.fog.baseHidden, document.fog.strokes, fogMask]);
+  const applyFogPreview = useCallback(
+    (stroke: FogStroke | null, flatPoints?: number[]) => {
+      const line = fogPreviewLineRef.current;
+      const rectangle = fogPreviewRectRef.current;
+      const ellipse = fogPreviewEllipseRef.current;
+      line?.visible(false);
+      rectangle?.visible(false);
+      ellipse?.visible(false);
+      if (stroke) {
+        const composite =
+          stroke.mode === "reveal" ? "destination-out" : "source-over";
+        if (stroke.shape === "rectangle") {
+          const bounds = boundsFromPoints(stroke.points);
+          rectangle?.setAttrs({
+            ...bounds,
+            visible: true,
+            globalCompositeOperation: composite,
+          });
+        } else if (stroke.shape === "ellipse") {
+          const bounds = boundsFromPoints(stroke.points);
+          ellipse?.setAttrs({
+            x: bounds.centerX,
+            y: bounds.centerY,
+            radiusX: bounds.width / 2,
+            radiusY: bounds.height / 2,
+            visible: true,
+            globalCompositeOperation: composite,
+          });
+        } else {
+          line?.setAttrs({
+            points: flatPoints ?? pointsToFlat(stroke.points),
+            strokeWidth: stroke.size,
+            visible: true,
+            globalCompositeOperation: composite,
+          });
+        }
+      }
+      if (hostRef.current) {
+        hostRef.current.dataset.fogPreview = stroke?.shape ?? "";
+      }
+      fogLayerRef.current?.batchDraw();
+    },
+    [],
+  );
+  const applyMeasurementPreview = useCallback(
+    (next: LiveMeasurementOverlay | null) => {
+      const layer = measurementLayerRef.current;
+      if (!layer) {
+        return;
+      }
+      if (!next) {
+        layer.visible(false);
+        layer.batchDraw();
+        if (hostRef.current) {
+          hostRef.current.dataset.measurement = "";
+        }
+        return;
+      }
+      const scale = Math.max(viewportRef.current.scale, MIN_ZOOM);
+      const deltaX = next.end.x - next.start.x;
+      const deltaY = next.end.y - next.start.y;
+      const distance = Math.hypot(deltaX, deltaY);
+      const bounds = {
+        x: Math.min(next.start.x, next.end.x),
+        y: Math.min(next.start.y, next.end.y),
+        width: Math.abs(deltaX),
+        height: Math.abs(deltaY),
+        centerX: (next.start.x + next.end.x) / 2,
+        centerY: (next.start.y + next.end.y) / 2,
+      };
+      const text =
+        next.mode === "distance"
+          ? `${formatMeasure((distance / document.grid.size) * document.grid.metersPerCell)} m`
+          : `${formatMeasure((bounds.width / document.grid.size) * document.grid.metersPerCell)} × ${formatMeasure(
+              (bounds.height / document.grid.size) *
+                document.grid.metersPerCell,
+            )} m · ${formatMeasure(
+              (((bounds.width / document.grid.size) *
+                document.grid.metersPerCell *
+                bounds.height) /
+                document.grid.size) *
+                document.grid.metersPerCell,
+            )} m²`;
+      const labelWidth = (text.length * 7 + 24) / scale;
+      measurementArrowRef.current?.setAttrs({
+        points: [next.start.x, next.start.y, next.end.x, next.end.y],
+        visible: next.mode === "distance",
+        strokeWidth: 3 / scale,
+        pointerLength: 10 / scale,
+        pointerWidth: 9 / scale,
+        dash: [9 / scale, 6 / scale],
+        shadowBlur: 9 / scale,
+      });
+      measurementStartRef.current?.setAttrs({
+        x: next.start.x,
+        y: next.start.y,
+        visible: next.mode === "distance",
+        radius: 5 / scale,
+        strokeWidth: 2 / scale,
+      });
+      measurementAreaRef.current?.setAttrs({
+        ...bounds,
+        visible: next.mode === "area",
+        strokeWidth: 3 / scale,
+        dash: [9 / scale, 6 / scale],
+      });
+      measurementLabelRef.current?.position({
+        x: bounds.centerX,
+        y: bounds.centerY,
+      });
+      measurementLabelBoxRef.current?.setAttrs({
+        x: -labelWidth / 2,
+        y: -17 / scale,
+        width: labelWidth,
+        height: 34 / scale,
+        cornerRadius: 9 / scale,
+        strokeWidth: 1.5 / scale,
+      });
+      measurementTextRef.current?.setAttrs({
+        x: -labelWidth / 2,
+        y: -6.5 / scale,
+        width: labelWidth,
+        text,
+        fontSize: 12 / scale,
+      });
+      layer.visible(true);
+      layer.batchDraw();
+      if (hostRef.current) {
+        hostRef.current.dataset.measurement = text;
+      }
+    },
+    [document.grid.metersPerCell, document.grid.size],
+  );
+  useLayoutEffect(() => {
+    if (!drawingRef.current) {
+      applyFogPreview(fogPreviewOverlay);
+    }
+  }, [applyFogPreview, fogPreviewOverlay, size.height, size.width]);
+  useLayoutEffect(() => {
+    if (!measuringRef.current) {
+      applyMeasurementPreview(measurementOverlay);
+    }
+  }, [applyMeasurementPreview, measurementOverlay, size.height, size.width]);
   useEffect(() => {
     const host = hostRef.current;
     if (!host) {
       return;
     }
-
+    let frame: number | null = null;
     const updateSize = () => {
       const bounds = host.getBoundingClientRect();
-      setSize({
-        width: Math.max(1, Math.floor(bounds.width)),
-        height: Math.max(1, Math.floor(bounds.height)),
+      const width = Math.max(1, Math.floor(bounds.width));
+      const height = Math.max(1, Math.floor(bounds.height));
+      setSize((current) =>
+        current.width === width && current.height === height
+          ? current
+          : { width, height },
+      );
+    };
+    const scheduleUpdate = () => {
+      if (frame !== null) {
+        return;
+      }
+      frame = window.requestAnimationFrame(() => {
+        frame = null;
+        updateSize();
       });
     };
-
     updateSize();
-    const observer = new ResizeObserver(updateSize);
+    const observer = new ResizeObserver(scheduleUpdate);
     observer.observe(host);
-    return () => observer.disconnect();
+    return () => {
+      if (frame !== null) {
+        window.cancelAnimationFrame(frame);
+      }
+      observer.disconnect();
+    };
   }, []);
-
   useEffect(() => {
     if (
       !autoFit ||
@@ -850,7 +1678,6 @@ export function TabletopStage({
     ) {
       return;
     }
-
     lastFitRequestRef.current = fitRequest;
     const padding = presentation ? 0 : 48;
     const fitScale =
@@ -864,7 +1691,6 @@ export function TabletopStage({
             (size.height - padding * 2) / document.world.height,
           );
     const scale = clamp(fitScale, MIN_ZOOM, 1.5);
-
     onViewportChange({
       scale,
       x: (size.width - document.world.width * scale) / 2,
@@ -881,31 +1707,30 @@ export function TabletopStage({
     size.height,
     size.width,
   ]);
-
   useEffect(() => {
     if (tool !== "measure" && tool !== "measure-area") {
       measuringRef.current = false;
       measurementRef.current = null;
-      setMeasurement(null);
+      applyMeasurementPreview(null);
       onMeasurementChange?.(null);
+      endGesture();
     }
-  }, [onMeasurementChange, tool]);
-
+  }, [applyMeasurementPreview, endGesture, onMeasurementChange, tool]);
   useEffect(() => {
     if (tool !== "fog-hide" && tool !== "fog-reveal") {
       drawingRef.current = false;
       draftStrokeRef.current = null;
-      setDraftStroke(null);
+      draftFlatPointsRef.current = [];
+      applyFogPreview(null);
       onFogPreviewChange?.(null);
+      endGesture();
     }
-  }, [onFogPreviewChange, tool]);
-
+  }, [applyFogPreview, endGesture, onFogPreviewChange, tool]);
   useEffect(() => {
     const transformer = transformerRef.current;
     if (!transformer) {
       return;
     }
-
     const selectedToken = selectedTokenId
       ? document.tokens.find((token) => token.id === selectedTokenId)
       : null;
@@ -919,7 +1744,6 @@ export function TabletopStage({
     );
     transformer.getLayer()?.batchDraw();
   }, [document.tokens, selectedTokenId]);
-
   useEffect(() => {
     const objectTransformer = objectTransformerRef.current;
     const selectedObject = selectedObjectId
@@ -928,7 +1752,6 @@ export function TabletopStage({
     const selectedNode = selectedObjectId
       ? objectNodesRef.current.get(selectedObjectId)
       : null;
-
     objectTransformer?.nodes(
       selectedNode && selectedObject && !selectedObject.locked
         ? [selectedNode]
@@ -936,7 +1759,6 @@ export function TabletopStage({
     );
     objectTransformer?.getLayer()?.batchDraw();
   }, [document.objects, selectedObjectId]);
-
   const selectedObject = selectedObjectId
     ? (document.objects.find((object) => object.id === selectedObjectId) ??
       null)
@@ -952,35 +1774,203 @@ export function TabletopStage({
     () => getTabletopStackEntries(document),
     [document.objects, document.tokens],
   );
-
-  const gridLines = useMemo(() => {
-    if (!document.grid.visible) {
-      return [];
+  const visibleWorldBounds = useMemo(() => {
+    const scale = Math.max(viewport.scale, MIN_ZOOM);
+    const margin = 160 / scale;
+    return {
+      left: -viewport.x / scale - margin,
+      top: -viewport.y / scale - margin,
+      right: (size.width - viewport.x) / scale + margin,
+      bottom: (size.height - viewport.y) / scale + margin,
+    };
+  }, [size.height, size.width, viewport.scale, viewport.x, viewport.y]);
+  const renderedStackEntries = useMemo(() => {
+    if (
+      !cullingEnabled ||
+      !presentation ||
+      stackEntries.length < ENTITY_CULLING_THRESHOLD ||
+      size.width <= 1 ||
+      size.height <= 1
+    ) {
+      return stackEntries;
     }
-
-    const lines: Array<{ key: string; points: number[] }> = [];
-    const step = document.grid.size;
-
-    for (let x = step; x < document.world.width; x += step) {
-      lines.push({ key: `x-${x}`, points: [x, 0, x, document.world.height] });
-    }
-    for (let y = step; y < document.world.height; y += step) {
-      lines.push({ key: `y-${y}`, points: [0, y, document.world.width, y] });
-    }
-
-    return lines;
+    const visible = stackEntries.filter(
+      (entry) =>
+        (entry.kind === "token" && entry.entity.id === selectedTokenId) ||
+        (entry.kind === "object" && entry.entity.id === selectedObjectId) ||
+        entityIntersectsViewport(entry, visibleWorldBounds),
+    );
+    return visible;
   }, [
-    document.grid.size,
-    document.grid.visible,
-    document.world.height,
-    document.world.width,
+    selectedObjectId,
+    selectedTokenId,
+    presentation,
+    size.height,
+    size.width,
+    stackEntries,
+    visibleWorldBounds,
   ]);
-
+  const lowDetailEntities = performanceMode || viewport.scale < 0.42;
+  const selectedKeyboardEntry = stackEntries.find((entry) =>
+    entry.kind === "token"
+      ? entry.entity.id === selectedTokenId
+      : entry.entity.id === selectedObjectId,
+  );
+  const announceEntry = useCallback((entry: (typeof stackEntries)[number]) => {
+    const kindLabel = entry.kind === "token" ? "Token" : "Objeto";
+    setKeyboardAnnouncement(
+      `${kindLabel} ${entry.entity.name || "sem nome"} selecionado, posição ${Math.round(entry.entity.x)}, ${Math.round(entry.entity.y)}.`,
+    );
+  }, []);
+  const handleKeyboard = useCallback(
+    (event: ReactKeyboardEvent<HTMLDivElement>) => {
+      if (presentation || event.ctrlKey || event.metaKey || event.altKey)
+        return;
+      const currentKey = selectedTokenId
+        ? `token:${selectedTokenId}`
+        : selectedObjectId
+          ? `object:${selectedObjectId}`
+          : null;
+      const currentIndex = currentKey
+        ? stackEntries.findIndex(
+            (entry) => `${entry.kind}:${entry.entity.id}` === currentKey,
+          )
+        : -1;
+      if (event.key === "Tab" && stackEntries.length > 0) {
+        event.preventDefault();
+        event.stopPropagation();
+        const nextIndex = event.shiftKey
+          ? currentIndex <= 0
+            ? stackEntries.length - 1
+            : currentIndex - 1
+          : (currentIndex + 1) % stackEntries.length;
+        const entry = stackEntries[nextIndex];
+        if (entry.kind === "token") {
+          onSelectObject(null);
+          onSelectToken(entry.entity.id);
+        } else {
+          onSelectToken(null);
+          onSelectObject(entry.entity.id);
+        }
+        announceEntry(entry);
+        return;
+      }
+      if (event.key === "Escape") {
+        event.preventDefault();
+        event.stopPropagation();
+        onSelectToken(null);
+        onSelectObject(null);
+        hostRef.current?.blur();
+        setKeyboardAnnouncement("Seleção encerrada. O foco saiu do canvas.");
+        return;
+      }
+      const entry = currentIndex >= 0 ? stackEntries[currentIndex] : null;
+      if (!entry) return;
+      if (event.key === "Enter") {
+        event.preventDefault();
+        event.stopPropagation();
+        announceEntry(entry);
+        return;
+      }
+      const directions: Record<string, Point> = {
+        ArrowLeft: { x: -1, y: 0 },
+        ArrowRight: { x: 1, y: 0 },
+        ArrowUp: { x: 0, y: -1 },
+        ArrowDown: { x: 0, y: 1 },
+      };
+      const direction = directions[event.key];
+      if (!direction) return;
+      event.preventDefault();
+      event.stopPropagation();
+      if (entry.entity.locked) {
+        setKeyboardAnnouncement(
+          `${entry.entity.name || "Item"} está bloqueado.`,
+        );
+        return;
+      }
+      const distance = event.shiftKey ? document.grid.size : 1;
+      const rawX = entry.entity.x + direction.x * distance;
+      const rawY = entry.entity.y + direction.y * distance;
+      if (entry.kind === "token") {
+        const radius = entry.entity.size / 2;
+        const x = clamp(
+          event.shiftKey ? snapValue(rawX, document.grid.size, true) : rawX,
+          radius,
+          document.world.width - radius,
+        );
+        const y = clamp(
+          event.shiftKey ? snapValue(rawY, document.grid.size, true) : rawY,
+          radius,
+          document.world.height - radius,
+        );
+        onUpdateToken(entry.entity.id, { x, y });
+        setKeyboardAnnouncement(
+          `Token ${entry.entity.name || "sem nome"}, posição ${Math.round(x)}, ${Math.round(y)}.`,
+        );
+      } else {
+        const x = clamp(
+          event.shiftKey ? snapValue(rawX, document.grid.size, true) : rawX,
+          0,
+          Math.max(0, document.world.width - entry.entity.width),
+        );
+        const y = clamp(
+          event.shiftKey ? snapValue(rawY, document.grid.size, true) : rawY,
+          0,
+          Math.max(0, document.world.height - entry.entity.height),
+        );
+        onUpdateObject(entry.entity.id, { x, y });
+        setKeyboardAnnouncement(
+          `Objeto ${entry.entity.name || "sem nome"}, posição ${Math.round(x)}, ${Math.round(y)}.`,
+        );
+      }
+    },
+    [
+      announceEntry,
+      document.grid.size,
+      document.world.height,
+      document.world.width,
+      onSelectObject,
+      onSelectToken,
+      onUpdateObject,
+      onUpdateToken,
+      presentation,
+      selectedObjectId,
+      selectedTokenId,
+      stackEntries,
+    ],
+  );
+  const drawGrid = useCallback(
+    (context: Konva.Context, shape: Konva.Shape) => {
+      if (!document.grid.visible) {
+        return;
+      }
+      const step = Math.max(1, document.grid.size);
+      context.beginPath();
+      for (let x = step; x < document.world.width; x += step) {
+        context.moveTo(x, 0);
+        context.lineTo(x, document.world.height);
+      }
+      for (let y = step; y < document.world.height; y += step) {
+        context.moveTo(0, y);
+        context.lineTo(document.world.width, y);
+      }
+      context.strokeShape(shape);
+    },
+    [
+      document.grid.size,
+      document.grid.visible,
+      document.world.height,
+      document.world.width,
+    ],
+  );
+  const backgroundGradientEnd = useMemo(
+    () => ({ x: document.world.width, y: document.world.height }),
+    [document.world.height, document.world.width],
+  );
   const imageGeometry = useMemo(() => {
     if (!backgroundImage) {
       return null;
     }
-
     if (document.background.fit === "stretch") {
       return {
         x: 0,
@@ -989,7 +1979,6 @@ export function TabletopStage({
         height: document.world.height,
       };
     }
-
     const scale =
       document.background.fit === "cover"
         ? Math.max(
@@ -1002,7 +1991,6 @@ export function TabletopStage({
           );
     const width = backgroundImage.width * scale;
     const height = backgroundImage.height * scale;
-
     return {
       x: (document.world.width - width) / 2,
       y: (document.world.height - height) / 2,
@@ -1015,19 +2003,16 @@ export function TabletopStage({
     document.world.height,
     document.world.width,
   ]);
-
   const pointerInWorld = useCallback((): Point | null => {
     const stage = stageRef.current;
     const pointer = stage?.getPointerPosition();
     if (!stage || !pointer) {
       return null;
     }
-
     const point = {
       x: (pointer.x - stage.x()) / stage.scaleX(),
       y: (pointer.y - stage.y()) / stage.scaleY(),
     };
-
     if (
       point.x < 0 ||
       point.y < 0 ||
@@ -1036,35 +2021,30 @@ export function TabletopStage({
     ) {
       return null;
     }
-
     return point;
   }, [document.world.height, document.world.width]);
-
   const beginInteraction = useCallback(
     (event: KonvaEventObject<MouseEvent | TouchEvent>) => {
       if ("touches" in event.evt && event.evt.touches.length > 1) {
         return;
       }
-
       onPointerWorldChange?.(pointerInWorld());
-
       if ("button" in event.evt && event.evt.button === 2) {
         const stage = stageRef.current;
         const pointer = stage?.getPointerPosition();
         if (!stage || !pointer) {
           return;
         }
-
         event.evt.preventDefault();
         stage.stopDrag();
         rightPanRef.current = {
           pointer,
           stage: { x: stage.x(), y: stage.y() },
         };
+        beginViewportInteraction();
         setRightPanning(true);
         return;
       }
-
       const point = pointerInWorld();
       if (!point) {
         if (tool === "select") {
@@ -1073,23 +2053,19 @@ export function TabletopStage({
         }
         return;
       }
-
       if (effectPlacementId && !presentation && onPlaceEffect) {
         event.evt.preventDefault();
         onPlaceEffect(point);
         return;
       }
-
       if (tool === "token" && !presentation) {
         onAddToken(point);
         return;
       }
-
       if (tool === "object" && !presentation) {
         onAddObject(point);
         return;
       }
-
       if ((tool === "measure" || tool === "measure-area") && !presentation) {
         event.evt.preventDefault();
         const nextMeasurement: LiveMeasurementOverlay = {
@@ -1097,15 +2073,16 @@ export function TabletopStage({
           start: point,
           end: point,
         };
+        beginGesture();
         measuringRef.current = true;
         measurementRef.current = nextMeasurement;
-        setMeasurement(nextMeasurement);
+        applyMeasurementPreview(nextMeasurement);
         onMeasurementChange?.(nextMeasurement);
         return;
       }
-
       if ((tool === "fog-hide" || tool === "fog-reveal") && !presentation) {
         event.evt.preventDefault();
+        beginGesture();
         drawingRef.current = true;
         const nextStroke: FogStroke = {
           id: createId("fog"),
@@ -1115,11 +2092,11 @@ export function TabletopStage({
           shape: fogShape,
         };
         draftStrokeRef.current = nextStroke;
-        setDraftStroke(nextStroke);
+        draftFlatPointsRef.current = [point.x, point.y];
+        applyFogPreview(nextStroke, draftFlatPointsRef.current);
         onFogPreviewChange?.(nextStroke);
         return;
       }
-
       const selectedBackground =
         event.target === event.currentTarget ||
         event.target.name() === "stage-background";
@@ -1135,6 +2112,8 @@ export function TabletopStage({
       onAddToken,
       onAddObject,
       onPlaceEffect,
+      applyFogPreview,
+      applyMeasurementPreview,
       onFogPreviewChange,
       onMeasurementChange,
       onPointerWorldChange,
@@ -1145,7 +2124,6 @@ export function TabletopStage({
       tool,
     ],
   );
-
   const continueDrawing = useCallback(
     (event: KonvaEventObject<MouseEvent | TouchEvent>) => {
       onPointerWorldChange?.(pointerInWorld());
@@ -1156,55 +2134,48 @@ export function TabletopStage({
         if (!pointer) {
           return;
         }
-
         event.evt.preventDefault();
-        stage.position({
+        applyViewportPreview({
           x: rightPan.stage.x + pointer.x - rightPan.pointer.x,
           y: rightPan.stage.y + pointer.y - rightPan.pointer.y,
+          scale: stage.scaleX(),
         });
         onPointerWorldChange?.(pointerInWorld());
-        stage.batchDraw();
         return;
       }
-
       if (measuringRef.current) {
         const point = pointerInWorld();
         const current = measurementRef.current;
         if (!point || !current) {
           return;
         }
-
         event.evt.preventDefault();
         const nextMeasurement = { ...current, end: point };
         measurementRef.current = nextMeasurement;
-        setMeasurement(nextMeasurement);
+        applyMeasurementPreview(nextMeasurement);
         onMeasurementChange?.(nextMeasurement);
         return;
       }
-
       if (!drawingRef.current) {
         return;
       }
-
       if ("touches" in event.evt && event.evt.touches.length > 1) {
         drawingRef.current = false;
         draftStrokeRef.current = null;
-        setDraftStroke(null);
+        draftFlatPointsRef.current = [];
+        applyFogPreview(null);
         onFogPreviewChange?.(null);
         return;
       }
-
       const point = pointerInWorld();
       if (!point) {
         return;
       }
-
       event.evt.preventDefault();
       const current = draftStrokeRef.current;
       if (!current) {
         return;
       }
-
       if (current.shape !== "brush") {
         const start = current.points[0];
         let end = point;
@@ -1225,65 +2196,56 @@ export function TabletopStage({
             ),
           };
         }
-
         const nextStroke = { ...current, points: [start, end] };
         draftStrokeRef.current = nextStroke;
-        setDraftStroke(nextStroke);
+        applyFogPreview(nextStroke);
         onFogPreviewChange?.(nextStroke);
         return;
       }
-
       const previous = current.points[current.points.length - 1];
       const distance = Math.hypot(point.x - previous.x, point.y - previous.y);
       if (distance < Math.max(2, current.size * 0.04)) {
         return;
       }
-
-      const nextStroke = { ...current, points: [...current.points, point] };
-      draftStrokeRef.current = nextStroke;
-      setDraftStroke(nextStroke);
-      onFogPreviewChange?.(nextStroke);
+      current.points.push(point);
+      draftFlatPointsRef.current.push(point.x, point.y);
+      applyFogPreview(current, draftFlatPointsRef.current);
+      onFogPreviewChange?.({ ...current, points: [...current.points] });
     },
     [
       document.world.height,
       document.world.width,
+      applyFogPreview,
+      applyMeasurementPreview,
       onFogPreviewChange,
       onMeasurementChange,
       onPointerWorldChange,
       pointerInWorld,
     ],
   );
-
   const endDrawing = useCallback(() => {
-    const stage = stageRef.current;
     if (rightPanRef.current) {
       rightPanRef.current = null;
       setRightPanning(false);
-      if (stage) {
-        onViewportChange({
-          x: stage.x(),
-          y: stage.y(),
-          scale: stage.scaleX(),
-        });
-      }
+      commitViewport();
       return;
     }
-
     if (measuringRef.current) {
       measuringRef.current = false;
+      endGesture();
       return;
     }
-
     if (!drawingRef.current) {
+      endGesture();
       return;
     }
-
     drawingRef.current = false;
+    endGesture();
     const current = draftStrokeRef.current;
     draftStrokeRef.current = null;
-    setDraftStroke(null);
+    draftFlatPointsRef.current = [];
+    applyFogPreview(null);
     onFogPreviewChange?.(null);
-
     if (current) {
       const points =
         current.points.length === 1
@@ -1305,16 +2267,17 @@ export function TabletopStage({
               },
             ]
           : current.points;
-      onAddFogStroke({ ...current, points });
+      onAddFogStroke({ ...current, points: [...points] });
     }
   }, [
+    commitViewport,
     document.world.height,
     document.world.width,
+    applyFogPreview,
+    endGesture,
     onAddFogStroke,
     onFogPreviewChange,
-    onViewportChange,
   ]);
-
   const handleWheel = useCallback(
     (event: KonvaEventObject<WheelEvent>) => {
       event.evt.preventDefault();
@@ -1323,7 +2286,6 @@ export function TabletopStage({
       if (!stage || !pointer) {
         return;
       }
-
       const oldScale = stage.scaleX();
       const direction = event.evt.deltaY > 0 ? -1 : 1;
       const factor = event.evt.ctrlKey ? 1.04 : 1.12;
@@ -1336,16 +2298,16 @@ export function TabletopStage({
         x: (pointer.x - stage.x()) / oldScale,
         y: (pointer.y - stage.y()) / oldScale,
       };
-
-      onViewportChange({
+      beginViewportInteraction();
+      applyViewportPreview({
         scale,
         x: pointer.x - worldPoint.x * scale,
         y: pointer.y - worldPoint.y * scale,
       });
+      scheduleViewportCommit(VIEWPORT_SETTLE_MS);
     },
-    [onViewportChange],
+    [applyViewportPreview, beginViewportInteraction, scheduleViewportCommit],
   );
-
   const handleTouchMove = useCallback(
     (event: KonvaEventObject<TouchEvent>) => {
       const touches = event.evt.touches;
@@ -1354,18 +2316,17 @@ export function TabletopStage({
         continueDrawing(event);
         return;
       }
-
       event.evt.preventDefault();
       drawingRef.current = false;
       draftStrokeRef.current = null;
-      setDraftStroke(null);
+      draftFlatPointsRef.current = [];
+      applyFogPreview(null);
       measuringRef.current = false;
       measurementRef.current = null;
-      setMeasurement(null);
+      applyMeasurementPreview(null);
       onMeasurementChange?.(null);
       onFogPreviewChange?.(null);
       stage.stopDrag();
-
       const bounds = stage.container().getBoundingClientRect();
       const first = {
         x: touches[0].clientX - bounds.left,
@@ -1381,12 +2342,10 @@ export function TabletopStage({
       };
       const distance = Math.hypot(second.x - first.x, second.y - first.y);
       const previous = pinchRef.current;
-
       if (!previous) {
         pinchRef.current = { center, distance };
         return;
       }
-
       const oldScale = stage.scaleX();
       const scale = clamp(
         oldScale * (distance / Math.max(previous.distance, 1)),
@@ -1397,22 +2356,26 @@ export function TabletopStage({
         x: (previous.center.x - stage.x()) / oldScale,
         y: (previous.center.y - stage.y()) / oldScale,
       };
-
-      onViewportChange({
+      beginViewportInteraction();
+      applyViewportPreview({
         scale,
         x: center.x - worldPoint.x * scale,
         y: center.y - worldPoint.y * scale,
       });
+      scheduleViewportCommit(VIEWPORT_SETTLE_MS);
       pinchRef.current = { center, distance };
     },
     [
+      applyViewportPreview,
+      applyFogPreview,
+      applyMeasurementPreview,
+      beginViewportInteraction,
       continueDrawing,
       onFogPreviewChange,
       onMeasurementChange,
-      onViewportChange,
+      scheduleViewportCommit,
     ],
   );
-
   const cursor = rightPanning
     ? "grabbing"
     : effectPlacementId && !presentation
@@ -1427,49 +2390,187 @@ export function TabletopStage({
               tool === "measure-area"
             ? "crosshair"
             : "default";
-  const displayedFogPreview = draftStroke ?? fogPreviewOverlay;
-  const displayedStrokes = displayedFogPreview
-    ? [...document.fog.strokes, displayedFogPreview]
-    : document.fog.strokes;
-  const displayedMeasurement = measurement ?? measurementOverlay;
-  const measurementDetails = useMemo(() => {
-    if (!displayedMeasurement) {
+  const diagnostics = useMemo(() => {
+    if (!import.meta.env.DEV) {
       return null;
     }
-
-    const bounds = boundsFromPoints([
-      displayedMeasurement.start,
-      displayedMeasurement.end,
-    ]);
-    if (displayedMeasurement.mode === "distance") {
-      const distance = Math.hypot(
-        displayedMeasurement.end.x - displayedMeasurement.start.x,
-        displayedMeasurement.end.y - displayedMeasurement.start.y,
-      );
-      return {
-        ...bounds,
-        text: `${formatMeasure(
-          (distance / document.grid.size) * document.grid.metersPerCell,
-        )} m`,
-      };
-    }
-
-    const width =
-      (bounds.width / document.grid.size) * document.grid.metersPerCell;
-    const height =
-      (bounds.height / document.grid.size) * document.grid.metersPerCell;
     return {
-      ...bounds,
-      text: `${formatMeasure(width)} × ${formatMeasure(
-        height,
-      )} m · ${formatMeasure(width * height)} m²`,
+      stackOrder: stackEntries
+        .map((entry) => `${entry.kind}:${entry.entity.id}`)
+        .join(","),
+      animatedTokenCount: document.tokens.filter((token) =>
+        isGifImageSource(token.imageDataUrl),
+      ).length,
     };
-  }, [displayedMeasurement, document.grid.metersPerCell, document.grid.size]);
-
+  }, [document.tokens, stackEntries]);
+  const activeEffects = effects ?? document.effects;
+  const hasEnabledEffect = useMemo(
+    () => activeEffects.some((effect) => effect.enabled),
+    [activeEffects],
+  );
+  const moverFrameRef = useRef<number | null>(null);
+  const moverDirtyLayersRef = useRef(new Set<Konva.Layer>());
+  useEffect(() => {
+    if (!onRegisterEntityMover) {
+      return;
+    }
+    const scheduleDraw = (layer: Konva.Layer | null) => {
+      if (!layer) {
+        return;
+      }
+      moverDirtyLayersRef.current.add(layer);
+      if (moverFrameRef.current !== null) {
+        return;
+      }
+      moverFrameRef.current = window.requestAnimationFrame(() => {
+        moverFrameRef.current = null;
+        const layers = moverDirtyLayersRef.current;
+        for (const dirty of layers) {
+          if (dirty.getStage()) {
+            dirty.drawScene();
+          }
+        }
+        layers.clear();
+      });
+    };
+    const moveNode = (
+      node: Konva.Group | undefined,
+      x: number,
+      y: number,
+    ): boolean => {
+      if (!node) {
+        return false;
+      }
+      node.position({ x, y });
+      scheduleDraw(node.getLayer());
+      return true;
+    };
+    onRegisterEntityMover({
+      moveToken: (tokenId, x, y) =>
+        moveNode(tokenNodesRef.current.get(tokenId), x, y),
+      moveObject: (objectId, x, y) =>
+        moveNode(objectNodesRef.current.get(objectId), x, y),
+    });
+    return () => {
+      if (moverFrameRef.current !== null) {
+        window.cancelAnimationFrame(moverFrameRef.current);
+        moverFrameRef.current = null;
+      }
+      moverDirtyLayersRef.current.clear();
+      onRegisterEntityMover(null);
+    };
+  }, [onRegisterEntityMover]);
+  const registerPixiViewport = useCallback(
+    (apply: ((next: Viewport) => void) | null) => {
+      pixiViewportRef.current = apply;
+      apply?.(viewportRef.current);
+    },
+    [],
+  );
+  const registerPixiInteraction = useCallback(
+    (apply: ((active: boolean) => void) | null) => {
+      pixiInteractionRef.current = apply;
+      apply?.(gestureOpenRef.current);
+    },
+    [],
+  );
+  const handleTokenNodeReady = useCallback(
+    (tokenId: string, node: Konva.Group | null) => {
+      if (node) {
+        tokenNodesRef.current.set(tokenId, node);
+      } else {
+        tokenNodesRef.current.delete(tokenId);
+      }
+    },
+    [],
+  );
+  const handleObjectNodeReady = useCallback(
+    (objectId: string, node: Konva.Group | null) => {
+      if (node) {
+        objectNodesRef.current.set(objectId, node);
+      } else {
+        objectNodesRef.current.delete(objectId);
+      }
+    },
+    [],
+  );
+  const handleTokenPreview = useCallback(
+    (
+      tokenId: string,
+      position: Pick<TokenEntity, "x" | "y">,
+      final?: boolean,
+    ) => {
+      onPreviewTokenRef.current?.(tokenId, position, final);
+    },
+    [],
+  );
+  const handleObjectPreview = useCallback(
+    (
+      objectId: string,
+      position: Pick<ObjectEntity, "x" | "y">,
+      final?: boolean,
+    ) => {
+      onPreviewObjectRef.current?.(objectId, position, final);
+    },
+    [],
+  );
+  const renderStackEntry = (entry: (typeof renderedStackEntries)[number]) => {
+    if (entry.kind === "token") {
+      const token = entry.entity;
+      return (
+        <MemoTokenNode
+          key={`token-${token.id}`}
+          token={token}
+          animationFps={animationFps}
+          selected={token.id === selectedTokenId}
+          presentation={presentation}
+          tool={tool}
+          worldWidth={document.world.width}
+          worldHeight={document.world.height}
+          lowDetail={lowDetailEntities}
+          animationsPausedRef={gestureOpenRef}
+          animationDrawDeferredRef={animationDrawDeferredRef}
+          interactionLayerRef={interactionLayerRef}
+          onInteractionStart={beginGesture}
+          onInteractionEnd={endGesture}
+          onSelect={onSelectToken}
+          onUpdate={onUpdateToken}
+          onPreview={handleTokenPreview}
+          onNodeReady={handleTokenNodeReady}
+        />
+      );
+    }
+    const object = entry.entity;
+    return (
+      <MemoObjectNode
+        key={`object-${object.id}`}
+        object={object}
+        imageDataUrl={objectImages.get(object.libraryId) ?? null}
+        selected={object.id === selectedObjectId}
+        presentation={presentation}
+        tool={tool}
+        worldWidth={document.world.width}
+        worldHeight={document.world.height}
+        gridSize={document.grid.size}
+        snapToGrid={document.grid.snap}
+        lowDetail={lowDetailEntities}
+        interactionLayerRef={interactionLayerRef}
+        onInteractionStart={beginGesture}
+        onInteractionEnd={endGesture}
+        onSelect={onSelectObject}
+        onUpdate={onUpdateObject}
+        onPreview={handleObjectPreview}
+        onNodeReady={handleObjectNodeReady}
+      />
+    );
+  };
   return (
     <div
       ref={hostRef}
       className="stage-host"
+      tabIndex={presentation ? -1 : 0}
+      role="application"
+      aria-label="Canvas da mesa. Tab percorre entidades; setas movem a seleção; Shift mais setas move uma célula; Escape sai."
       style={{ cursor }}
       data-fit-mode={fitMode}
       data-tool={tool}
@@ -1478,23 +2579,29 @@ export function TabletopStage({
       data-world-height={document.world.height}
       data-token-count={document.tokens.length}
       data-object-count={document.objects.length}
-      data-stack-order={stackEntries
-        .map((entry) => `${entry.kind}:${entry.entity.id}`)
-        .join(",")}
-      data-animated-token-count={
-        document.tokens.filter((token) => isGifImageSource(token.imageDataUrl))
-          .length
+      data-stack-order={diagnostics?.stackOrder}
+      data-keyboard-selected={
+        selectedKeyboardEntry
+          ? `${selectedKeyboardEntry.kind}:${selectedKeyboardEntry.entity.id}`
+          : ""
       }
+      data-keyboard-position={
+        selectedKeyboardEntry
+          ? `${selectedKeyboardEntry.entity.x},${selectedKeyboardEntry.entity.y}`
+          : ""
+      }
+      data-animated-token-count={diagnostics?.animatedTokenCount}
       data-fog-stroke-count={document.fog.strokes.length}
-      data-fog-preview={displayedFogPreview?.shape ?? ""}
-      data-effect-count={(effects ?? document.effects).length}
+      data-fog-preview={fogPreviewOverlay?.shape ?? ""}
+      data-effect-count={activeEffects.length}
       data-performance-mode={performanceMode ? "low" : "full"}
       data-effect-placement={effectPlacementId ?? ""}
       data-viewport-x={viewport.x.toFixed(2)}
       data-viewport-y={viewport.y.toFixed(2)}
       data-viewport-scale={viewport.scale.toFixed(4)}
-      data-measurement={measurementDetails?.text ?? ""}
+      data-measurement=""
       onContextMenu={(event) => event.preventDefault()}
+      onKeyDown={handleKeyboard}
     >
       {size.width > 0 && size.height > 0 ? (
         <Stage
@@ -1506,15 +2613,33 @@ export function TabletopStage({
           scaleX={viewport.scale}
           scaleY={viewport.scale}
           draggable={tool === "pan" && !presentation}
+          onDragStart={(event) => {
+            if (event.target !== event.currentTarget) {
+              return;
+            }
+            beginViewportInteraction();
+          }}
+          onDragMove={(event) => {
+            if (event.target !== event.currentTarget) {
+              return;
+            }
+            viewportRef.current = {
+              x: event.target.x(),
+              y: event.target.y(),
+              scale: event.target.scaleX(),
+            };
+            applyViewportPreview(viewportRef.current);
+          }}
           onDragEnd={(event) => {
             if (event.target !== event.currentTarget) {
               return;
             }
-            onViewportChange({
+            viewportRef.current = {
               x: event.target.x(),
               y: event.target.y(),
               scale: event.target.scaleX(),
-            });
+            };
+            commitViewport();
           }}
           onWheel={handleWheel}
           onMouseDown={beginInteraction}
@@ -1532,7 +2657,12 @@ export function TabletopStage({
             endDrawing();
           }}
         >
-          <Layer>
+          <Layer
+            ref={backgroundLayerRef}
+            name="background-layer"
+            listening={!presentation}
+            hitGraphEnabled={!presentation}
+          >
             <Rect
               name="stage-background"
               x={0}
@@ -1550,19 +2680,9 @@ export function TabletopStage({
               y={0}
               width={document.world.width}
               height={document.world.height}
-              fillLinearGradientStartPoint={{ x: 0, y: 0 }}
-              fillLinearGradientEndPoint={{
-                x: document.world.width,
-                y: document.world.height,
-              }}
-              fillLinearGradientColorStops={[
-                0,
-                "rgba(255,255,255,0.055)",
-                0.45,
-                "rgba(255,255,255,0)",
-                1,
-                "rgba(0,0,0,0.22)",
-              ]}
+              fillLinearGradientStartPoint={BACKGROUND_GRADIENT_START}
+              fillLinearGradientEndPoint={backgroundGradientEnd}
+              fillLinearGradientColorStops={BACKGROUND_GRADIENT_STOPS}
               listening={false}
             />
             {backgroundImage && imageGeometry ? (
@@ -1582,17 +2702,15 @@ export function TabletopStage({
             ) : null}
           </Layer>
 
-          <Layer listening={false}>
-            {gridLines.map((line) => (
-              <Line
-                key={line.key}
-                points={line.points}
-                stroke={document.grid.color}
-                strokeWidth={1 / viewport.scale}
-                opacity={document.grid.opacity}
-                perfectDrawEnabled={false}
-              />
-            ))}
+          <Layer ref={gridLayerRef} name="grid-layer" listening={false}>
+            <Shape
+              sceneFunc={drawGrid}
+              stroke={document.grid.color}
+              strokeWidth={1 / viewport.scale}
+              opacity={document.grid.opacity}
+              perfectDrawEnabled={false}
+              listening={false}
+            />
             <Rect
               x={0}
               y={0}
@@ -1604,64 +2722,28 @@ export function TabletopStage({
             />
           </Layer>
 
-          <Layer>
-            {stackEntries.map((entry) => {
-              if (entry.kind === "token") {
-                const token = entry.entity;
-                return (
-                  <MemoTokenNode
-                    key={`token-${token.id}`}
-                    token={token}
-                    animationFps={animationFps}
-                    selected={token.id === selectedTokenId}
-                    presentation={presentation}
-                    tool={tool}
-                    worldWidth={document.world.width}
-                    worldHeight={document.world.height}
-                    onSelect={() => onSelectToken(token.id)}
-                    onUpdate={(patch) => onUpdateToken(token.id, patch)}
-                    onPreview={(position) =>
-                      onPreviewToken?.(token.id, position)
-                    }
-                    onNodeReady={(node) => {
-                      if (node) {
-                        tokenNodesRef.current.set(token.id, node);
-                      } else {
-                        tokenNodesRef.current.delete(token.id);
-                      }
-                    }}
-                  />
-                );
-              }
+          <Layer
+            ref={entitiesLayerRef}
+            name="entities-layer"
+            listening={!presentation}
+            hitGraphEnabled={!presentation}
+          >
+            {renderedStackEntries.map(renderStackEntry)}
+          </Layer>
 
-              const object = entry.entity;
-              return (
-                <MemoObjectNode
-                  key={`object-${object.id}`}
-                  object={object}
-                  imageDataUrl={objectImages.get(object.libraryId) ?? null}
-                  selected={object.id === selectedObjectId}
-                  presentation={presentation}
-                  tool={tool}
-                  worldWidth={document.world.width}
-                  worldHeight={document.world.height}
-                  gridSize={document.grid.size}
-                  snapToGrid={document.grid.snap}
-                  onSelect={() => onSelectObject(object.id)}
-                  onUpdate={(patch) => onUpdateObject(object.id, patch)}
-                  onPreview={(position) =>
-                    onPreviewObject?.(object.id, position)
-                  }
-                  onNodeReady={(node) => {
-                    if (node) {
-                      objectNodesRef.current.set(object.id, node);
-                    } else {
-                      objectNodesRef.current.delete(object.id);
-                    }
-                  }}
-                />
-              );
-            })}
+          <Layer
+            ref={interactionLayerRef}
+            name="interaction-layer"
+            listening={!presentation}
+            hitGraphEnabled={!presentation}
+          />
+
+          <Layer
+            ref={selectionLayerRef}
+            name="selection-layer"
+            listening={!presentation}
+            hitGraphEnabled={!presentation}
+          >
             {!presentation ? (
               <>
                 <Transformer
@@ -1669,55 +2751,51 @@ export function TabletopStage({
                   rotateEnabled
                   keepRatio
                   flipEnabled={false}
-                  enabledAnchors={[
-                    "top-left",
-                    "top-right",
-                    "bottom-left",
-                    "bottom-right",
-                  ]}
+                  enabledAnchors={TOKEN_TRANSFORMER_ANCHORS}
                   anchorFill="#f7f7f8"
                   anchorStroke="#111318"
                   anchorStrokeWidth={2}
                   anchorSize={11}
                   borderStroke="#f7f7f8"
                   borderStrokeWidth={1.5}
-                  borderDash={[5, 4]}
-                  boundBoxFunc={(oldBox, newBox) =>
-                    Math.abs(newBox.width) < MIN_TOKEN_SIZE ||
-                    Math.abs(newBox.height) < MIN_TOKEN_SIZE
-                      ? oldBox
-                      : newBox
-                  }
+                  borderDash={TRANSFORMER_BORDER_DASH}
+                  boundBoxFunc={constrainTokenTransformerBox}
                 />
                 <Transformer
                   ref={objectTransformerRef}
                   rotateEnabled
                   keepRatio={selectedObject?.lockAspectRatio ?? false}
                   flipEnabled={false}
-                  enabledAnchors={[
-                    "top-left",
-                    "top-center",
-                    "top-right",
-                    "middle-left",
-                    "middle-right",
-                    "bottom-left",
-                    "bottom-center",
-                    "bottom-right",
-                  ]}
+                  enabledAnchors={OBJECT_TRANSFORMER_ANCHORS}
                   anchorFill="#e0e7ff"
                   anchorStroke="#312e81"
                   anchorStrokeWidth={2}
                   anchorSize={11}
                   borderStroke="#a5b4fc"
                   borderStrokeWidth={1.5}
-                  borderDash={[5, 4]}
+                  borderDash={TRANSFORMER_BORDER_DASH}
                 />
               </>
             ) : null}
           </Layer>
 
-          <Layer listening={false} opacity={presentation ? 1 : 0.72}>
-            {document.fog.baseHidden ? (
+          <Layer
+            ref={fogLayerRef}
+            name="fog-layer"
+            listening={false}
+            opacity={presentation ? 1 : 0.72}
+          >
+            {fogMask ? (
+              <KonvaImage
+                image={fogMask.canvas}
+                x={0}
+                y={0}
+                width={document.world.width}
+                height={document.world.height}
+                listening={false}
+                perfectDrawEnabled={false}
+              />
+            ) : document.fog.baseHidden ? (
               <Rect
                 x={0}
                 y={0}
@@ -1727,157 +2805,148 @@ export function TabletopStage({
                 perfectDrawEnabled={false}
               />
             ) : null}
-            {displayedStrokes.map((stroke) => {
-              const composite =
-                stroke.mode === "reveal" ? "destination-out" : "source-over";
-
-              if (stroke.shape === "rectangle") {
-                const bounds = boundsFromPoints(stroke.points);
-                return (
-                  <Rect
-                    key={stroke.id}
-                    x={bounds.x}
-                    y={bounds.y}
-                    width={bounds.width}
-                    height={bounds.height}
-                    fill="#050507"
-                    globalCompositeOperation={composite}
-                    perfectDrawEnabled={false}
-                  />
-                );
-              }
-
-              if (stroke.shape === "ellipse") {
-                const bounds = boundsFromPoints(stroke.points);
-                return (
-                  <Ellipse
-                    key={stroke.id}
-                    x={bounds.centerX}
-                    y={bounds.centerY}
-                    radiusX={bounds.width / 2}
-                    radiusY={bounds.height / 2}
-                    fill="#050507"
-                    globalCompositeOperation={composite}
-                    perfectDrawEnabled={false}
-                  />
-                );
-              }
-
-              return (
-                <Line
-                  key={stroke.id}
-                  points={pointsToFlat(stroke.points)}
-                  stroke="#050507"
-                  strokeWidth={stroke.size}
-                  lineCap="round"
-                  lineJoin="round"
-                  tension={0.25}
-                  globalCompositeOperation={composite}
-                  perfectDrawEnabled={false}
-                />
-              );
-            })}
+            {!fogMask
+              ? document.fog.strokes.map((stroke) => {
+                  const composite =
+                    stroke.mode === "reveal"
+                      ? "destination-out"
+                      : "source-over";
+                  if (stroke.shape === "rectangle") {
+                    const bounds = boundsFromPoints(stroke.points);
+                    return (
+                      <Rect
+                        key={stroke.id}
+                        x={bounds.x}
+                        y={bounds.y}
+                        width={bounds.width}
+                        height={bounds.height}
+                        fill="#050507"
+                        globalCompositeOperation={composite}
+                        perfectDrawEnabled={false}
+                      />
+                    );
+                  }
+                  if (stroke.shape === "ellipse") {
+                    const bounds = boundsFromPoints(stroke.points);
+                    return (
+                      <Ellipse
+                        key={stroke.id}
+                        x={bounds.centerX}
+                        y={bounds.centerY}
+                        radiusX={bounds.width / 2}
+                        radiusY={bounds.height / 2}
+                        fill="#050507"
+                        globalCompositeOperation={composite}
+                        perfectDrawEnabled={false}
+                      />
+                    );
+                  }
+                  return (
+                    <Line
+                      key={stroke.id}
+                      points={pointsToFlat(stroke.points)}
+                      stroke="#050507"
+                      strokeWidth={stroke.size}
+                      lineCap="round"
+                      lineJoin="round"
+                      tension={0.25}
+                      globalCompositeOperation={composite}
+                      perfectDrawEnabled={false}
+                    />
+                  );
+                })
+              : null}
+            <Line
+              ref={fogPreviewLineRef}
+              visible={false}
+              points={EMPTY_POINTS}
+              stroke="#050507"
+              lineCap="round"
+              lineJoin="round"
+              tension={0.25}
+              perfectDrawEnabled={false}
+              listening={false}
+            />
+            <Rect
+              ref={fogPreviewRectRef}
+              visible={false}
+              fill="#050507"
+              perfectDrawEnabled={false}
+              listening={false}
+            />
+            <Ellipse
+              ref={fogPreviewEllipseRef}
+              visible={false}
+              radiusX={0}
+              radiusY={0}
+              fill="#050507"
+              perfectDrawEnabled={false}
+              listening={false}
+            />
           </Layer>
 
-          {displayedMeasurement && measurementDetails ? (
-            <Layer listening={false}>
-              {displayedMeasurement.mode === "distance" ? (
-                <>
-                  <Arrow
-                    points={[
-                      displayedMeasurement.start.x,
-                      displayedMeasurement.start.y,
-                      displayedMeasurement.end.x,
-                      displayedMeasurement.end.y,
-                    ]}
-                    stroke="#67d8ff"
-                    fill="#67d8ff"
-                    strokeWidth={3 / viewport.scale}
-                    pointerLength={10 / viewport.scale}
-                    pointerWidth={9 / viewport.scale}
-                    dash={[9 / viewport.scale, 6 / viewport.scale]}
-                    shadowColor="#06141d"
-                    shadowBlur={9 / viewport.scale}
-                    shadowOpacity={0.8}
-                  />
-                  <Circle
-                    x={displayedMeasurement.start.x}
-                    y={displayedMeasurement.start.y}
-                    radius={5 / viewport.scale}
-                    fill="#06141d"
-                    stroke="#67d8ff"
-                    strokeWidth={2 / viewport.scale}
-                  />
-                </>
-              ) : (
-                <Rect
-                  x={measurementDetails.x}
-                  y={measurementDetails.y}
-                  width={measurementDetails.width}
-                  height={measurementDetails.height}
-                  fill="rgba(103, 216, 255, 0.12)"
-                  stroke="#67d8ff"
-                  strokeWidth={3 / viewport.scale}
-                  dash={[9 / viewport.scale, 6 / viewport.scale]}
-                />
-              )}
-              <Group
-                x={measurementDetails.centerX}
-                y={measurementDetails.centerY}
-              >
-                <Rect
-                  x={
-                    -(measurementDetails.text.length * 7 + 24) /
-                    viewport.scale /
-                    2
-                  }
-                  y={-17 / viewport.scale}
-                  width={
-                    (measurementDetails.text.length * 7 + 24) / viewport.scale
-                  }
-                  height={34 / viewport.scale}
-                  cornerRadius={9 / viewport.scale}
-                  fill="rgba(7, 13, 18, 0.94)"
-                  stroke="#67d8ff"
-                  strokeWidth={1.5 / viewport.scale}
-                />
-                <Text
-                  x={
-                    -(measurementDetails.text.length * 7 + 24) /
-                    viewport.scale /
-                    2
-                  }
-                  y={-6.5 / viewport.scale}
-                  width={
-                    (measurementDetails.text.length * 7 + 24) / viewport.scale
-                  }
-                  text={measurementDetails.text}
-                  align="center"
-                  fill="#e7f8ff"
-                  fontFamily="Inter, Arial, sans-serif"
-                  fontSize={12 / viewport.scale}
-                  fontStyle="bold"
-                />
-              </Group>
-            </Layer>
-          ) : null}
+          <Layer
+            ref={measurementLayerRef}
+            name="measurement-layer"
+            listening={false}
+            visible={false}
+          >
+            <Arrow
+              ref={measurementArrowRef}
+              points={EMPTY_POINTS}
+              visible={false}
+              stroke="#67d8ff"
+              fill="#67d8ff"
+              shadowColor="#06141d"
+              shadowOpacity={0.8}
+            />
+            <Circle
+              ref={measurementStartRef}
+              visible={false}
+              fill="#06141d"
+              stroke="#67d8ff"
+            />
+            <Rect
+              ref={measurementAreaRef}
+              visible={false}
+              fill="rgba(103, 216, 255, 0.12)"
+              stroke="#67d8ff"
+            />
+            <Group ref={measurementLabelRef}>
+              <Rect
+                ref={measurementLabelBoxRef}
+                fill="rgba(7, 13, 18, 0.94)"
+                stroke="#67d8ff"
+              />
+              <Text
+                ref={measurementTextRef}
+                align="center"
+                fill="#e7f8ff"
+                fontFamily="Inter, Arial, sans-serif"
+                fontStyle="bold"
+              />
+            </Group>
+          </Layer>
         </Stage>
       ) : null}
-      {size.width > 0 &&
-      size.height > 0 &&
-      (effects ?? document.effects).length > 0 ? (
+      {size.width > 0 && size.height > 0 && hasEnabledEffect ? (
         <Suspense fallback={null}>
           <PixiEffectsOverlay
             width={size.width}
             height={size.height}
             viewport={viewport}
-            effects={effects ?? document.effects}
+            onRegisterViewport={registerPixiViewport}
+            onRegisterInteraction={registerPixiInteraction}
+            effects={activeEffects}
             worldWidth={document.world.width}
             worldHeight={document.world.height}
             performanceMode={performanceMode}
           />
         </Suspense>
       ) : null}
+      <span className="sr-only" aria-live="polite" aria-atomic="true">
+        {keyboardAnnouncement}
+      </span>
     </div>
   );
 }

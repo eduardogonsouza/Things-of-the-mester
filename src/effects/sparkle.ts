@@ -1,9 +1,13 @@
-import { Container, Graphics } from "pixi.js";
+import { Container } from "pixi.js";
 
 import type { SceneEffect } from "../model";
+import { crossTexture, discTexture } from "./effectTextures";
+import { applyDensity, createSpriteField, scaleToRadius } from "./spriteField";
+import { particleDensityMultiplier } from "./qualityProfile";
 import {
   attachEffectUpdater,
-  particleDensityMultiplier,
+  radialBounds,
+  worldBounds,
   type AnimatedEffectContainer,
 } from "./updateEffects";
 
@@ -21,7 +25,6 @@ export function createSparkleEffect(
   worldHeight: number,
 ): AnimatedEffectContainer {
   const container = new Container();
-  const graphics = new Graphics();
   const count = Math.round(
     effect.intensity * 100 * particleDensityMultiplier(),
   );
@@ -51,11 +54,14 @@ export function createSparkleEffect(
   container.label = `effect:${effect.id}:sparkle`;
   container.alpha = effect.opacity;
   container.blendMode = "add";
-  container.addChild(graphics);
+
+  const rays = createSpriteField(container, crossTexture(), count, effect.color);
+  const cores = createSpriteField(container, discTexture(), count, effect.color);
+  let activeCount = count;
 
   const draw = (deltaSeconds: number) => {
-    graphics.clear();
-    for (const sparkle of sparkles) {
+    for (let index = 0; index < activeCount; index += 1) {
+      const sparkle = sparkles[index];
       sparkle.age += deltaSeconds;
       if (sparkle.age >= sparkle.lifetime) {
         reset(sparkle);
@@ -64,21 +70,32 @@ export function createSparkleEffect(
       const progress = sparkle.age / sparkle.lifetime;
       const pulse = Math.sin(Math.PI * progress);
       const size = sparkle.size * (0.35 + pulse);
-      graphics.circle(sparkle.x, sparkle.y, size).fill({
-        color: effect.color,
-        alpha: pulse,
-      });
-      if (size > 2.2) {
-        graphics
-          .moveTo(sparkle.x - size * 1.8, sparkle.y)
-          .lineTo(sparkle.x + size * 1.8, sparkle.y)
-          .moveTo(sparkle.x, sparkle.y - size * 1.8)
-          .lineTo(sparkle.x, sparkle.y + size * 1.8)
-          .stroke({ color: effect.color, width: 0.8, alpha: pulse * 0.65 });
+      const core = cores[index];
+      core.position.set(sparkle.x, sparkle.y);
+      core.scale.set(scaleToRadius(size));
+      core.alpha = pulse;
+
+      const ray = rays[index];
+      const hasRays = size > 2.2;
+      if (ray.visible !== hasRays) {
+        ray.visible = hasRays;
+      }
+      if (hasRays) {
+        ray.position.set(sparkle.x, sparkle.y);
+        ray.scale.set(scaleToRadius(size * 1.8));
+        ray.alpha = pulse * 0.65;
       }
     }
   };
 
   draw(0);
-  return attachEffectUpdater(container, draw);
+  return attachEffectUpdater(container, draw, {
+    bounds: effect.position
+      ? radialBounds(effect.position, radius * 1.2)
+      : worldBounds(worldWidth, worldHeight),
+    applyDensity: (density) => {
+      applyDensity(rays, density);
+      activeCount = applyDensity(cores, density);
+    },
+  });
 }

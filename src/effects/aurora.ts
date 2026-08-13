@@ -1,7 +1,12 @@
 import { Container, Graphics } from "pixi.js";
 
 import type { SceneEffect } from "../model";
-import { attachEffectUpdater, type AnimatedEffectContainer } from "./updateEffects";
+import { effectQualityMultiplier } from "./qualityProfile";
+import {
+  attachEffectUpdater,
+  worldBounds,
+  type AnimatedEffectContainer,
+} from "./updateEffects";
 
 export function createAuroraEffect(
   effect: SceneEffect,
@@ -10,6 +15,7 @@ export function createAuroraEffect(
 ): AnimatedEffectContainer {
   const container = new Container();
   const graphics = new Graphics();
+  const quality = effectQualityMultiplier();
   let elapsed = Math.random() * 50;
 
   container.label = `effect:${effect.id}:aurora`;
@@ -20,8 +26,9 @@ export function createAuroraEffect(
   const draw = (deltaSeconds: number) => {
     elapsed += deltaSeconds * (0.25 + effect.intensity * 0.65);
     graphics.clear();
-    const segments = 34;
-    for (let band = 0; band < 5; band += 1) {
+    const segments = quality < 0.7 ? 18 : 34;
+    const bandCount = quality < 0.7 ? 3 : 5;
+    for (let band = 0; band < bandCount; band += 1) {
       const points: number[] = [];
       for (let index = 0; index <= segments; index += 1) {
         const x = (index / segments) * worldWidth;
@@ -34,8 +41,8 @@ export function createAuroraEffect(
       }
       graphics.poly(points).stroke({
         color: band % 2 === 0 ? effect.color : "#7ca8ff",
-        width: 20 + (4 - band) * 9,
-        alpha: 0.055 + (4 - band) * 0.013,
+        width: 20 + (bandCount - 1 - band) * 9,
+        alpha: 0.055 + (bandCount - 1 - band) * 0.013,
       });
       graphics.poly(points).stroke({
         color: effect.color,
@@ -46,5 +53,7 @@ export function createAuroraEffect(
   };
 
   draw(0);
-  return attachEffectUpdater(container, draw);
+  return attachEffectUpdater(container, draw, {
+    bounds: worldBounds(worldWidth, worldHeight),
+  });
 }

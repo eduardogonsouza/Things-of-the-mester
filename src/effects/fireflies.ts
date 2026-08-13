@@ -1,9 +1,13 @@
-import { Container, Graphics } from "pixi.js";
+import { Container } from "pixi.js";
 
 import type { SceneEffect } from "../model";
+import { discTexture, glowTexture } from "./effectTextures";
+import { applyDensity, createSpriteField, scaleToRadius } from "./spriteField";
+import { particleDensityMultiplier } from "./qualityProfile";
 import {
   attachEffectUpdater,
-  particleDensityMultiplier,
+  radialBounds,
+  worldBounds,
   type AnimatedEffectContainer,
 } from "./updateEffects";
 
@@ -23,7 +27,6 @@ export function createFirefliesEffect(
   worldHeight: number,
 ): AnimatedEffectContainer {
   const container = new Container();
-  const graphics = new Graphics();
   const count = Math.round(
     effect.intensity * 65 * particleDensityMultiplier(),
   );
@@ -54,11 +57,23 @@ export function createFirefliesEffect(
   container.label = `effect:${effect.id}:fireflies`;
   container.alpha = effect.opacity;
   container.blendMode = "add";
-  container.addChild(graphics);
+
+  const halos = createSpriteField(
+    container,
+    glowTexture(),
+    count,
+    effect.color,
+  );
+  const cores = createSpriteField(container, discTexture(), count, effect.color);
+  fireflies.forEach((firefly, index) => {
+    halos[index].scale.set(scaleToRadius(firefly.size * 3.2));
+    cores[index].scale.set(scaleToRadius(firefly.size));
+  });
+  let activeCount = count;
 
   const draw = (deltaSeconds: number) => {
-    graphics.clear();
-    for (const firefly of fireflies) {
+    for (let index = 0; index < activeCount; index += 1) {
+      const firefly = fireflies[index];
       firefly.phase += deltaSeconds * (1.5 + effect.intensity * 2.5);
       firefly.turn += deltaSeconds * (0.45 + Math.random() * 0.15);
       firefly.vx += Math.cos(firefly.turn) * 8 * deltaSeconds;
@@ -82,17 +97,23 @@ export function createFirefliesEffect(
       }
 
       const pulse = 0.18 + Math.pow((Math.sin(firefly.phase) + 1) / 2, 3) * 0.82;
-      graphics.circle(firefly.x, firefly.y, firefly.size * 3.2).fill({
-        color: effect.color,
-        alpha: pulse * 0.12,
-      });
-      graphics.circle(firefly.x, firefly.y, firefly.size).fill({
-        color: effect.color,
-        alpha: pulse,
-      });
+      const halo = halos[index];
+      const core = cores[index];
+      halo.position.set(firefly.x, firefly.y);
+      halo.alpha = pulse * 0.12;
+      core.position.set(firefly.x, firefly.y);
+      core.alpha = pulse;
     }
   };
 
   draw(0);
-  return attachEffectUpdater(container, draw);
+  return attachEffectUpdater(container, draw, {
+    bounds: effect.position
+      ? radialBounds(center, radius * 1.2)
+      : worldBounds(worldWidth, worldHeight),
+    applyDensity: (density) => {
+      applyDensity(halos, density);
+      activeCount = applyDensity(cores, density);
+    },
+  });
 }

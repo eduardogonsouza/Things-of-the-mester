@@ -6,13 +6,13 @@ import {
   useState,
   type PointerEvent as ReactPointerEvent,
 } from "react";
-import { Sparkles } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import {
   CloseIcon,
   ExpandIcon,
   MinusIcon,
   PresentIcon,
+  SparklesIcon,
 } from "./Icons";
 import { TabletopStage, type Viewport } from "./TabletopStage";
 import type {
@@ -45,6 +45,8 @@ interface PreviewSize {
 }
 
 const NOOP = () => undefined;
+const LIGHT_PREVIEW_FPS = 12;
+const FULL_PREVIEW_FPS = 30;
 
 function localCoverViewport(
   document: TabletopDocument,
@@ -99,7 +101,16 @@ export function PlayerMonitor({
     offsetX: number;
     offsetY: number;
   } | null>(null);
+  const latestDocumentRef = useRef(document);
+  const latestMeasurementRef = useRef(measurementOverlay);
+  const latestFogPreviewRef = useRef(fogPreviewOverlay);
+  const latestPlayerStatusRef = useRef(playerStatus);
+  const previewTimerRef = useRef<number | null>(null);
   const [position, setPosition] = useState<Position | null>(null);
+  const [previewDocument, setPreviewDocument] = useState(document);
+  const [previewMeasurement, setPreviewMeasurement] = useState(measurementOverlay);
+  const [previewFog, setPreviewFog] = useState(fogPreviewOverlay);
+  const [previewPlayerStatus, setPreviewPlayerStatus] = useState(playerStatus);
   const [previewSize, setPreviewSize] = useState<PreviewSize>({
     width: 400,
     height: 225,
@@ -108,24 +119,94 @@ export function PlayerMonitor({
   const [expanded, setExpanded] = useState(false);
   const [fullQuality, setFullQuality] = useState(false);
 
+  latestDocumentRef.current = document;
+  latestMeasurementRef.current = measurementOverlay;
+  latestFogPreviewRef.current = fogPreviewOverlay;
+  latestPlayerStatusRef.current = playerStatus;
+
+  useEffect(() => {
+    if (minimized) {
+      if (previewTimerRef.current !== null) {
+        window.clearTimeout(previewTimerRef.current);
+        previewTimerRef.current = null;
+      }
+      return;
+    }
+    if (previewTimerRef.current !== null) {
+      return;
+    }
+    const fps = fullQuality ? FULL_PREVIEW_FPS : LIGHT_PREVIEW_FPS;
+    previewTimerRef.current = window.setTimeout(() => {
+      previewTimerRef.current = null;
+      setPreviewDocument(latestDocumentRef.current);
+      setPreviewMeasurement(latestMeasurementRef.current);
+      setPreviewFog(latestFogPreviewRef.current);
+      setPreviewPlayerStatus(latestPlayerStatusRef.current);
+    }, 1000 / fps);
+  }, [
+    document,
+    fogPreviewOverlay,
+    fullQuality,
+    measurementOverlay,
+    minimized,
+    playerStatus,
+  ]);
+
+  useEffect(
+    () => () => {
+      if (previewTimerRef.current !== null) {
+        window.clearTimeout(previewTimerRef.current);
+        previewTimerRef.current = null;
+      }
+    },
+    [],
+  );
+
+  useEffect(() => {
+    if (!minimized) {
+      setPreviewDocument(latestDocumentRef.current);
+      setPreviewMeasurement(latestMeasurementRef.current);
+      setPreviewFog(latestFogPreviewRef.current);
+      setPreviewPlayerStatus(latestPlayerStatusRef.current);
+    }
+  }, [minimized]);
+
   useEffect(() => {
     const preview = previewRef.current;
     if (!preview || minimized) {
       return;
     }
 
+    let frame: number | null = null;
     const updateSize = () => {
       const bounds = preview.getBoundingClientRect();
-      setPreviewSize({
-        width: Math.max(1, Math.floor(bounds.width)),
-        height: Math.max(1, Math.floor(bounds.height)),
+      const width = Math.max(1, Math.floor(bounds.width));
+      const height = Math.max(1, Math.floor(bounds.height));
+      setPreviewSize((current) =>
+        current.width === width && current.height === height
+          ? current
+          : { width, height },
+      );
+    };
+    const scheduleUpdate = () => {
+      if (frame !== null) {
+        return;
+      }
+      frame = window.requestAnimationFrame(() => {
+        frame = null;
+        updateSize();
       });
     };
 
     updateSize();
-    const observer = new ResizeObserver(updateSize);
+    const observer = new ResizeObserver(scheduleUpdate);
     observer.observe(preview);
-    return () => observer.disconnect();
+    return () => {
+      if (frame !== null) {
+        window.cancelAnimationFrame(frame);
+      }
+      observer.disconnect();
+    };
   }, [expanded, minimized]);
 
   useEffect(() => {
@@ -154,10 +235,10 @@ export function PlayerMonitor({
 
   const viewport = useMemo(
     () =>
-      playerStatus?.connected
-        ? mirroredPlayerViewport(playerStatus, previewSize)
-        : localCoverViewport(document, previewSize),
-    [document, playerStatus, previewSize],
+      previewPlayerStatus?.connected
+        ? mirroredPlayerViewport(previewPlayerStatus, previewSize)
+        : localCoverViewport(previewDocument, previewSize),
+    [previewDocument, previewPlayerStatus, previewSize],
   );
   viewportRef.current = viewport;
 
@@ -174,19 +255,19 @@ export function PlayerMonitor({
     const x = currentViewport.x + point.x * currentViewport.scale;
     const y = currentViewport.y + point.y * currentViewport.scale;
     const visible =
-      x >= 0 &&
-      y >= 0 &&
-      x <= preview.clientWidth &&
-      y <= preview.clientHeight;
+      x >= 0 && y >= 0 && x <= preview.clientWidth && y <= preview.clientHeight;
 
     cursor.classList.toggle("is-visible", visible);
     cursor.style.transform = `translate3d(${x}px, ${y}px, 0)`;
   }, []);
 
-  useEffect(
-    () => subscribePlayerPointer(positionCursor),
-    [positionCursor, subscribePlayerPointer],
-  );
+  useEffect(() => {
+    if (minimized) {
+      positionCursor(null);
+      return;
+    }
+    return subscribePlayerPointer(positionCursor);
+  }, [minimized, positionCursor, subscribePlayerPointer]);
 
   useEffect(() => {
     positionCursor(latestPointerRef.current);
@@ -239,15 +320,12 @@ export function PlayerMonitor({
     });
   }, []);
 
-  const stopDragging = useCallback(
-    (event: ReactPointerEvent<HTMLElement>) => {
-      if (dragRef.current?.pointerId === event.pointerId) {
-        dragRef.current = null;
-        event.currentTarget.releasePointerCapture(event.pointerId);
-      }
-    },
-    [],
-  );
+  const stopDragging = useCallback((event: ReactPointerEvent<HTMLElement>) => {
+    if (dragRef.current?.pointerId === event.pointerId) {
+      dragRef.current = null;
+      event.currentTarget.releasePointerCapture(event.pointerId);
+    }
+  }, []);
 
   return (
     <section
@@ -257,6 +335,8 @@ export function PlayerMonitor({
       }`}
       aria-label="Monitor dos jogadores"
       data-connected={playerStatus?.connected ? "true" : "false"}
+      data-preview-mounted={minimized ? "false" : "true"}
+      data-preview-fps={fullQuality ? FULL_PREVIEW_FPS : LIGHT_PREVIEW_FPS}
       style={
         position && !expanded
           ? { left: position.x, top: position.y, right: "auto", bottom: "auto" }
@@ -296,7 +376,7 @@ export function PlayerMonitor({
               title={fullQuality ? "Modo leve" : "Qualidade total"}
               onClick={() => setFullQuality((quality) => !quality)}
             >
-              <Sparkles size={14} />
+              <SparklesIcon size={16} />
             </Button>
           ) : null}
           <Button
@@ -350,15 +430,21 @@ export function PlayerMonitor({
       {!minimized ? (
         <div ref={previewRef} className="player-monitor-preview">
           <TabletopStage
-            document={document}
-            effects={fullQuality ? document.effects : []}
+            document={previewDocument}
+            effects={fullQuality ? previewDocument.effects : []}
             animationFps={
-              fullQuality ? (performanceMode ? 24 : 60) : performanceMode ? 8 : 12
+              fullQuality
+                ? performanceMode
+                  ? 24
+                  : 60
+                : performanceMode
+                  ? 8
+                  : 12
             }
             autoFit={false}
             performanceMode={performanceMode || !fullQuality}
-            measurementOverlay={measurementOverlay}
-            fogPreviewOverlay={fogPreviewOverlay}
+            measurementOverlay={previewMeasurement}
+            fogPreviewOverlay={previewFog}
             tool="pan"
             brushSize={120}
             selectedTokenId={null}
@@ -385,7 +471,7 @@ export function PlayerMonitor({
               <path d="M1.5 1.5v17.2l4.35-4.15 3.15 7.2 3.35-1.5-3.12-7.05h6.15L1.5 1.5Z" />
             </svg>
           </span>
-          {!fullQuality && document.effects.length > 0 ? (
+          {!fullQuality && previewDocument.effects.length > 0 ? (
             <span className="player-monitor-quality">Prévia leve</span>
           ) : null}
         </div>

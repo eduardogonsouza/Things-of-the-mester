@@ -1,9 +1,12 @@
-import { Container, Graphics } from "pixi.js";
+import { Container } from "pixi.js";
 
 import type { SceneEffect } from "../model";
+import { discTexture, glowTexture } from "./effectTextures";
+import { applyDensity, createSpriteField, scaleToRadius } from "./spriteField";
+import { particleDensityMultiplier } from "./qualityProfile";
 import {
   attachEffectUpdater,
-  particleDensityMultiplier,
+  worldBounds,
   type AnimatedEffectContainer,
 } from "./updateEffects";
 
@@ -23,7 +26,6 @@ export function createDustEffect(
   worldHeight: number,
 ): AnimatedEffectContainer {
   const container = new Container();
-  const graphics = new Graphics();
   const count = Math.round(
     effect.intensity * 320 * particleDensityMultiplier(),
   );
@@ -40,11 +42,23 @@ export function createDustEffect(
   container.label = `effect:${effect.id}:dust`;
   container.alpha = Math.min(1, effect.opacity * 1.35);
   container.blendMode = "screen";
-  container.addChild(graphics);
+
+  const halos = createSpriteField(
+    container,
+    glowTexture(),
+    count,
+    effect.color,
+  );
+  const cores = createSpriteField(container, discTexture(), count, effect.color);
+  motes.forEach((mote, index) => {
+    halos[index].scale.set(scaleToRadius(mote.size * 2.5));
+    cores[index].scale.set(scaleToRadius(mote.size));
+  });
+  let activeCount = count;
 
   const draw = (deltaSeconds: number) => {
-    graphics.clear();
-    for (const mote of motes) {
+    for (let index = 0; index < activeCount; index += 1) {
+      const mote = motes[index];
       mote.phase += deltaSeconds * 0.8;
       mote.x += (mote.vx + Math.sin(mote.phase) * 3) * deltaSeconds;
       mote.y += (mote.vy + Math.cos(mote.phase * 0.7) * 2) * deltaSeconds;
@@ -52,17 +66,21 @@ export function createDustEffect(
       if (mote.y < -4) mote.y = worldHeight + 4;
       if (mote.y > worldHeight + 4) mote.y = -4;
       const twinkle = 0.78 + Math.sin(mote.phase) * 0.18;
-      graphics.circle(mote.x, mote.y, mote.size * 2.5).fill({
-        color: effect.color,
-        alpha: mote.alpha * twinkle * 0.14,
-      });
-      graphics.circle(mote.x, mote.y, mote.size).fill({
-        color: effect.color,
-        alpha: mote.alpha * twinkle,
-      });
+      const halo = halos[index];
+      const core = cores[index];
+      halo.position.set(mote.x, mote.y);
+      halo.alpha = mote.alpha * twinkle * 0.14;
+      core.position.set(mote.x, mote.y);
+      core.alpha = mote.alpha * twinkle;
     }
   };
 
   draw(0);
-  return attachEffectUpdater(container, draw);
+  return attachEffectUpdater(container, draw, {
+    bounds: worldBounds(worldWidth, worldHeight),
+    applyDensity: (density) => {
+      applyDensity(halos, density);
+      activeCount = applyDensity(cores, density);
+    },
+  });
 }

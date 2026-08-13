@@ -81,8 +81,10 @@ export interface TokenEntity {
   frame: TokenFrame;
   showLabel: boolean;
   libraryId: string | null;
-  /** Ordem visual compartilhada com objetos; valores maiores ficam na frente. */
+
   stackOrder?: number;
+  conditions?: string[];
+  hp?: { current: number; max: number };
 }
 
 export interface ObjectEntity {
@@ -101,7 +103,7 @@ export interface ObjectEntity {
   mirrorY: boolean;
   lockAspectRatio: boolean;
   layer: ObjectLayer;
-  /** Ordem visual compartilhada com tokens; valores maiores ficam na frente. */
+
   stackOrder?: number;
 }
 
@@ -127,6 +129,13 @@ export interface FogStroke {
   size: number;
 }
 
+export interface InitiativeItem {
+  id: string;
+  name: string;
+  score: number;
+  currentTurn?: boolean;
+}
+
 export interface TabletopScene {
   id: string;
   name: string;
@@ -143,6 +152,7 @@ export interface TabletopScene {
     strokes: FogStroke[];
   };
   effects: SceneEffect[];
+  notes?: string;
 }
 
 export interface TokenLibraryItem {
@@ -191,6 +201,8 @@ export interface TabletopDocument {
   tokenLibrary: TokenLibraryItem[];
   objectLibrary: ObjectLibraryItem[];
   updatedAt: string;
+  notes?: string;
+  initiative?: InitiativeItem[];
 }
 
 export const WORLD_WIDTH = 1600 as const;
@@ -411,6 +423,64 @@ export function createBlankScene(name = "Nova cena"): TabletopScene {
   };
 }
 
+/**
+ * Projection fields shared by reference rather than deep-cloned.
+ *
+ * The whole editor updates the document immutably (every `applyChange` updater
+ * rebuilds the branch it touches), so the active scene can point at exactly the
+ * same arrays as the root projection. That is what makes a token move cost one
+ * new tokens array instead of a full copy of every scene (T-05).
+ */
+function shareDocumentProjection(
+  document: TabletopDocument,
+): Pick<
+  TabletopScene,
+  "world" | "background" | "grid" | "objects" | "tokens" | "fog" | "effects"
+> {
+  return {
+    world: document.world,
+    background: document.background,
+    grid: document.grid,
+    objects: document.objects,
+    tokens: document.tokens,
+    fog: document.fog,
+    effects: document.effects,
+  };
+}
+
+function projectionAlreadyShared(
+  scene: TabletopScene,
+  document: TabletopDocument,
+): boolean {
+  return (
+    scene.world === document.world &&
+    scene.background === document.background &&
+    scene.grid === document.grid &&
+    scene.objects === document.objects &&
+    scene.tokens === document.tokens &&
+    scene.fog === document.fog &&
+    scene.effects === document.effects
+  );
+}
+
+/**
+ * Structural sharing depends on nobody mutating these collections in place.
+ * Freezing them in development turns a silent divergence between the root
+ * projection and `scenes` into an immediate, locatable error (Fase 5.1).
+ */
+function freezeProjectionInDevelopment(document: TabletopDocument): void {
+  if (!import.meta.env.DEV) {
+    return;
+  }
+
+  Object.freeze(document.tokens);
+  Object.freeze(document.objects);
+  Object.freeze(document.effects);
+  Object.freeze(document.fog);
+  Object.freeze(document.fog.strokes);
+  Object.freeze(document.scenes);
+}
+
 export function syncActiveScene(document: TabletopDocument): TabletopDocument {
   const activeIndex = document.scenes.findIndex(
     (scene) => scene.id === document.activeSceneId,
@@ -420,17 +490,25 @@ export function syncActiveScene(document: TabletopDocument): TabletopDocument {
     return document;
   }
 
-  const scenes = document.scenes.map((scene, index) =>
-    index === activeIndex
-      ? {
-          id: scene.id,
-          name: scene.name,
-          ...cloneDocumentProjection(document),
-        }
-      : cloneScene(scene),
-  );
+  const activeScene = document.scenes[activeIndex];
+  if (projectionAlreadyShared(activeScene, document)) {
+    // The projection and the active scene are already the same structures;
+    // there is nothing to synchronize and no allocation to make.
+    return document;
+  }
 
-  return { ...document, scenes };
+  // Inactive scenes are carried over by reference — only the pointer array is
+  // rebuilt, never their contents.
+  const scenes = document.scenes.slice();
+  scenes[activeIndex] = {
+    id: activeScene.id,
+    name: activeScene.name,
+    ...shareDocumentProjection(document),
+  };
+
+  const next = { ...document, scenes };
+  freezeProjectionInDevelopment(next);
+  return next;
 }
 
 export function projectScene(
@@ -496,12 +574,6 @@ export function snapValue(
   return Math.round(value / gridSize) * gridSize;
 }
 
-/**
- * Builds the shared back-to-front order used by tokens and objects.
- *
- * Legacy documents did not persist a shared order, so their original three
- * bands are retained: objects below tokens, tokens, then objects above tokens.
- */
 export function getTabletopStackEntries(
   tabletop: Pick<TabletopDocument, "tokens" | "objects">,
 ): TabletopStackEntry[] {
@@ -531,8 +603,7 @@ export function getTabletopStackEntries(
       return left.order - right.order;
     }
 
-    // Keep ties deterministic and compatible with the previous renderer.
-    const leftBand =
+const leftBand =
       left.kind === "token"
         ? 1
         : left.entity.layer === "above-tokens"
@@ -548,12 +619,6 @@ export function getTabletopStackEntries(
   });
 }
 
-/**
- * Converts untrusted JSON into the current document shape.
- *
- * Invalid fields are ignored independently, so a damaged token or fog stroke
- * cannot make an otherwise usable tabletop file impossible to open.
- */
 export function normalizeTabletopDocument(input: unknown): TabletopDocument {
   const normalized = createInitialDocument();
 

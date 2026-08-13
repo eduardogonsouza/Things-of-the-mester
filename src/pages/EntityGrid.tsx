@@ -1,5 +1,6 @@
-import { useState, type FormEvent, type ReactNode } from "react";
+import { useRef, useState, type FormEvent, type ReactNode } from "react";
 import { Link } from "react-router-dom";
+import { toast } from "sonner";
 import {
   AlertDialog,
   AlertDialogAction,
@@ -11,21 +12,18 @@ import {
   AlertDialogTitle,
   AlertDialogTrigger,
 } from "@/components/ui/alert-dialog";
-import { Button } from "@/components/ui/button";
+import { Button, buttonVariants } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
 
-/**
- * Grade de campanhas ou mesas.
- *
- * Campanha remota, campanha local, mesa remota e mesa local mudam apenas na
- * origem dos dados; a apresentacao e identica, entao vive aqui uma vez so.
- */
 export interface EntityCardData {
   id: string;
   name: string;
   subtitle?: string | null;
   meta?: string | null;
+  metaTitle?: string | null;
+  /** Miniatura opcional; itens da biblioteca sem imagem caem no espaco vazio. */
+  imageUrl?: string | null;
 }
 
 export interface EntityGridProps {
@@ -44,7 +42,7 @@ export function EntityGrid({
   openLabel = "Abrir",
   onDelete,
   deleteTitle = "Excluir",
-  deleteDescription = "Esta acao nao pode ser desfeita.",
+  deleteDescription = "Esta ação não pode ser desfeita.",
   extraActions,
 }: EntityGridProps) {
   return (
@@ -53,6 +51,23 @@ export function EntityGrid({
         <li key={item.id}>
           <Card className="h-full">
             <CardHeader>
+              {item.imageUrl !== undefined ? (
+                <div className="mb-3 flex aspect-video items-center justify-center overflow-hidden rounded-md border border-border/60 bg-muted/40">
+                  {item.imageUrl ? (
+                    <img
+                      src={item.imageUrl}
+                      alt=""
+                      loading="lazy"
+                      className="max-h-full max-w-full object-contain"
+                    />
+                  ) : (
+                    <span className="text-xs text-muted-foreground">
+                      Sem imagem
+                    </span>
+                  )}
+                </div>
+              ) : null}
+
               <CardTitle className="truncate text-base">{item.name}</CardTitle>
               {item.subtitle ? (
                 <p className="line-clamp-2 text-sm text-muted-foreground">
@@ -62,9 +77,12 @@ export function EntityGrid({
             </CardHeader>
 
             <CardContent className="flex flex-wrap items-center gap-2">
-              <Button size="sm" render={<Link to={linkTo(item.id)} />}>
+              <Link
+                to={linkTo(item.id)}
+                className={buttonVariants({ size: "sm" })}
+              >
                 {openLabel}
-              </Button>
+              </Link>
 
               {extraActions?.(item)}
 
@@ -98,7 +116,7 @@ export function EntityGrid({
               ) : null}
 
               {item.meta ? (
-                <span className="ml-auto text-xs text-muted-foreground">
+                <span className="ml-auto text-xs text-muted-foreground" title={item.metaTitle ?? undefined}>
                   {item.meta}
                 </span>
               ) : null}
@@ -121,11 +139,26 @@ export function CreateInline({
 }) {
   const [name, setName] = useState("");
   const [busy, setBusy] = useState(false);
+  const inputRef = useRef<HTMLInputElement>(null);
 
+  /**
+   * O botao continua habilitado mesmo sem nome.
+   *
+   * Desabilitado, ele nao explica por que nao funciona: quem chega na tela
+   * vazia ve um botao cinza e conclui que a funcao esta quebrada, em vez de
+   * entender que falta digitar. Habilitado, o clique responde — leva o foco
+   * ao campo e diz o que falta.
+   */
   async function handleSubmit(event: FormEvent) {
     event.preventDefault();
+    if (busy) return;
+
     const trimmed = name.trim();
-    if (busy || trimmed.length === 0) return;
+    if (trimmed.length === 0) {
+      inputRef.current?.focus();
+      toast.info(`Escreva um nome antes de usar "${label}".`);
+      return;
+    }
 
     setBusy(true);
     try {
@@ -139,6 +172,7 @@ export function CreateInline({
   return (
     <form className="flex gap-2" onSubmit={handleSubmit}>
       <Input
+        ref={inputRef}
         value={name}
         onChange={(event) => setName(event.target.value)}
         placeholder={placeholder}
@@ -146,20 +180,31 @@ export function CreateInline({
         className="w-56"
         aria-label={label}
       />
-      <Button type="submit" disabled={busy || name.trim().length === 0}>
+      <Button type="submit" disabled={busy}>
         {busy ? "Criando..." : label}
       </Button>
     </form>
   );
 }
 
-/** Data curta para o rodape dos cartoes. */
 export function formatUpdatedAt(value: string): string {
   const parsed = new Date(value);
-  if (Number.isNaN(parsed.getTime())) return "";
+  if (Number.isNaN(parsed.getTime())) return "Data indisponível";
 
-  return parsed.toLocaleDateString(undefined, {
+  const diffDays = Math.round((parsed.getTime() - Date.now()) / 86_400_000);
+  if (Math.abs(diffDays) <= 30) {
+    return new Intl.RelativeTimeFormat("pt-BR", { numeric: "auto" }).format(diffDays, "day");
+  }
+
+  return parsed.toLocaleDateString("pt-BR", {
     day: "2-digit",
     month: "short",
+    year: "numeric",
   });
+}
+
+export function formatUpdatedAtTitle(value: string): string | null {
+  const parsed = new Date(value);
+  if (Number.isNaN(parsed.getTime())) return null;
+  return parsed.toLocaleString("pt-BR", { dateStyle: "full", timeStyle: "short" });
 }

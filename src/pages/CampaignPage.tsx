@@ -1,7 +1,7 @@
 import { useCallback } from "react";
 import { Link, useParams } from "react-router-dom";
 import { toast } from "sonner";
-import { Button } from "@/components/ui/button";
+import { Button, buttonVariants } from "@/components/ui/button";
 import { ApiError } from "../api/client";
 import { getCampaign } from "../api/campaigns";
 import {
@@ -10,8 +10,8 @@ import {
   listTabletops,
 } from "../api/tabletops";
 import { useAsyncData } from "../hooks/useAsyncData";
-import { AppShell, StateMessage } from "./AppShell";
-import { CreateInline, EntityGrid, formatUpdatedAt } from "./EntityGrid";
+import { PageShell, StateMessage } from "./AppShell";
+import { CreateInline, EntityGrid, formatUpdatedAt, formatUpdatedAtTitle } from "./EntityGrid";
 
 function describe(error: unknown, fallback: string): string {
   return error instanceof ApiError ? error.message : fallback;
@@ -29,16 +29,20 @@ export function CampaignPage() {
   const items = tabletops.data ?? [];
 
   return (
-    <AppShell
+    <PageShell
       title={campaign.data?.name ?? "Campanha"}
+      breadcrumbs={[
+        { label: "Campanhas", to: "/dashboard" },
+        { label: campaign.data?.name ?? "Campanha" },
+      ]}
       description={
-        campaign.data?.description ?? "Mesas desta campanha. Cada mesa guarda as proprias cenas."
+        campaign.data?.description ?? "Mesas desta campanha. Cada mesa guarda as próprias cenas."
       }
       actions={
         <div className="flex flex-wrap items-center gap-2">
-          <Button variant="ghost" render={<Link to="/dashboard" />}>
+          <Link to="/dashboard" className={buttonVariants({ variant: "ghost" })}>
             Voltar
-          </Button>
+          </Link>
           <CreateInline
             label="Criar mesa"
             placeholder="Nome da mesa"
@@ -48,7 +52,7 @@ export function CampaignPage() {
                 tabletops.reload();
                 toast.success("Mesa criada.");
               } catch (cause) {
-                toast.error(describe(cause, "Nao foi possivel criar a mesa."));
+                toast.error(describe(cause, "Não foi possível criar a mesa."));
               }
             }}
           />
@@ -58,6 +62,10 @@ export function CampaignPage() {
       <StateMessage
         loading={tabletops.loading}
         error={tabletops.error ?? campaign.error}
+        onRetry={() => {
+          campaign.reload();
+          tabletops.reload();
+        }}
         empty={!tabletops.loading && !tabletops.error && items.length === 0}
         emptyMessage="Nenhuma mesa nesta campanha ainda."
       />
@@ -69,24 +77,25 @@ export function CampaignPage() {
             name: tabletop.name,
             subtitle:
               tabletop.snapshotUpdatedAt === null
-                ? "Ainda sem conteudo sincronizado"
+                ? "Ainda sem conteúdo sincronizado"
                 : null,
             meta: formatUpdatedAt(tabletop.updatedAt),
+            metaTitle: formatUpdatedAtTitle(tabletop.updatedAt),
           }))}
           linkTo={(tabletopId) => `/tabletop/${tabletopId}`}
           openLabel="Abrir mesa"
           deleteTitle="Excluir a mesa"
-          deleteDescription="Todas as cenas, tokens e objetos desta mesa serao perdidos."
+          deleteDescription="Todas as cenas, tokens e objetos desta mesa serão perdidos."
           extraActions={(item) => (
-            <Button
-              size="sm"
-              variant="outline"
-              render={
-                <Link to={`/tabletop/${item.id}/players`} target="_blank" />
-              }
+            <Link
+              to={`/tabletop/${item.id}/players`}
+              target="_blank"
+              rel="noopener noreferrer"
+              className={buttonVariants({ size: "sm", variant: "outline" })}
+              title="Use em um segundo monitor ou projetor; esta tela funciona neste navegador."
             >
-              Jogadores
-            </Button>
+              Abrir tela dos jogadores (2ª tela)
+            </Link>
           )}
           onDelete={(tabletopId) => {
             void deleteTabletop(tabletopId)
@@ -95,11 +104,11 @@ export function CampaignPage() {
                 toast.success("Mesa excluida.");
               })
               .catch((cause: unknown) => {
-                toast.error(describe(cause, "Nao foi possivel excluir a mesa."));
+                toast.error(describe(cause, "Não foi possível excluir a mesa."));
               });
           }}
         />
       ) : null}
-    </AppShell>
+    </PageShell>
   );
 }

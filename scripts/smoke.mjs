@@ -8,6 +8,7 @@ import { chromium } from "playwright-core";
 const root = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 const port = 4175;
 const url = `http://127.0.0.1:${port}`;
+const guestUrl = `${url}/guest`;
 const viteEntry = join(root, "node_modules", "vite", "bin", "vite.js");
 const chromeCandidates = [
   process.env.PLAYWRIGHT_CHROME_PATH,
@@ -214,7 +215,7 @@ async function waitForServer() {
         return;
       }
     } catch {
-      // The development server is still starting.
+
     }
     await new Promise((resolvePromise) => setTimeout(resolvePromise, 150));
   }
@@ -249,8 +250,14 @@ try {
     }
   });
 
-  await page.goto(url, { waitUntil: "networkidle" });
-  await page.getByRole("heading", { name: "Comece pelo mapa" }).waitFor();
+  await page.goto(url, { waitUntil: "domcontentloaded" });
+  await page.getByRole("heading", { name: "Sua história, visível na mesa." }).waitFor();
+  await page
+    .getByRole("button", { name: /Abrir uma mesa r[aá]pida/i })
+    .click();
+  await page.waitForURL(guestUrl);
+  await page.locator(".stage-host").waitFor();
+  await page.getByRole("navigation", { name: "Cenas da mesa" }).waitFor();
   await page.getByRole("button", { name: "Ocultar menus" }).click();
   await page.locator(".app-shell.menus-collapsed").waitFor();
   assert(
@@ -265,6 +272,11 @@ try {
   await page.getByRole("button", { name: "Mostrar menus" }).click();
   await page.locator(".app-shell:not(.menus-collapsed)").waitFor();
   await page.locator(".toolbar").waitFor();
+  await assertPanelDoesNotCoverStage(page, ".scene-tabs", "O menu de cenas");
+  assert(
+    (await page.locator(".scene-tabs-scroll").evaluate((element) => getComputedStyle(element).flexDirection)) === "column",
+    "O menu de cenas não ficou vertical no desktop.",
+  );
   const performanceButton = page.getByRole("button", {
     name: "Modo econômico",
     exact: true,
@@ -722,7 +734,10 @@ try {
     "O token foi desmarcado ao pressioná-lo para iniciar o arraste.",
   );
   const preciseTokenDrag = { x: 947, y: 583 };
-  const preciseTokenDragPoint = await worldPointOnScreen(page, preciseTokenDrag);
+  const preciseTokenDragPoint = await worldPointOnScreen(
+    page,
+    preciseTokenDrag,
+  );
   await page.mouse.move(preciseTokenDragPoint.x, preciseTokenDragPoint.y, {
     steps: 14,
   });
@@ -843,7 +858,9 @@ try {
         JSON.stringify(variantSources),
     "A biblioteca não preservou nem permitiu ampliar as variantes do token guardado.",
   );
-  await page.getByRole("button", { name: "Colocar na mesa", exact: true }).click();
+  await page
+    .getByRole("button", { name: "Colocar na mesa", exact: true })
+    .click();
   await playerPage.locator('.player-view[data-token-count="1"]').waitFor();
   await page.getByRole("heading", { name: "Investigador" }).waitFor();
   await page.getByRole("button", { name: "Aplicar variante 3" }).waitFor();
@@ -936,7 +953,9 @@ try {
   await page.getByRole("button", { name: "Adicionar cena" }).click();
   await playerPage.locator('.player-view[data-token-count="0"]').waitFor();
   await playerPage.locator('.player-view[data-object-count="0"]').waitFor();
+  await page.getByRole("tab", { name: "Cena 2", exact: true }).dblclick();
   await page.getByLabel("Nome da cena 2").fill("Masmorra");
+  await page.getByLabel("Nome da cena 2").press("Enter");
   await page.getByRole("button", { name: "Biblioteca", exact: true }).click();
   await page
     .getByRole("button", { name: "Colocar Investigador na mesa" })
@@ -944,10 +963,10 @@ try {
   await playerPage.locator('.player-view[data-token-count="1"]').waitFor();
   await page.getByRole("button", { name: "Excluir", exact: true }).click();
   await playerPage.locator('.player-view[data-token-count="0"]').waitFor();
-  await page.getByRole("button", { name: "Cena 1", exact: true }).click();
+  await page.getByRole("tab", { name: "Cena 1", exact: true }).click();
   await playerPage.locator('.player-view[data-token-count="1"]').waitFor();
   await playerPage.locator('.player-view[data-object-count="1"]').waitFor();
-  await page.getByLabel("Nome da cena 1").waitFor();
+  await page.getByRole("tab", { name: "Cena 1", exact: true }).waitFor();
   const playerScreenshot = join(tmpdir(), "mester-tabletop-players.png");
   await playerPage.screenshot({ path: playerScreenshot, fullPage: true });
 
@@ -1073,19 +1092,63 @@ try {
   const saved = await page.evaluate(
     () =>
       new Promise((resolvePromise, rejectPromise) => {
-        const request = indexedDB.open("things-of-the-mester", 1);
+        const request = indexedDB.open("things-of-the-mester");
         request.onerror = () => rejectPromise(request.error);
-        request.onsuccess = () => {
+        request.onsuccess = async () => {
           const database = request.result;
-          const transaction = database.transaction(
-            "tabletop-documents",
-            "readonly",
-          );
-          const read = transaction
-            .objectStore("tabletop-documents")
-            .get("active");
-          read.onerror = () => rejectPromise(read.error);
-          read.onsuccess = () => resolvePromise(read.result);
+          const readValue = (read) =>
+            new Promise((resolve, reject) => {
+              read.onerror = () => reject(read.error);
+              read.onsuccess = () => resolve(read.result);
+            });
+          try {
+            const metadataTransaction = database.transaction(
+              ["tabletop-document-meta", "tabletop-libraries"],
+              "readonly",
+            );
+            const [header, libraries] = await Promise.all([
+              readValue(
+                metadataTransaction
+                  .objectStore("tabletop-document-meta")
+                  .get("active"),
+              ),
+              readValue(
+                metadataTransaction
+                  .objectStore("tabletop-libraries")
+                  .get("active"),
+              ),
+            ]);
+            if (!header) {
+              resolvePromise(null);
+              return;
+            }
+            const sceneTransaction = database.transaction(
+              "tabletop-scenes",
+              "readonly",
+            );
+            const sceneStore = sceneTransaction.objectStore("tabletop-scenes");
+            const scenes = await Promise.all(
+              header.sceneIds.map((sceneId) =>
+                readValue(sceneStore.get(`active:${sceneId}`)),
+              ),
+            );
+            const activeScene = scenes.find(
+              (scene) => scene?.id === header.activeSceneId,
+            );
+            resolvePromise(
+              activeScene
+                ? {
+                    ...header,
+                    ...activeScene,
+                    scenes,
+                    tokenLibrary: libraries?.tokenLibrary ?? [],
+                    objectLibrary: libraries?.objectLibrary ?? [],
+                  }
+                : null,
+            );
+          } catch (error) {
+            rejectPromise(error);
+          }
         };
       }),
   );
@@ -1207,6 +1270,25 @@ try {
   await page.getByRole("button", { name: "Aplicar variante 1" }).waitFor();
   await page.getByRole("button", { name: "Aplicar variante 3" }).waitFor();
   await page.getByRole("button", { name: "Fechar propriedades" }).click();
+
+  await stageHost.focus();
+  await stageHost.press("Tab");
+  await page.waitForFunction(
+    () => Boolean(document.querySelector(".stage-host")?.getAttribute("data-keyboard-selected")),
+  );
+  const keyboardPositionBefore = await stageHost.getAttribute("data-keyboard-position");
+  await stageHost.press("ArrowRight");
+  await page.waitForFunction(
+    (before) =>
+      document.querySelector(".stage-host")?.getAttribute("data-keyboard-position") !== before,
+    keyboardPositionBefore,
+  );
+  await stageHost.press("Escape");
+  assert(
+    (await stageHost.getAttribute("data-keyboard-selected")) === "",
+    "O Escape não encerrou a seleção por teclado no canvas.",
+  );
+
   await page.getByRole("button", { name: "Mais opções" }).click();
   const menuScreenshot = join(tmpdir(), "mester-tabletop-menu.png");
   await page.screenshot({ path: menuScreenshot, fullPage: true });
@@ -1224,6 +1306,28 @@ try {
 
   const desktopScreenshot = join(tmpdir(), "mester-tabletop-desktop.png");
   await page.screenshot({ path: desktopScreenshot, fullPage: true });
+
+  for (const viewport of [
+    { width: 1024, height: 768, label: "tablet em paisagem" },
+    { width: 768, height: 1024, label: "tablet em retrato" },
+  ]) {
+    await page.setViewportSize({ width: viewport.width, height: viewport.height });
+    await page.reload({ waitUntil: "domcontentloaded" });
+    await page.locator('.stage-host[data-token-count="1"]').waitFor();
+    const tabletTokenPoint = await worldPointOnScreen(page, {
+      x: saved.tokens[0].x + 1,
+      y: saved.tokens[0].y,
+    });
+    await page.mouse.click(tabletTokenPoint.x, tabletTokenPoint.y);
+    await page.getByRole("heading", { name: "Investigador" }).waitFor();
+    await assertPanelDoesNotCoverStage(
+      page,
+      ".editor-right-rail",
+      `O painel no ${viewport.label}`,
+    );
+    await page.getByRole("button", { name: "Fechar propriedades" }).click();
+  }
+
   await page.setViewportSize({ width: 390, height: 844 });
   await page.reload({ waitUntil: "networkidle" });
   await page.locator('.stage-host[data-token-count="1"]').waitFor();
@@ -1242,21 +1346,21 @@ try {
   await page.evaluate(
     () =>
       new Promise((resolvePromise, rejectPromise) => {
-        const request = indexedDB.open("things-of-the-mester", 1);
+        const request = indexedDB.open("things-of-the-mester");
         request.onerror = () => rejectPromise(request.error);
         request.onsuccess = () => {
           const database = request.result;
           const transaction = database.transaction(
-            "tabletop-documents",
+            "tabletop-libraries",
             "readwrite",
           );
-          const store = transaction.objectStore("tabletop-documents");
+          const store = transaction.objectStore("tabletop-libraries");
           const read = store.get("active");
           read.onerror = () => rejectPromise(read.error);
           read.onsuccess = () => {
-            const document = read.result;
-            const template = document.tokenLibrary[0];
-            document.tokenLibrary = Array.from(
+            const libraries = read.result;
+            const template = libraries.tokenLibrary[0];
+            libraries.tokenLibrary = Array.from(
               { length: 1_000 },
               (_, index) => ({
                 ...template,
@@ -1266,7 +1370,7 @@ try {
                 variants: [],
               }),
             );
-            store.put(document, "active");
+            store.put(libraries, "active");
           };
           transaction.oncomplete = () => resolvePromise(undefined);
           transaction.onerror = () => rejectPromise(transaction.error);
@@ -1324,67 +1428,6 @@ try {
   assert(
     browserErrors.length === 0,
     `Erros no navegador:\n${browserErrors.join("\n")}`,
-  );
-
-  console.log(
-    JSON.stringify(
-      {
-        ok: true,
-        emptyScreenshot,
-        variantScreenshot,
-        inspectorScreenshot,
-        playerMonitorScreenshot,
-        playerScreenshot,
-        menuScreenshot,
-        dialogScreenshot,
-        desktopScreenshot,
-        mobileScreenshot,
-        denseLibraryScreenshot,
-        denseLibraryEditorScreenshot,
-        mountedLibraryCards,
-        checks: [
-          "render",
-          "cube menu collapse",
-          "background upload",
-          "animated GIF token canvas redraw",
-          "animated GIF remains active during token selection",
-          "token image variants",
-          "token transparency and mirroring",
-          "Pixi effects overlay and pointer passthrough",
-          "effect enable and disable switch",
-          "deferred effect color commit",
-          "ten additional Pixi effect renderers",
-          "positioned effects and live player sync",
-          "scene tabs and isolated content",
-          "reusable token library",
-          "reusable object library and scene placement",
-          "object resizing, layer ordering and visibility",
-          "live object dragging",
-          "live token dragging",
-          "free token placement independent of object grid snapping",
-          "dragging selected and unselected tokens",
-          "non-overlapping inspector and library panels",
-          "floating live player monitor",
-          "player-window cursor in player monitor",
-          "live player window",
-          "player view cover",
-          "right-button pan",
-          "distance and area measurement",
-          "live player measurement and fog previews",
-          "low-power rendering mode",
-          "rectangle and ellipse fog",
-          "shadcn menu and confirmation dialog",
-          "IndexedDB",
-          "reload",
-          "presentation",
-          "responsive",
-          "virtualized library with 1000 items",
-          "direct editing from a virtualized item",
-        ],
-      },
-      null,
-      2,
-    ),
   );
 } finally {
   await browser?.close();

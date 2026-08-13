@@ -1,7 +1,7 @@
-import { useState, type FormEvent } from "react";
+import { useRef, useState, type FormEvent } from "react";
 import { Link, useLocation, useNavigate } from "react-router-dom";
 import { toast } from "sonner";
-import { Button } from "@/components/ui/button";
+import { Button, buttonVariants } from "@/components/ui/button";
 import {
   Card,
   CardContent,
@@ -17,15 +17,10 @@ import { recoverMfa, verifyTotp } from "../api/auth";
 import { ApiError } from "../api/client";
 import type { RecoverResponse } from "../api/types";
 import { useAuth } from "../auth/AuthProvider";
+import { OtpField, type OtpFieldHandle } from "../components/OtpField";
 import { CenteredCard } from "./AppShell";
 import { TotpQrCode } from "./TotpQrCode";
 
-/**
- * Troca do autenticador com um codigo de recuperacao.
- *
- * Sao duas etapas na mesma tela: consumir o codigo para receber um segredo
- * novo e, em seguida, confirmar que o novo autenticador foi registrado.
- */
 export function RecoveryPage() {
   const location = useLocation();
   const navigate = useNavigate();
@@ -38,6 +33,9 @@ export function RecoveryPage() {
   const [enrollment, setEnrollment] = useState<RecoverResponse | null>(null);
   const [code, setCode] = useState("");
   const [busy, setBusy] = useState(false);
+  const [recoveryError, setRecoveryError] = useState<string | null>(null);
+  const [codeError, setCodeError] = useState<string | null>(null);
+  const otpRef = useRef<OtpFieldHandle>(null);
 
   async function handleRecover(event: FormEvent) {
     event.preventDefault();
@@ -46,12 +44,12 @@ export function RecoveryPage() {
     setBusy(true);
     try {
       setEnrollment(await recoverMfa(email, recoveryCode));
-      toast.success("Codigo aceito. Registre o novo autenticador.");
+      toast.success("Código aceito. Registre o novo autenticador.");
     } catch (error) {
-      toast.error(
+      setRecoveryError(
         error instanceof ApiError
           ? error.message
-          : "Nao foi possivel recuperar o acesso.",
+          : "Não foi possível recuperar o acesso.",
       );
     } finally {
       setBusy(false);
@@ -70,11 +68,12 @@ export function RecoveryPage() {
       void navigate("/dashboard", { replace: true });
     } catch (error) {
       setCode("");
-      toast.error(
+      setCodeError(
         error instanceof ApiError
           ? error.message
-          : "Nao foi possivel validar o codigo.",
+          : "Não foi possível validar o código.",
       );
+      window.requestAnimationFrame(() => otpRef.current?.focus());
     } finally {
       setBusy(false);
     }
@@ -87,8 +86,8 @@ export function RecoveryPage() {
           <CardTitle>Recuperar acesso</CardTitle>
           <CardDescription>
             {enrollment
-              ? "Escaneie o novo codigo e confirme com os seis digitos."
-              : "Informe o e-mail da conta e um dos codigos de recuperacao guardados no cadastro."}
+              ? "Escaneie o novo código e confirme com os seis dígitos."
+              : "Informe o e-mail da conta e um dos códigos de recuperação guardados no cadastro."}
           </CardDescription>
         </CardHeader>
 
@@ -101,28 +100,27 @@ export function RecoveryPage() {
               />
 
               <p className="text-center text-xs text-muted-foreground">
-                Restam {enrollment.remainingRecoveryCodes} codigos de
-                recuperacao.
+                Restam {enrollment.remainingRecoveryCodes} códigos de
+                recuperação.
               </p>
 
               <Separator />
 
               <form className="space-y-4" onSubmit={handleConfirm}>
-                <div className="space-y-2">
-                  <Label htmlFor="code">Codigo do novo autenticador</Label>
-                  <Input
-                    id="code"
-                    inputMode="numeric"
-                    autoComplete="one-time-code"
-                    maxLength={6}
-                    required
-                    value={code}
-                    onChange={(event) => setCode(event.target.value)}
-                    placeholder="000000"
-                  />
-                </div>
+                <OtpField
+                  ref={otpRef}
+                  id="recoveryTotp"
+                  label="Código do novo autenticador"
+                  value={code}
+                  error={codeError}
+                  disabled={busy}
+                  onChange={(next) => {
+                    setCode(next);
+                    if (codeError) setCodeError(null);
+                  }}
+                />
 
-                <Button type="submit" className="w-full" disabled={busy}>
+                <Button type="submit" className="w-full" disabled={busy || code.length !== 6}>
                   {busy ? "Confirmando..." : "Confirmar e entrar"}
                 </Button>
               </form>
@@ -143,33 +141,37 @@ export function RecoveryPage() {
               </div>
 
               <div className="space-y-2">
-                <Label htmlFor="recovery">Codigo de recuperacao</Label>
+                <Label htmlFor="recovery">Código de recuperação</Label>
                 <Input
                   id="recovery"
                   required
                   value={recoveryCode}
-                  onChange={(event) => setRecoveryCode(event.target.value)}
+                  aria-invalid={recoveryError ? true : undefined}
+                  aria-describedby={recoveryError ? "recoveryCodeError" : undefined}
+                  onChange={(event) => {
+                    setRecoveryCode(event.target.value);
+                    if (recoveryError) setRecoveryError(null);
+                  }}
                   placeholder="ABCD2345"
                   className="font-mono"
                 />
+                {recoveryError ? <p id="recoveryCodeError" className="field-error">{recoveryError}</p> : null}
               </div>
 
               <Button type="submit" className="w-full" disabled={busy}>
-                {busy ? "Verificando..." : "Usar codigo de recuperacao"}
+                {busy ? "Verificando…" : "Usar código de recuperação"}
               </Button>
             </form>
           )}
         </CardContent>
 
         <CardFooter>
-          <Button
-            variant="ghost"
-            size="sm"
-            className="w-full"
-            render={<Link to="/" />}
+          <Link
+            to="/"
+            className={buttonVariants({ variant: "ghost", size: "sm", className: "w-full" })}
           >
             Voltar
-          </Button>
+          </Link>
         </CardFooter>
       </Card>
     </CenteredCard>

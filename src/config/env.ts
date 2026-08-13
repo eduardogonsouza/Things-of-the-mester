@@ -1,12 +1,3 @@
-/**
- * Configuracao lida de `import.meta.env`.
- *
- * A ausencia de configuracao nao e um erro: o aplicativo nasceu local-first e
- * precisa continuar abrindo sem backend nenhum. Quando falta qualquer uma das
- * variaveis, `remoteEnabled` fica falso e a interface oferece somente o modo
- * convidado, sem tentar nenhuma chamada de rede.
- */
-
 function readString(value: unknown): string {
   return typeof value === "string" ? value.trim() : "";
 }

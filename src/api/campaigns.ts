@@ -28,7 +28,6 @@ export function updateCampaign(
   });
 }
 
-/** Remove tambem as mesas da campanha, por cascata no banco. */
 export function deleteCampaign(id: string): Promise<void> {
   return apiFetch<void>(`/campaigns/${id}`, { method: "DELETE" });
 }

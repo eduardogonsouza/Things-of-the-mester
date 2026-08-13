@@ -116,10 +116,7 @@ import {
   readJsonFile,
   safeFileName,
 } from "./files";
-import {
-  localTabletopStore,
-  type TabletopStore,
-} from "./stores/tabletopStore";
+import { localTabletopStore, type TabletopStore } from "./stores/tabletopStore";
 import { PlayerView } from "./PlayerView";
 import { usePerformanceMode } from "./usePerformanceMode";
 import {
@@ -237,8 +234,6 @@ function trimHistoryForMediaBudget(
   const retainedSources = documentImageSources(current);
   let retainedBytes = 0;
   for (const source of retainedSources) {
-    // Data URLs são ASCII, mas a estimativa de dois bytes por caractere também
-    // cobre engines que promovam a string para UTF-16.
     retainedBytes += source.length * 2;
   }
   if (retainedBytes > MAX_HISTORY_MEDIA_BYTES) {
@@ -1311,15 +1306,16 @@ function Inspector({
 }
 
 export interface EditorAppProps {
-  /**
-   * De onde a mesa e lida e para onde e gravada. O padrao mantem o
-   * comportamento anterior ao modo convidado: o documento unico da chave
-   * `active`.
-   */
   store?: TabletopStore;
+  topbarNavigation?: ReactNode;
+  topbarStatus?: ReactNode;
 }
 
-export function EditorApp({ store = localTabletopStore }: EditorAppProps = {}) {
+export function EditorApp({
+  store = localTabletopStore,
+  topbarNavigation,
+  topbarStatus,
+}: EditorAppProps = {}) {
   const initialDocument = useMemo(() => createInitialDocument(), []);
   const [tabletop, setTabletop] = useState<TabletopDocument>(initialDocument);
   const tabletopRef = useRef(tabletop);
@@ -1643,6 +1639,33 @@ export function EditorApp({ store = localTabletopStore }: EditorAppProps = {}) {
 
     return () => window.clearTimeout(timer);
   }, [flushPendingSave, hydrated, tabletop]);
+
+  useEffect(() => {
+    if (!hydrated) {
+      return;
+    }
+
+    const flushImmediately = () => {
+      store.flushSync?.(tabletopRef.current);
+
+      pendingSaveRef.current = tabletopRef.current;
+      void flushPendingSave();
+    };
+
+    const handleVisibilityChange = () => {
+      if (document.visibilityState === "hidden") {
+        flushImmediately();
+      }
+    };
+
+    document.addEventListener("visibilitychange", handleVisibilityChange);
+    window.addEventListener("pagehide", flushImmediately);
+
+    return () => {
+      document.removeEventListener("visibilitychange", handleVisibilityChange);
+      window.removeEventListener("pagehide", flushImmediately);
+    };
+  }, [flushPendingSave, hydrated]);
 
   useEffect(() => {
     if (!hydrated) {
@@ -3127,11 +3150,7 @@ export function EditorApp({ store = localTabletopStore }: EditorAppProps = {}) {
         return;
       }
       const num = parseInt(event.key, 10);
-      if (
-        num >= 1 &&
-        num <= MAX_TOKEN_IMAGE_VARIANTS &&
-        selectedTokenId
-      ) {
+      if (num >= 1 && num <= MAX_TOKEN_IMAGE_VARIANTS && selectedTokenId) {
         const token = tabletop.tokens.find((t) => t.id === selectedTokenId);
         if (token && token.variants.length >= num) {
           patchToken(
@@ -3153,7 +3172,9 @@ export function EditorApp({ store = localTabletopStore }: EditorAppProps = {}) {
         !presentation && (selectedToken || selectedObject || panel)
           ? " has-side-panel"
           : ""
-      }${menusCollapsed ? " menus-collapsed" : ""}`}
+      }${topbarNavigation ? " has-topbar-navigation" : ""}${
+        menusCollapsed ? " menus-collapsed" : ""
+      }`}
       onDragOver={(event) => {
         if (!presentation) {
           event.preventDefault();
@@ -3202,6 +3223,12 @@ export function EditorApp({ store = localTabletopStore }: EditorAppProps = {}) {
     >
       {!presentation ? (
         <header className="topbar">
+          {topbarNavigation ? (
+            <nav className="topbar-navigation" aria-label="Navegação da mesa">
+              {topbarNavigation}
+            </nav>
+          ) : null}
+
           <button
             type="button"
             className="brand"
@@ -3249,34 +3276,11 @@ export function EditorApp({ store = localTabletopStore }: EditorAppProps = {}) {
             </Badge>
           </div>
 
-          <div className="topbar-actions">
-            <div className="history-actions">
-              <Button
-                type="button"
-                variant="ghost"
-                size="icon"
-                className="icon-button"
-                aria-label="Desfazer"
-                title="Desfazer · Ctrl+Z"
-                disabled={!canUndo}
-                onClick={undo}
-              >
-                <UndoIcon size={18} />
-              </Button>
-              <Button
-                type="button"
-                variant="ghost"
-                size="icon"
-                className="icon-button"
-                aria-label="Refazer"
-                title="Refazer · Ctrl+Y"
-                disabled={!canRedo}
-                onClick={redo}
-              >
-                <RedoIcon size={18} />
-              </Button>
-            </div>
+          {topbarStatus ? (
+            <div className="topbar-status">{topbarStatus}</div>
+          ) : null}
 
+          <div className="topbar-actions">
             <Button
               type="button"
               variant="ghost"
@@ -3286,22 +3290,6 @@ export function EditorApp({ store = localTabletopStore }: EditorAppProps = {}) {
             >
               <FocusIcon size={17} />
               <span>Sincronizar Visão</span>
-            </Button>
-            <Button
-              type="button"
-              variant="ghost"
-              className={`top-action${performanceMode ? " is-active" : ""}`}
-              aria-label="Modo econômico"
-              aria-pressed={performanceMode}
-              title={
-                performanceMode
-                  ? "Desativar modo econômico"
-                  : "Ativar modo econômico"
-              }
-              onClick={() => setPerformanceMode(!performanceMode)}
-            >
-              <Sparkles size={17} />
-              <span>Modo econômico</span>
             </Button>
             <DropdownMenu open={moreOpen} onOpenChange={setMoreOpen}>
               <DropdownMenuTrigger
@@ -3318,6 +3306,53 @@ export function EditorApp({ store = localTabletopStore }: EditorAppProps = {}) {
                 <MoreIcon size={20} />
               </DropdownMenuTrigger>
               <DropdownMenuContent className="more-menu" align="end">
+                <DropdownMenuGroup>
+                  <DropdownMenuLabel className="more-menu-heading">
+                    <span>Edição rápida</span>
+                    <small>Histórico e visualização da mesa</small>
+                  </DropdownMenuLabel>
+                  <DropdownMenuItem disabled={!canUndo} onClick={undo}>
+                    <UndoIcon size={17} />
+                    <span>
+                      <b>Desfazer</b>
+                      <small>Ctrl+Z</small>
+                    </span>
+                  </DropdownMenuItem>
+                  <DropdownMenuItem disabled={!canRedo} onClick={redo}>
+                    <RedoIcon size={17} />
+                    <span>
+                      <b>Refazer</b>
+                      <small>Ctrl+Y</small>
+                    </span>
+                  </DropdownMenuItem>
+                  <DropdownMenuItem
+                    onClick={() => setSyncViewport(!syncViewport)}
+                  >
+                    <FocusIcon size={17} />
+                    <span>
+                      <b>
+                        {syncViewport
+                          ? "Desativar visão sincronizada"
+                          : "Sincronizar visão"}
+                      </b>
+                      <small>Compartilhar o enquadramento com jogadores</small>
+                    </span>
+                  </DropdownMenuItem>
+                  <DropdownMenuItem
+                    onClick={() => setPerformanceMode(!performanceMode)}
+                  >
+                    <Sparkles size={17} />
+                    <span>
+                      <b>
+                        {performanceMode
+                          ? "Desativar modo econômico"
+                          : "Ativar modo econômico"}
+                      </b>
+                      <small>Reduzir animações e uso gráfico</small>
+                    </span>
+                  </DropdownMenuItem>
+                </DropdownMenuGroup>
+                <DropdownMenuSeparator />
                 <DropdownMenuGroup>
                   <DropdownMenuLabel className="more-menu-heading">
                     <span>Ações da mesa</span>
@@ -4152,4 +4187,3 @@ export function EditorApp({ store = localTabletopStore }: EditorAppProps = {}) {
     </div>
   );
 }
-

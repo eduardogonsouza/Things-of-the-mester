@@ -1,6 +1,5 @@
 import { useState, type FormEvent } from "react";
-import { useNavigate } from "react-router-dom";
-import { toast } from "sonner";
+import { useLocation, useNavigate } from "react-router-dom";
 import { Button } from "@/components/ui/button";
 import {
   Card,
@@ -8,64 +7,50 @@ import {
   CardDescription,
   CardFooter,
   CardHeader,
-  CardTitle,
 } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Separator } from "@/components/ui/separator";
 import { login, register } from "../api/auth";
 import { ApiError } from "../api/client";
+import { LogoMark } from "../components/Icons";
 import { env } from "../config/env";
 import { CenteredCard } from "./AppShell";
 
-/**
- * Entrada do aplicativo.
- *
- * O e-mail e apenas o identificador da conta: nenhuma mensagem e enviada para
- * ele em momento algum. Quem prova a identidade e o codigo do autenticador, na
- * tela seguinte.
- */
 export function LoginPage() {
   const navigate = useNavigate();
+  const location = useLocation();
+  const requestedPath = (location.state as { from?: string } | null)?.from;
   const [email, setEmail] = useState("");
   const [busy, setBusy] = useState<"login" | "register" | null>(null);
+  const [formError, setFormError] = useState<string | null>(null);
 
-  async function handleLogin(event: FormEvent) {
+  async function handleAuth(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     if (busy) return;
-
-    setBusy("login");
+    const submitter = (event.nativeEvent as SubmitEvent).submitter as HTMLButtonElement | null;
+    const action = submitter?.value === "register" ? "register" : "login";
+    setBusy(action);
+    setFormError(null);
     try {
-      // A resposta e igual para conta existente ou nao, entao seguir para o
-      // desafio nao significa que o e-mail esta cadastrado.
-      await login(email);
-      void navigate("/auth/totp-challenge", { state: { email } });
+      if (action === "register") {
+        const enrollment = await register(email.trim());
+        void navigate("/auth/totp-setup?step=scan", {
+          state: { email: email.trim(), enrollment, from: requestedPath },
+        });
+      } else {
+        await login(email.trim());
+        void navigate("/auth/totp-challenge", {
+          state: { email: email.trim(), from: requestedPath },
+        });
+      }
     } catch (error) {
-      toast.error(
+      setFormError(
         error instanceof ApiError
           ? error.message
-          : "Nao foi possivel iniciar a entrada.",
-      );
-    } finally {
-      setBusy(null);
-    }
-  }
-
-  async function handleRegister() {
-    if (busy || email.trim().length === 0) {
-      toast.error("Informe o e-mail para criar a conta.");
-      return;
-    }
-
-    setBusy("register");
-    try {
-      const enrollment = await register(email);
-      void navigate("/auth/totp-setup", { state: { email, enrollment } });
-    } catch (error) {
-      toast.error(
-        error instanceof ApiError
-          ? error.message
-          : "Nao foi possivel criar a conta.",
+          : action === "register"
+            ? "Não foi possível criar a conta. Tente novamente."
+            : "Não foi possível iniciar a entrada. Tente novamente.",
       );
     } finally {
       setBusy(null);
@@ -74,66 +59,77 @@ export function LoginPage() {
 
   return (
     <CenteredCard>
-      <Card>
-        <CardHeader>
-          <CardTitle>Mester Tabletop</CardTitle>
-          <CardDescription>
-            {env.remoteEnabled
-              ? "Informe o e-mail da conta. A confirmacao acontece pelo aplicativo autenticador; nenhuma mensagem e enviada por e-mail."
-              : "Este aplicativo esta configurado apenas para uso local."}
-          </CardDescription>
-        </CardHeader>
+      <div className="login-layout">
+        <section className="login-brand" aria-labelledby="login-brand-title">
+          <div className="login-logo"><LogoMark size={34} /></div>
+          <p className="eyebrow">MESTER TABLETOP</p>
+          <h1 id="login-brand-title">Sua história, visível na mesa.</h1>
+          <p>Prepare mapas, organize tokens e revele a aventura no ritmo do grupo — tudo em uma interface focada no jogo.</p>
+          <ul>
+            <li>Editor visual com cenas e névoa de guerra</li>
+            <li>Tela separada para monitor ou projetor</li>
+            <li>Modo local disponível sem cadastro</li>
+          </ul>
+        </section>
 
-        {env.remoteEnabled ? (
-          <>
-            <CardContent>
-              <form className="space-y-4" onSubmit={handleLogin}>
-                <div className="space-y-2">
-                  <Label htmlFor="email">E-mail</Label>
-                  <Input
-                    id="email"
-                    type="email"
-                    autoComplete="username"
-                    required
-                    value={email}
-                    onChange={(event) => setEmail(event.target.value)}
-                    placeholder="mestre@exemplo.com"
-                  />
-                </div>
+        <Card className="login-card">
+          <CardHeader>
+            <p className="eyebrow">ACESSO DO MESTRE</p>
+            <h2 className="auth-card-title">Entre na sua conta</h2>
+            <CardDescription>
+              {env.remoteEnabled
+                ? "Use seu e-mail e confirme a entrada pelo aplicativo autenticador. Nenhuma mensagem é enviada por e-mail."
+                : "Este aplicativo está configurado apenas para uso local."}
+            </CardDescription>
+          </CardHeader>
 
-                <div className="flex flex-col gap-2">
-                  <Button type="submit" disabled={busy !== null}>
-                    {busy === "login" ? "Entrando..." : "Entrar"}
-                  </Button>
-                  <Button
-                    type="button"
-                    variant="outline"
-                    disabled={busy !== null}
-                    onClick={() => void handleRegister()}
-                  >
-                    {busy === "register" ? "Criando..." : "Criar conta"}
-                  </Button>
-                </div>
-              </form>
-            </CardContent>
+          {env.remoteEnabled ? (
+            <>
+              <CardContent>
+                <form className="space-y-4" onSubmit={handleAuth} noValidate={false}>
+                  <div className="space-y-2">
+                    <Label htmlFor="email">E-mail</Label>
+                    <Input
+                      id="email"
+                      type="email"
+                      autoComplete="username"
+                      required
+                      value={email}
+                      aria-invalid={formError ? true : undefined}
+                      aria-describedby={formError ? "loginError" : undefined}
+                      onChange={(event) => {
+                        setEmail(event.target.value);
+                        if (formError) setFormError(null);
+                      }}
+                      placeholder="mestre@exemplo.com"
+                    />
+                    {formError ? <p id="loginError" className="field-error" role="alert">{formError}</p> : null}
+                  </div>
 
-            <Separator />
-          </>
-        ) : null}
+                  <div className="flex flex-col gap-2">
+                    <Button type="submit" value="login" disabled={busy !== null}>
+                      {busy === "login" ? "Entrando…" : "Entrar"}
+                    </Button>
+                    <Button type="submit" value="register" variant="outline" disabled={busy !== null}>
+                      {busy === "register" ? "Criando…" : "Criar conta"}
+                    </Button>
+                  </div>
+                </form>
+              </CardContent>
+              <Separator />
+            </>
+          ) : null}
 
-        <CardFooter className="flex-col items-stretch gap-3 pt-6">
-          <Button
-            variant={env.remoteEnabled ? "ghost" : "default"}
-            onClick={() => void navigate("/guest")}
-          >
-            Abrir uma mesa rapida
-          </Button>
-          <p className="text-center text-xs text-muted-foreground">
-            Vai direto para a mesa, sem cadastro. Uma mesa so, guardada apenas
-            neste navegador e disponivel sem conexao.
-          </p>
-        </CardFooter>
-      </Card>
+          <CardFooter className="flex-col items-stretch gap-3 pt-6">
+            <Button variant={env.remoteEnabled ? "ghost" : "default"} onClick={() => void navigate("/guest")}>
+              Abrir uma mesa rápida
+            </Button>
+            <p className="text-center text-ui-xs text-text-secondary">
+              Sem cadastro: uma mesa guardada apenas neste navegador e disponível sem conexão.
+            </p>
+          </CardFooter>
+        </Card>
+      </div>
     </CenteredCard>
   );
 }

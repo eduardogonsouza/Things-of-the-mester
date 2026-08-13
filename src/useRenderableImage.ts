@@ -1,10 +1,17 @@
 import { useEffect, useRef, useState } from "react";
-import {
-  decompressFrame,
-  parseGIF,
-  type ParsedFrame,
-} from "gifuct-js";
 
+import {
+  decodeGifFrames,
+  type DecodedGifFramePayload,
+  type DecodedGifPayload,
+  type GifDecodeWorkerRequest,
+  type GifDecodeWorkerResponse,
+} from "./assets/gifDecoder";
+import {
+  getLocalImageAssetOriginalBlob,
+  isLocalAssetUri,
+} from "./assets/localAssetRegistry";
+import { useDocumentVisible } from "./assets/useDocumentVisible";
 import { isGifImageSource } from "./files";
 import { useLoadedImage } from "./useLoadedImage";
 
@@ -26,12 +33,12 @@ interface AnimatedImageEntry {
 }
 
 interface DecodedGifFrame {
-  frame: ParsedFrame;
+  frame: Omit<DecodedGifFramePayload, "patch">;
   imageData: ImageData;
 }
 
-const MAX_FALLBACK_GIF_BYTES = 96 * 1024 * 1024;
-const MAX_TOTAL_FALLBACK_GIF_BYTES = 192 * 1024 * 1024;
+export const MAX_FALLBACK_GIF_BYTES = 96 * 1024 * 1024;
+export const MAX_TOTAL_FALLBACK_GIF_BYTES = 192 * 1024 * 1024;
 const animatedImageCache = new Map<string, AnimatedImageEntry>();
 let fallbackGifBytesInUse = 0;
 
@@ -58,7 +65,14 @@ function publishFrame(entry: AnimatedImageEntry, frameIndex: number): void {
   }
 }
 
-async function readDataUrl(source: string): Promise<ArrayBuffer> {
+async function readAnimatedSource(source: string): Promise<ArrayBuffer> {
+  if (isLocalAssetUri(source)) {
+    const blob = await getLocalImageAssetOriginalBlob(source);
+    if (!blob) {
+      throw new Error("O asset local do GIF não está disponível.");
+    }
+    return blob.arrayBuffer();
+  }
   const response = await fetch(source);
   if (!response.ok) {
     throw new Error("Não foi possível abrir o GIF.");
@@ -78,19 +92,28 @@ async function startWebCodecsPlayback(
   entry: AnimatedImageEntry,
   data: ArrayBuffer,
 ): Promise<boolean> {
-  if (
-    typeof globalThis.ImageDecoder !== "function" ||
-    !(await globalThis.ImageDecoder.isTypeSupported("image/gif")) ||
-    !entry.active
-  ) {
+  if (typeof globalThis.ImageDecoder !== "function" || !entry.active) {
     return false;
   }
 
-  const decoder = new ImageDecoder({
-    data,
-    type: "image/gif",
-    preferAnimation: true,
-  });
+  try {
+    if (!(await globalThis.ImageDecoder.isTypeSupported("image/gif"))) {
+      return false;
+    }
+  } catch {
+    return false;
+  }
+
+  let decoder: ImageDecoder;
+  try {
+    decoder = new ImageDecoder({
+      data,
+      type: "image/gif",
+      preferAnimation: true,
+    });
+  } catch {
+    return false;
+  }
   let stopped = false;
   let timer: number | null = null;
   entry.cleanupPlayback = () => {
@@ -171,102 +194,149 @@ async function startWebCodecsPlayback(
   }
 }
 
-function decodedGifSize(parsed: ReturnType<typeof parseGIF>): number {
-  let bytes = 0;
-  for (const frame of parsed.frames) {
-    if ("image" in frame) {
-      bytes += frame.image.descriptor.width * frame.image.descriptor.height * 4;
-    }
-  }
-  return bytes;
-}
-
-function decompressedFrames(
-  parsed: ReturnType<typeof parseGIF>,
-): DecodedGifFrame[] {
-  const frames: DecodedGifFrame[] = [];
-  for (const sourceFrame of parsed.frames) {
-    if (!("image" in sourceFrame)) {
-      continue;
-    }
-
-    const frame = decompressFrame(sourceFrame, parsed.gct, true);
-    // `pixels` is an intermediate array of JS numbers. The RGBA patch is all
-    // that playback needs and is four to eight times smaller in practice.
-    frame.pixels = [];
-    const patch = new Uint8ClampedArray(frame.patch.length);
-    patch.set(frame.patch);
-    frame.patch = patch;
-    frames.push({
-      frame,
-      imageData: new ImageData(patch, frame.dims.width, frame.dims.height),
-    });
-  }
-  return frames;
+function materializeFrames(payload: DecodedGifPayload): DecodedGifFrame[] {
+  return payload.frames.map(({ patch, ...frame }) => ({
+    frame,
+    imageData: new ImageData(
+      new Uint8ClampedArray(patch),
+      frame.dims.width,
+      frame.dims.height,
+    ),
+  }));
 }
 
 function drawStaticFallback(
   entry: AnimatedImageEntry,
-  parsed: ReturnType<typeof parseGIF>,
+  payload: DecodedGifPayload,
 ): void {
-  const sourceFrame = parsed.frames.find((frame) => "image" in frame);
-  if (!sourceFrame || !("image" in sourceFrame)) {
+  const decodedFrame = materializeFrames(payload)[0];
+  if (!decodedFrame) {
     throw new Error("O GIF não contém quadros válidos.");
   }
-
-  const frame = decompressFrame(sourceFrame, parsed.gct, true);
-  frame.pixels = [];
-  const patch = new Uint8ClampedArray(frame.patch.length);
-  patch.set(frame.patch);
-  frame.patch = patch;
-  entry.canvas.width = parsed.lsd.width;
-  entry.canvas.height = parsed.lsd.height;
+  entry.canvas.width = payload.width;
+  entry.canvas.height = payload.height;
   const context = entry.canvas.getContext("2d");
   if (!context) {
     throw new Error("O navegador não conseguiu renderizar o GIF.");
   }
+  const frame = decodedFrame.frame;
   context.putImageData(
-    new ImageData(patch, frame.dims.width, frame.dims.height),
+    decodedFrame.imageData,
     frame.dims.left,
     frame.dims.top,
   );
   publishFrame(entry, 0);
 }
 
-function startGifuctPlayback(
+async function decodeGifOffMainThread(
   entry: AnimatedImageEntry,
   data: ArrayBuffer,
-): void {
-  const parsed = parseGIF(data);
-  const estimatedBytes = decodedGifSize(parsed);
+  maxDecodedBytes: number,
+): Promise<DecodedGifPayload> {
+  if (typeof Worker !== "function") {
+    return decodeGifFrames(data, maxDecodedBytes);
+  }
+
+  let workerReportedDecodeFailure = false;
+  try {
+    const worker = new Worker(
+      new URL("./assets/gifDecode.worker.ts", import.meta.url),
+      { type: "module", name: "tabletop-gif-decoder" },
+    );
+    let rejectPending: ((error: Error) => void) | null = null;
+    const cleanup = () => {
+      worker.terminate();
+      rejectPending?.(new Error("A decodificação do GIF foi cancelada."));
+      rejectPending = null;
+    };
+    entry.cleanupPlayback = cleanup;
+
+    try {
+      return await new Promise<DecodedGifPayload>((resolve, reject) => {
+        rejectPending = reject;
+        worker.onmessage = (event: MessageEvent<GifDecodeWorkerResponse>) => {
+          rejectPending = null;
+          worker.terminate();
+          if (event.data.ok) {
+            resolve(event.data.payload);
+          } else {
+            workerReportedDecodeFailure = true;
+            reject(new Error(event.data.error));
+          }
+        };
+        worker.onerror = () => {
+          rejectPending = null;
+          worker.terminate();
+          reject(new Error("O worker não conseguiu decodificar o GIF."));
+        };
+        const workerData = data.slice(0);
+        const request: GifDecodeWorkerRequest = {
+          data: workerData,
+          maxDecodedBytes,
+        };
+        worker.postMessage(request, [workerData]);
+      });
+    } finally {
+      if (entry.cleanupPlayback === cleanup) {
+        entry.cleanupPlayback = null;
+      }
+    }
+  } catch (error) {
+    if (!entry.active) {
+      throw new Error("A decodificação do GIF foi cancelada.");
+    }
+    if (workerReportedDecodeFailure) {
+      throw error;
+    }
+    return decodeGifFrames(data, maxDecodedBytes);
+  }
+}
+
+async function startGifuctPlayback(
+  entry: AnimatedImageEntry,
+  data: ArrayBuffer,
+): Promise<void> {
+  const maxDecodedBytes = Math.min(
+    MAX_FALLBACK_GIF_BYTES,
+    Math.max(0, MAX_TOTAL_FALLBACK_GIF_BYTES - fallbackGifBytesInUse),
+  );
+  const payload = await decodeGifOffMainThread(
+    entry,
+    data,
+    maxDecodedBytes,
+  );
+  if (!entry.active) {
+    return;
+  }
   if (
-    estimatedBytes > MAX_FALLBACK_GIF_BYTES ||
-    fallbackGifBytesInUse + estimatedBytes > MAX_TOTAL_FALLBACK_GIF_BYTES
+    payload.staticOnly ||
+    fallbackGifBytesInUse + payload.decodedBytes >
+      MAX_TOTAL_FALLBACK_GIF_BYTES
   ) {
-    drawStaticFallback(entry, parsed);
+    drawStaticFallback(entry, payload);
     return;
   }
 
-  const frames = decompressedFrames(parsed);
+  const frames = materializeFrames(payload);
   if (frames.length === 0) {
     throw new Error("O GIF não contém quadros válidos.");
   }
 
-  fallbackGifBytesInUse += estimatedBytes;
-  entry.canvas.width = parsed.lsd.width;
-  entry.canvas.height = parsed.lsd.height;
+  fallbackGifBytesInUse += payload.decodedBytes;
+  entry.canvas.width = payload.width;
+  entry.canvas.height = payload.height;
   const context = entry.canvas.getContext("2d");
   const patchCanvas = document.createElement("canvas");
   const patchContext = patchCanvas.getContext("2d");
   if (!context || !patchContext) {
-    fallbackGifBytesInUse -= estimatedBytes;
+    fallbackGifBytesInUse -= payload.decodedBytes;
     throw new Error("O navegador não conseguiu renderizar o GIF.");
   }
 
   let stopped = false;
   let timer: number | null = null;
   let frameIndex = 0;
-  let previousFrame: ParsedFrame | null = null;
+  let previousFrame: DecodedGifFrame["frame"] | null = null;
   let restoreSnapshot: ImageData | null = null;
   entry.cleanupPlayback = () => {
     stopped = true;
@@ -275,7 +345,7 @@ function startGifuctPlayback(
     }
     fallbackGifBytesInUse = Math.max(
       0,
-      fallbackGifBytesInUse - estimatedBytes,
+      fallbackGifBytesInUse - payload.decodedBytes,
     );
     entry.canvas.width = 0;
     entry.canvas.height = 0;
@@ -336,7 +406,7 @@ function startGifuctPlayback(
 
 async function startAnimatedImage(entry: AnimatedImageEntry): Promise<void> {
   try {
-    const data = await readDataUrl(entry.source);
+    const data = await readAnimatedSource(entry.source);
     if (!entry.active) {
       return;
     }
@@ -344,7 +414,7 @@ async function startAnimatedImage(entry: AnimatedImageEntry): Promise<void> {
       return;
     }
     if (entry.active) {
-      startGifuctPlayback(entry, data);
+      await startGifuctPlayback(entry, data);
     }
   } catch (error) {
     if (entry.active) {
@@ -410,13 +480,28 @@ function acquireAnimatedImage(
   };
 }
 
+export interface RenderableImageOptions {
+  active?: boolean;
+  suspendWhenDocumentHidden?: boolean;
+  desiredMaxEdge?: number;
+}
+
 export function useRenderableImage(
   source: string | null,
   onFrame?: (image: RenderableImage, frameIndex: number) => void,
   maxFrameRate = 60,
+  options: RenderableImageOptions = {},
 ): RenderableImage | null {
   const animatedGif = isGifImageSource(source);
-  const staticImage = useLoadedImage(animatedGif ? null : source);
+  const documentVisible = useDocumentVisible(
+    options.suspendWhenDocumentHidden ?? true,
+  );
+  const active = (options.active ?? true) && documentVisible;
+  const staticImage = useLoadedImage(animatedGif ? null : source, {
+    active,
+    desiredMaxEdge: options.desiredMaxEdge,
+    suspendWhenDocumentHidden: false,
+  });
   const [gifCanvas, setGifCanvas] = useState<HTMLCanvasElement | null>(null);
   const onFrameRef = useRef(onFrame);
 
@@ -426,7 +511,7 @@ export function useRenderableImage(
 
   useEffect(() => {
     setGifCanvas(null);
-    if (!source || !animatedGif) {
+    if (!source || !animatedGif || !active) {
       return;
     }
 
@@ -438,7 +523,19 @@ export function useRenderableImage(
       }
       onFrameRef.current?.(canvas, frameIndex);
     });
-  }, [animatedGif, maxFrameRate, source]);
+  }, [active, animatedGif, maxFrameRate, source]);
 
   return animatedGif ? gifCanvas : staticImage;
+}
+
+export function getAnimatedImageCacheStats(): {
+  entries: number;
+  decodedFallbackBytes: number;
+  budgetBytes: number;
+} {
+  return {
+    entries: animatedImageCache.size,
+    decodedFallbackBytes: fallbackGifBytesInUse,
+    budgetBytes: MAX_TOTAL_FALLBACK_GIF_BYTES,
+  };
 }

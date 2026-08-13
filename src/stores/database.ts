@@ -1,34 +1,16 @@
-/**
- * Dono unico da conexao com o IndexedDB.
- *
- * Antes, `storage.ts` abria o banco por conta propria na versao 1. Com a copia
- * local das mesas da nuvem surgiu um object store novo, e duas partes do
- * codigo abrindo o mesmo banco em versoes diferentes travam uma a outra: quem
- * chega depois com versao maior fica bloqueado, e quem chega depois com versao
- * menor recebe erro. Por isso a abertura passou a viver aqui.
- */
-
 const DATABASE_NAME = "things-of-the-mester";
-const DATABASE_VERSION = 2;
+const DATABASE_VERSION = 4;
 
-/**
- * Mesa local unica.
- *
- * E o mesmo store das versoes anteriores, e continua sendo a mesa do modo
- * convidado. Nada precisa ser migrado: quem ja usava o aplicativo encontra a
- * propria mesa ao entrar como convidado.
- */
 export const LOCAL_DOCUMENT_STORE = "tabletop-documents";
 export const LOCAL_ACTIVE_KEY = "active";
+export const LOCAL_DOCUMENT_META_STORE = "tabletop-document-meta";
+export const LOCAL_SCENE_STORE = "tabletop-scenes";
+export const LOCAL_LIBRARY_STORE = "tabletop-libraries";
 
-/**
- * Copia local das mesas da nuvem.
- *
- * O editor sempre escreve aqui, nunca direto na rede. A sincronizacao le desta
- * copia no momento que escolher, que e o que mantem a promessa de nao enviar
- * cada movimento para o servidor.
- */
 export const REMOTE_TABLETOP_STORE = "remote-tabletops";
+export const REMOTE_TABLETOP_META_STORE = "remote-tabletop-meta";
+export const REMOTE_TABLETOP_SCENE_STORE = "remote-tabletop-scenes";
+export const REMOTE_TABLETOP_LIBRARY_STORE = "remote-tabletop-libraries";
 
 let databasePromise: Promise<IDBDatabase> | null = null;
 
@@ -50,8 +32,33 @@ export function openDatabase(): Promise<IDBDatabase> {
       if (!database.objectStoreNames.contains(LOCAL_DOCUMENT_STORE)) {
         database.createObjectStore(LOCAL_DOCUMENT_STORE);
       }
+      if (!database.objectStoreNames.contains(LOCAL_DOCUMENT_META_STORE)) {
+        database.createObjectStore(LOCAL_DOCUMENT_META_STORE);
+      }
+      if (!database.objectStoreNames.contains(LOCAL_SCENE_STORE)) {
+        database.createObjectStore(LOCAL_SCENE_STORE);
+      }
+      if (!database.objectStoreNames.contains(LOCAL_LIBRARY_STORE)) {
+        database.createObjectStore(LOCAL_LIBRARY_STORE);
+      }
       if (!database.objectStoreNames.contains(REMOTE_TABLETOP_STORE)) {
         database.createObjectStore(REMOTE_TABLETOP_STORE, { keyPath: "id" });
+      }
+      if (!database.objectStoreNames.contains(REMOTE_TABLETOP_META_STORE)) {
+        database.createObjectStore(REMOTE_TABLETOP_META_STORE, {
+          keyPath: "id",
+        });
+      }
+      if (!database.objectStoreNames.contains(REMOTE_TABLETOP_SCENE_STORE)) {
+        const scenes = database.createObjectStore(REMOTE_TABLETOP_SCENE_STORE, {
+          keyPath: "key",
+        });
+        scenes.createIndex("tabletopId", "tabletopId", { unique: false });
+      }
+      if (!database.objectStoreNames.contains(REMOTE_TABLETOP_LIBRARY_STORE)) {
+        database.createObjectStore(REMOTE_TABLETOP_LIBRARY_STORE, {
+          keyPath: "id",
+        });
       }
     };
 

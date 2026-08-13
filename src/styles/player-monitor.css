@@ -201,3 +201,31 @@
     width: min(290px, calc(100vw - 16px));
   }
 }
+
+.canvas-area,
+.stage-host,
+.player-monitor-preview {
+  isolation: isolate;
+}
+
+.player-monitor-preview {
+  contain: layout paint;
+}
+
+.app-shell.is-interacting .zoom-controls,
+.app-shell.is-interacting .brush-control,
+.app-shell.is-interacting .canvas-status,
+.app-shell.is-interacting .exit-presentation,
+.app-shell.is-interacting .scene-tabs-scroll,
+.app-shell.is-interacting .scene-tabs-list,
+.app-shell.is-interacting .scene-tabs-actions {
+  background: rgba(13, 18, 28, 0.98);
+  box-shadow: 0 4px 16px rgba(0, 0, 0, 0.28);
+  backdrop-filter: none;
+  -webkit-backdrop-filter: none;
+  transition: none;
+}
+
+.stage-host.is-interacting .pixi-effects-overlay canvas {
+  image-rendering: auto;
+}

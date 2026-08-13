@@ -1,4 +1,10 @@
 import { Button } from "@/components/ui/button";
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuTrigger,
+} from "@/components/ui/dropdown-menu";
 import { Label } from "@/components/ui/label";
 import { ScrollArea } from "@/components/ui/scroll-area";
 import { Slider } from "@/components/ui/slider";
@@ -171,26 +177,6 @@ export function EffectsPanel({
 }: EffectsPanelProps) {
   const atLimit = effects.length >= MAX_EFFECTS_PER_SCENE;
   const [addMenuOpen, setAddMenuOpen] = useState(false);
-  const addMenuRef = useRef<HTMLDivElement | null>(null);
-
-  useEffect(() => {
-    if (!addMenuOpen) return;
-
-    const closeOnPointerDown = (event: PointerEvent) => {
-      if (!addMenuRef.current?.contains(event.target as Node)) {
-        setAddMenuOpen(false);
-      }
-    };
-    const closeOnEscape = (event: KeyboardEvent) => {
-      if (event.key === "Escape") setAddMenuOpen(false);
-    };
-    document.addEventListener("pointerdown", closeOnPointerDown);
-    document.addEventListener("keydown", closeOnEscape);
-    return () => {
-      document.removeEventListener("pointerdown", closeOnPointerDown);
-      document.removeEventListener("keydown", closeOnEscape);
-    };
-  }, [addMenuOpen]);
 
   return (
     <aside className="inspector effects-panel" aria-label="Efeitos visuais">
@@ -212,53 +198,36 @@ export function EffectsPanel({
       </header>
 
       <div className="effects-add-row">
-        <div ref={addMenuRef} className="effects-add-picker">
-          <Button
-            type="button"
-            variant="outline"
-            className="effects-add-button"
-            aria-label="Adicionar efeito"
+        <DropdownMenu open={addMenuOpen} onOpenChange={setAddMenuOpen}>
+          <DropdownMenuTrigger
             disabled={atLimit}
-            aria-expanded={addMenuOpen}
-            aria-haspopup="menu"
-            onClick={() => setAddMenuOpen((open) => !open)}
+            render={
+              <Button
+                type="button"
+                variant="outline"
+                className="effects-add-button"
+                aria-label="Adicionar efeito"
+              />
+            }
           >
             <Plus size={16} />
             <span>Adicionar efeito</span>
-            <ChevronDown
-              size={15}
-              className="effects-add-chevron"
-              aria-hidden="true"
-            />
-          </Button>
-          {addMenuOpen ? (
-            <div className="effects-add-menu" role="menu">
-              {EFFECT_OPTIONS.map((option) => {
-                const EffectIcon = option.icon;
-                return (
-                  <button
-                    key={option.type}
-                    type="button"
-                    role="menuitem"
-                    className="effects-add-option"
-                    onClick={() => {
-                      onAdd(option.type);
-                      setAddMenuOpen(false);
-                    }}
-                  >
-                    <span className="effect-option-icon" aria-hidden="true">
-                      <EffectIcon size={18} strokeWidth={1.8} />
-                    </span>
-                    <span>
-                      <b>{option.label}</b>
-                      <small>{option.description}</small>
-                    </span>
-                  </button>
-                );
-              })}
-            </div>
-          ) : null}
-        </div>
+            <ChevronDown size={15} className="effects-add-chevron" aria-hidden="true" />
+          </DropdownMenuTrigger>
+          <DropdownMenuContent className="effects-add-menu" align="start">
+            {EFFECT_OPTIONS.map((option) => {
+              const EffectIcon = option.icon;
+              return (
+                <DropdownMenuItem key={option.type} className="effects-add-option" onClick={() => onAdd(option.type)}>
+                  <span className="effect-option-icon" aria-hidden="true">
+                    <EffectIcon size={18} strokeWidth={1.8} />
+                  </span>
+                  <span><b>{option.label}</b><small>{option.description}</small></span>
+                </DropdownMenuItem>
+              );
+            })}
+          </DropdownMenuContent>
+        </DropdownMenu>
         <small>
           {effects.length}/{MAX_EFFECTS_PER_SCENE} efeitos nesta cena
         </small>

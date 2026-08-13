@@ -1,9 +1,13 @@
-import { Container, Graphics } from "pixi.js";
+import { Container } from "pixi.js";
 
 import type { SceneEffect } from "../model";
+import { discTexture } from "./effectTextures";
+import { applyDensity, createSpriteField, scaleToRadius } from "./spriteField";
+import { particleDensityMultiplier } from "./qualityProfile";
 import {
   attachEffectUpdater,
-  particleDensityMultiplier,
+  radialBounds,
+  worldBounds,
   type AnimatedEffectContainer,
 } from "./updateEffects";
 
@@ -17,13 +21,15 @@ interface Ember {
   size: number;
 }
 
+const HOT_COLOR = "#ffe27a";
+const CORE_COLOR = "#fff4c2";
+
 export function createFireEffect(
   effect: SceneEffect,
   worldWidth: number,
   worldHeight: number,
 ): AnimatedEffectContainer {
   const container = new Container();
-  const graphics = new Graphics();
   const count = Math.round(
     effect.intensity * 120 * particleDensityMultiplier(),
   );
@@ -59,11 +65,19 @@ export function createFireEffect(
   container.label = `effect:${effect.id}:fire`;
   container.alpha = effect.opacity;
   container.blendMode = "add";
-  container.addChild(graphics);
+
+  const flames = createSpriteField(
+    container,
+    discTexture(),
+    count,
+    effect.color,
+  );
+  const cores = createSpriteField(container, discTexture(), count, CORE_COLOR);
+  let activeCount = count;
 
   const draw = (deltaSeconds: number) => {
-    graphics.clear();
-    for (const ember of embers) {
+    for (let index = 0; index < activeCount; index += 1) {
+      const ember = embers[index];
       ember.age += deltaSeconds;
       if (ember.age >= ember.lifetime) {
         reset(ember);
@@ -76,19 +90,33 @@ export function createFireEffect(
 
       const size = Math.max(0.6, ember.size * (1 - progress * 0.78));
       const alpha = Math.max(0, 1 - progress);
-      graphics.circle(ember.x, ember.y, size).fill({
-        color: progress < 0.32 ? "#ffe27a" : effect.color,
-        alpha,
-      });
-      if (progress < 0.42) {
-        graphics.circle(ember.x, ember.y, size * 0.42).fill({
-          color: "#fff4c2",
-          alpha: alpha * 0.8,
-        });
+      const flame = flames[index];
+      flame.position.set(ember.x, ember.y);
+      flame.scale.set(scaleToRadius(size));
+      flame.alpha = alpha;
+      flame.tint = progress < 0.32 ? HOT_COLOR : effect.color;
+
+      const core = cores[index];
+      const hasCore = progress < 0.42;
+      if (core.visible !== hasCore) {
+        core.visible = hasCore;
+      }
+      if (hasCore) {
+        core.position.set(ember.x, ember.y);
+        core.scale.set(scaleToRadius(size * 0.42));
+        core.alpha = alpha * 0.8;
       }
     }
   };
 
   draw(0);
-  return attachEffectUpdater(container, draw);
+  return attachEffectUpdater(container, draw, {
+    bounds: effect.position
+      ? radialBounds(effect.position, radius + 220)
+      : worldBounds(worldWidth, worldHeight),
+    applyDensity: (density) => {
+      applyDensity(cores, density);
+      activeCount = applyDensity(flames, density);
+    },
+  });
 }

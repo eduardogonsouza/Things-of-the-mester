@@ -1,9 +1,12 @@
 import { Container, Graphics } from "pixi.js";
 
 import type { SceneEffect } from "../model";
+import { discTexture } from "./effectTextures";
+import { applyDensity, createSpriteField, scaleToRadius } from "./spriteField";
+import { particleDensityMultiplier } from "./qualityProfile";
 import {
   attachEffectUpdater,
-  particleDensityMultiplier,
+  worldBounds,
   type AnimatedEffectContainer,
 } from "./updateEffects";
 
@@ -23,7 +26,6 @@ export function createSnowEffect(
   worldHeight: number,
 ): AnimatedEffectContainer {
   const container = new Container();
-  const graphics = new Graphics();
   const count = Math.round(
     effect.intensity * 220 * particleDensityMultiplier(),
   );
@@ -39,33 +41,50 @@ export function createSnowEffect(
 
   container.label = `effect:${effect.id}:snow`;
   container.alpha = effect.opacity;
-  container.addChild(graphics);
+
+  if (effect.intensity > 0.55) {
+    const ground = new Graphics();
+    ground.rect(0, worldHeight - 3, worldWidth, 3).fill({
+      color: effect.color,
+      alpha: Math.min(0.2, effect.intensity * 0.18),
+    });
+    container.addChild(ground);
+  }
+
+  const sprites = createSpriteField(
+    container,
+    discTexture(),
+    count,
+    effect.color,
+  );
+  flakes.forEach((flake, index) => {
+    const sprite = sprites[index];
+    sprite.scale.set(scaleToRadius(flake.radius));
+    sprite.alpha = 0.5 + flake.radius / 10;
+  });
+  let activeCount = count;
 
   const draw = (deltaSeconds: number) => {
-    graphics.clear();
-    for (const flake of flakes) {
+    for (let index = 0; index < activeCount; index += 1) {
+      const flake = flakes[index];
       flake.y += flake.speed * deltaSeconds;
       flake.phase += flake.phaseSpeed * deltaSeconds;
       if (flake.y - flake.radius > worldHeight) {
         flake.y = -flake.radius - Math.random() * 80;
         flake.baseX = Math.random() * worldWidth;
       }
-
-      const x = flake.baseX + Math.sin(flake.phase) * flake.sway;
-      graphics.circle(x, flake.y, flake.radius).fill({
-        color: effect.color,
-        alpha: 0.5 + flake.radius / 10,
-      });
-    }
-
-    if (effect.intensity > 0.55) {
-      graphics.rect(0, worldHeight - 3, worldWidth, 3).fill({
-        color: effect.color,
-        alpha: Math.min(0.2, effect.intensity * 0.18),
-      });
+      sprites[index].position.set(
+        flake.baseX + Math.sin(flake.phase) * flake.sway,
+        flake.y,
+      );
     }
   };
 
   draw(0);
-  return attachEffectUpdater(container, draw);
+  return attachEffectUpdater(container, draw, {
+    bounds: worldBounds(worldWidth, worldHeight),
+    applyDensity: (density) => {
+      activeCount = applyDensity(sprites, density);
+    },
+  });
 }

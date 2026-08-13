@@ -1,7 +1,11 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { CloseIcon, ExpandIcon } from "./components/Icons";
-import { TabletopStage, type Viewport } from "./components/TabletopStage";
+import {
+  TabletopStage,
+  type EntityMover,
+  type Viewport,
+} from "./components/TabletopStage";
 import {
   createLiveSyncChannel,
   type LiveMeasurementOverlay,
@@ -51,6 +55,38 @@ function readStateDocument(message: unknown): unknown | null {
   return document;
 }
 
+/**
+ * Reads the optional delta envelope (Fase 7.3). Every field is optional so an
+ * editor from before this protocol change still drives the presentation window.
+ */
+function readMoveEnvelope(message: object): {
+  sceneId?: string;
+  sequence?: number;
+  final?: boolean;
+} {
+  const envelope: { sceneId?: string; sequence?: number; final?: boolean } = {};
+
+  if (
+    "sceneId" in message &&
+    typeof message.sceneId === "string" &&
+    message.sceneId.length > 0
+  ) {
+    envelope.sceneId = message.sceneId;
+  }
+  if (
+    "sequence" in message &&
+    typeof message.sequence === "number" &&
+    Number.isFinite(message.sequence)
+  ) {
+    envelope.sequence = message.sequence;
+  }
+  if ("final" in message && typeof message.final === "boolean") {
+    envelope.final = message.final;
+  }
+
+  return envelope;
+}
+
 function readObjectMoveMessage(message: unknown): LiveObjectMoveMessage | null {
   if (
     typeof message !== "object" ||
@@ -75,6 +111,7 @@ function readObjectMoveMessage(message: unknown): LiveObjectMoveMessage | null {
     objectId: message.objectId,
     x: message.x,
     y: message.y,
+    ...readMoveEnvelope(message),
   };
 }
 
@@ -102,6 +139,7 @@ function readTokenMoveMessage(message: unknown): LiveTokenMoveMessage | null {
     tokenId: message.tokenId,
     x: message.x,
     y: message.y,
+    ...readMoveEnvelope(message),
   };
 }
 
@@ -146,12 +184,19 @@ function newerDocument(
   return candidate;
 }
 
+function withinWorld(
+  current: TabletopDocument,
+  x: number,
+  y: number,
+): boolean {
+  return (
+    x >= 0 && y >= 0 && x <= current.world.width && y <= current.world.height
+  );
+}
+
 export interface PlayerViewProps {
-  /**
-   * Origem usada no polling de contingencia, quando `BroadcastChannel` nao
-   * existe. O canal continua sendo o caminho normal de atualizacao.
-   */
-  store?: TabletopStore;
+
+store?: TabletopStore;
 }
 
 export function PlayerView({ store = localTabletopStore }: PlayerViewProps = {}) {
@@ -176,6 +221,202 @@ export function PlayerView({ store = localTabletopStore }: PlayerViewProps = {})
   const [fitRequest, setFitRequest] = useState(0);
   const viewportRef = useRef(viewport);
   viewportRef.current = viewport;
+  const tabletopRef = useRef(tabletop);
+  tabletopRef.current = tabletop;
+
+  // -------------------------------------------------------------------
+  // Imperative delta application (Fase 7.2)
+  //
+  // Movement deltas used to run a full React commit per message, which re-sorted
+  // the shared token/object stack and re-diffed every entity — the reason
+  // opening this window degraded the editor's own drag (T-08). Now a delta just
+  // moves one Konva node; React state is only updated on the final position.
+  // -------------------------------------------------------------------
+  const entityMoverRef = useRef<EntityMover | null>(null);
+  const pendingTokenPositionsRef = useRef(new Map<string, Point>());
+  const pendingObjectPositionsRef = useRef(new Map<string, Point>());
+  const lastSequenceRef = useRef(0);
+
+  const registerEntityMover = useCallback((mover: EntityMover | null) => {
+    entityMoverRef.current = mover;
+  }, []);
+
+  /**
+   * Live position diagnostics, DEV-only and coalesced to one frame.
+   *
+   * Because deltas no longer run a React commit, `data-visible-*-positions`
+   * would otherwise stop reflecting an in-flight drag — and the smoke test
+   * asserts convergence *during* the gesture, not only after it. Rebuilding
+   * these strings is O(entities), so it must never happen in production.
+   */
+  const diagnosticsFrameRef = useRef<number | null>(null);
+  const scheduleLivePositionDiagnostics = useCallback(() => {
+    if (!import.meta.env.DEV || diagnosticsFrameRef.current !== null) {
+      return;
+    }
+
+    diagnosticsFrameRef.current = window.requestAnimationFrame(() => {
+      diagnosticsFrameRef.current = null;
+      const host = viewRef.current;
+      const current = tabletopRef.current;
+      if (!host || !current) {
+        return;
+      }
+
+      const tokenPositions = current.tokens
+        .filter((token) => token.visible)
+        .map((token) => {
+          const live = pendingTokenPositionsRef.current.get(token.id) ?? token;
+          return `${token.id}:${live.x.toFixed(1)},${live.y.toFixed(1)}`;
+        })
+        .join("|");
+      const objectPositions = current.objects
+        .filter((object) => object.visible)
+        .map((object) => {
+          const live =
+            pendingObjectPositionsRef.current.get(object.id) ?? object;
+          return `${object.id}:${live.x.toFixed(1)},${live.y.toFixed(1)}`;
+        })
+        .join("|");
+
+      host.setAttribute("data-visible-token-positions", tokenPositions);
+      host.setAttribute("data-visible-object-positions", objectPositions);
+    });
+  }, []);
+
+  useEffect(
+    () => () => {
+      if (diagnosticsFrameRef.current !== null) {
+        window.cancelAnimationFrame(diagnosticsFrameRef.current);
+      }
+    },
+    [],
+  );
+
+  /** Shared gate: bounds, scene identity and ordering. */
+  const acceptsDelta = useCallback(
+    (delta: { sceneId?: string; sequence?: number; final?: boolean }): boolean => {
+      const current = tabletopRef.current;
+      if (current === null) {
+        return false;
+      }
+
+      // A delta from a scene we are no longer showing is meaningless.
+      if (delta.sceneId !== undefined && delta.sceneId !== current.activeSceneId) {
+        return false;
+      }
+
+      if (delta.sequence !== undefined) {
+        // Out-of-order intermediate frames are dropped; a final one never is.
+        if (delta.sequence <= lastSequenceRef.current && !delta.final) {
+          return false;
+        }
+        lastSequenceRef.current = delta.sequence;
+      }
+
+      return true;
+    },
+    [],
+  );
+
+  const applyTokenDelta = useCallback(
+    (move: LiveTokenMoveMessage) => {
+      const current = tabletopRef.current;
+      if (
+        current === null ||
+        !withinWorld(current, move.x, move.y) ||
+        !current.tokens.some((token) => token.id === move.tokenId) ||
+        !acceptsDelta(move)
+      ) {
+        return;
+      }
+
+      const position = { x: move.x, y: move.y };
+      const applied =
+        entityMoverRef.current?.moveToken(move.tokenId, move.x, move.y) ?? false;
+
+      if (applied && !move.final) {
+        // Remember it so a re-render driven by anything else cannot snap the
+        // token back to its last committed position.
+        pendingTokenPositionsRef.current.set(move.tokenId, position);
+        scheduleLivePositionDiagnostics();
+        return;
+      }
+
+      pendingTokenPositionsRef.current.delete(move.tokenId);
+      setTabletop((document) =>
+        document === null
+          ? document
+          : {
+              ...document,
+              tokens: document.tokens.map((token) =>
+                token.id === move.tokenId ? { ...token, ...position } : token,
+              ),
+            },
+      );
+    },
+    [acceptsDelta, scheduleLivePositionDiagnostics],
+  );
+
+  const applyObjectDelta = useCallback(
+    (move: LiveObjectMoveMessage) => {
+      const current = tabletopRef.current;
+      if (
+        current === null ||
+        !withinWorld(current, move.x, move.y) ||
+        !current.objects.some((object) => object.id === move.objectId) ||
+        !acceptsDelta(move)
+      ) {
+        return;
+      }
+
+      const position = { x: move.x, y: move.y };
+      const applied =
+        entityMoverRef.current?.moveObject(move.objectId, move.x, move.y) ??
+        false;
+
+      if (applied && !move.final) {
+        pendingObjectPositionsRef.current.set(move.objectId, position);
+        scheduleLivePositionDiagnostics();
+        return;
+      }
+
+      pendingObjectPositionsRef.current.delete(move.objectId);
+      setTabletop((document) =>
+        document === null
+          ? document
+          : {
+              ...document,
+              objects: document.objects.map((object) =>
+                object.id === move.objectId ? { ...object, ...position } : object,
+              ),
+            },
+      );
+    },
+    [acceptsDelta, scheduleLivePositionDiagnostics],
+  );
+
+  // React re-renders reset node positions from props, so re-assert any live
+  // position that has not been committed yet.
+  useEffect(() => {
+    const mover = entityMoverRef.current;
+    if (!mover) {
+      return;
+    }
+    for (const [tokenId, position] of pendingTokenPositionsRef.current) {
+      mover.moveToken(tokenId, position.x, position.y);
+    }
+    for (const [objectId, position] of pendingObjectPositionsRef.current) {
+      mover.moveObject(objectId, position.x, position.y);
+    }
+  });
+
+  // A full snapshot is authoritative: it already contains the real positions.
+  const adoptAuthoritativeState = useCallback(() => {
+    pendingTokenPositionsRef.current.clear();
+    pendingObjectPositionsRef.current.clear();
+    lastSequenceRef.current = 0;
+  }, []);
 
   const publishPlayerPointer = useCallback((point: Point | null) => {
     pendingPointerRef.current = point;
@@ -280,6 +521,7 @@ export function PlayerView({ store = localTabletopStore }: PlayerViewProps = {})
 
         if (rawDocument !== null) {
           const normalized = normalizeImportedDocument(rawDocument);
+          adoptAuthoritativeState();
           setTabletop(normalized);
           setLive(true);
           return;
@@ -287,56 +529,14 @@ export function PlayerView({ store = localTabletopStore }: PlayerViewProps = {})
 
         const move = readTokenMoveMessage(event.data);
         if (move !== null) {
-          setTabletop((current) => {
-            if (
-              current === null ||
-              move.x < 0 ||
-              move.y < 0 ||
-              move.x > current.world.width ||
-              move.y > current.world.height ||
-              !current.tokens.some((token) => token.id === move.tokenId)
-            ) {
-              return current;
-            }
-
-            return {
-              ...current,
-              tokens: current.tokens.map((token) =>
-                token.id === move.tokenId
-                  ? { ...token, x: move.x, y: move.y }
-                  : token,
-              ),
-            };
-          });
+          applyTokenDelta(move);
           setLive(true);
           return;
         }
 
         const objectMove = readObjectMoveMessage(event.data);
         if (objectMove !== null) {
-          setTabletop((current) => {
-            if (
-              current === null ||
-              objectMove.x < 0 ||
-              objectMove.y < 0 ||
-              objectMove.x > current.world.width ||
-              objectMove.y > current.world.height ||
-              !current.objects.some(
-                (object) => object.id === objectMove.objectId,
-              )
-            ) {
-              return current;
-            }
-
-            return {
-              ...current,
-              objects: current.objects.map((object) =>
-                object.id === objectMove.objectId
-                  ? { ...object, x: objectMove.x, y: objectMove.y }
-                  : object,
-              ),
-            };
-          });
+          applyObjectDelta(objectMove);
           setLive(true);
           return;
         }
@@ -485,6 +685,7 @@ export function PlayerView({ store = localTabletopStore }: PlayerViewProps = {})
           performanceMode={performanceMode}
           measurementOverlay={measurementOverlay}
           fogPreviewOverlay={fogPreviewOverlay}
+          onRegisterEntityMover={registerEntityMover}
           tool="pan"
           brushSize={120}
           selectedTokenId={null}

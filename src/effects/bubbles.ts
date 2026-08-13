@@ -1,9 +1,12 @@
-import { Container, Graphics } from "pixi.js";
+import { Container } from "pixi.js";
 
 import type { SceneEffect } from "../model";
+import { discTexture, ringTexture } from "./effectTextures";
+import { applyDensity, createSpriteField, scaleToRadius } from "./spriteField";
+import { particleDensityMultiplier } from "./qualityProfile";
 import {
   attachEffectUpdater,
-  particleDensityMultiplier,
+  worldBounds,
   type AnimatedEffectContainer,
 } from "./updateEffects";
 
@@ -22,7 +25,6 @@ export function createBubblesEffect(
   worldHeight: number,
 ): AnimatedEffectContainer {
   const container = new Container();
-  const graphics = new Graphics();
   const count = Math.round(
     effect.intensity * 115 * particleDensityMultiplier(),
   );
@@ -37,11 +39,32 @@ export function createBubblesEffect(
 
   container.label = `effect:${effect.id}:bubbles`;
   container.alpha = effect.opacity;
-  container.addChild(graphics);
+
+  const shells = createSpriteField(
+    container,
+    ringTexture(),
+    count,
+    effect.color,
+  );
+  const highlights = createSpriteField(
+    container,
+    discTexture(),
+    count,
+    "#ffffff",
+  );
+  bubbles.forEach((bubble, index) => {
+    const shell = shells[index];
+    shell.scale.set(scaleToRadius(bubble.radius));
+    shell.alpha = 0.52;
+    const highlight = highlights[index];
+    highlight.scale.set(scaleToRadius(Math.max(0.6, bubble.radius * 0.16)));
+    highlight.alpha = 0.6;
+  });
+  let activeCount = count;
 
   const draw = (deltaSeconds: number) => {
-    graphics.clear();
-    for (const bubble of bubbles) {
+    for (let index = 0; index < activeCount; index += 1) {
+      const bubble = bubbles[index];
       bubble.phase += deltaSeconds * 1.5;
       bubble.y -= (bubble.speed + effect.intensity * 35) * deltaSeconds;
       bubble.x += Math.sin(bubble.phase) * bubble.sway * deltaSeconds;
@@ -49,21 +72,20 @@ export function createBubblesEffect(
         bubble.y = worldHeight + bubble.radius + Math.random() * 60;
         bubble.x = Math.random() * worldWidth;
       }
-      graphics.circle(bubble.x, bubble.y, bubble.radius).stroke({
-        color: effect.color,
-        width: Math.max(0.8, bubble.radius * 0.14),
-        alpha: 0.52,
-      });
-      graphics
-        .circle(
-          bubble.x - bubble.radius * 0.32,
-          bubble.y - bubble.radius * 0.32,
-          Math.max(0.6, bubble.radius * 0.16),
-        )
-        .fill({ color: "#ffffff", alpha: 0.6 });
+      shells[index].position.set(bubble.x, bubble.y);
+      highlights[index].position.set(
+        bubble.x - bubble.radius * 0.32,
+        bubble.y - bubble.radius * 0.32,
+      );
     }
   };
 
   draw(0);
-  return attachEffectUpdater(container, draw);
+  return attachEffectUpdater(container, draw, {
+    bounds: worldBounds(worldWidth, worldHeight),
+    applyDensity: (density) => {
+      applyDensity(highlights, density);
+      activeCount = applyDensity(shells, density);
+    },
+  });
 }

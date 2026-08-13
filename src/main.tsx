@@ -4,6 +4,7 @@ import { BrowserRouter } from "react-router-dom";
 import { TooltipProvider } from "@/components/ui/tooltip";
 import { Toaster } from "@/components/ui/sonner";
 import { AuthProvider } from "./auth/AuthProvider";
+import { AppErrorBoundary } from "./components/AppErrorBoundary";
 import { AppRoutes } from "./router";
 import "./styles.css";
 import "./styles/menu-layout.css";
@@ -14,7 +15,9 @@ createRoot(document.getElementById("root")!).render(
     <BrowserRouter>
       <AuthProvider>
         <TooltipProvider>
-          <AppRoutes />
+          <AppErrorBoundary>
+            <AppRoutes />
+          </AppErrorBoundary>
           <Toaster position="top-center" theme="dark" visibleToasts={3} />
         </TooltipProvider>
       </AuthProvider>

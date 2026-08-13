@@ -1,7 +1,6 @@
-import { useState, type FormEvent } from "react";
+import { useRef, useState, type FormEvent } from "react";
 import { Link, Navigate, useLocation, useNavigate } from "react-router-dom";
-import { toast } from "sonner";
-import { Button } from "@/components/ui/button";
+import { Button, buttonVariants } from "@/components/ui/button";
 import {
   Card,
   CardContent,
@@ -10,27 +9,24 @@ import {
   CardHeader,
   CardTitle,
 } from "@/components/ui/card";
-import { Input } from "@/components/ui/input";
-import { Label } from "@/components/ui/label";
 import { verifyTotp } from "../api/auth";
 import { ApiError } from "../api/client";
 import { useAuth } from "../auth/AuthProvider";
+import { OtpField, type OtpFieldHandle } from "../components/OtpField";
 import { CenteredCard } from "./AppShell";
 
-/**
- * Desafio do autenticador.
- *
- * Uma falha aqui nao distingue e-mail inexistente de codigo errado: e o mesmo
- * erro generico nos dois casos, para nao revelar quais contas existem.
- */
 export function TotpChallengePage() {
   const location = useLocation();
   const navigate = useNavigate();
   const { applySession } = useAuth();
 
-  const email = (location.state as { email?: string } | null)?.email;
+  const routeState = location.state as { email?: string; from?: string } | null;
+  const email = routeState?.email;
+  const destination = routeState?.from?.startsWith("/") ? routeState.from : "/dashboard";
   const [code, setCode] = useState("");
   const [busy, setBusy] = useState(false);
+  const [codeError, setCodeError] = useState<string | null>(null);
+  const otpRef = useRef<OtpFieldHandle>(null);
 
   if (!email) {
     return <Navigate to="/" replace />;
@@ -44,14 +40,15 @@ export function TotpChallengePage() {
     try {
       const session = await verifyTotp(email, code);
       await applySession(session);
-      void navigate("/dashboard", { replace: true });
+      void navigate(destination, { replace: true });
     } catch (error) {
       setCode("");
-      toast.error(
+      setCodeError(
         error instanceof ApiError
           ? error.message
-          : "Nao foi possivel autenticar.",
+          : "Não foi possível autenticar.",
       );
+      window.requestAnimationFrame(() => otpRef.current?.focus());
     } finally {
       setBusy(false);
     }
@@ -61,7 +58,7 @@ export function TotpChallengePage() {
     <CenteredCard>
       <Card>
         <CardHeader>
-          <CardTitle>Codigo do autenticador</CardTitle>
+          <CardTitle>Código do autenticador</CardTitle>
           <CardDescription>
             Informe os seis digitos gerados para <strong>{email}</strong>.
           </CardDescription>
@@ -69,38 +66,36 @@ export function TotpChallengePage() {
 
         <CardContent>
           <form className="space-y-4" onSubmit={handleSubmit}>
-            <div className="space-y-2">
-              <Label htmlFor="code">Codigo</Label>
-              <Input
-                id="code"
-                inputMode="numeric"
-                autoComplete="one-time-code"
-                maxLength={6}
-                required
-                autoFocus
-                value={code}
-                onChange={(event) => setCode(event.target.value)}
-                placeholder="000000"
-              />
-            </div>
+            <OtpField
+              ref={otpRef}
+              id="code"
+              autoFocus
+              value={code}
+              error={codeError}
+              disabled={busy}
+              onChange={(next) => {
+                setCode(next);
+                if (codeError) setCodeError(null);
+              }}
+            />
 
-            <Button type="submit" className="w-full" disabled={busy}>
+            <Button type="submit" className="w-full" disabled={busy || code.length !== 6}>
               {busy ? "Verificando..." : "Entrar"}
             </Button>
           </form>
         </CardContent>
 
         <CardFooter className="flex-col items-stretch gap-2">
-          <Button
-            variant="ghost"
-            size="sm"
-            render={<Link to="/auth/recovery" state={{ email }} />}
+          <Link
+            to="/auth/recovery"
+            state={{ email, from: destination }}
+            className={buttonVariants({ variant: "ghost", size: "sm" })}
           >
             Perdi meu autenticador
-          </Button>
-          <Button variant="ghost" size="sm" render={<Link to="/" />}>
+          </Link>
+          <Link to="/" className={buttonVariants({ variant: "ghost", size: "sm" })}>
             Usar outro e-mail
-          </Button>
+          </Link>
         </CardFooter>
       </Card>
     </CenteredCard>

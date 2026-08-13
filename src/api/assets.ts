@@ -1,29 +1,50 @@
 import { apiFetch } from "./client";
 import type { Asset } from "./types";
+import {
+  findRemoteAssetId,
+  forgetRemoteAssetId,
+  rememberRemoteAssetId,
+  resolveRegisteredOriginalBlob,
+  sha256Blob,
+} from "../assets/localAssetRegistry";
+import { inspectImageBlob } from "../assets/imagePipeline";
+import { validateImageFile } from "../files";
 
-/**
- * Envia uma imagem e devolve o asset correspondente.
- *
- * A deduplicacao acontece no servidor por SHA-256: enviar o mesmo arquivo duas
- * vezes reaproveita o registro existente em vez de ocupar cota de novo.
- */
-export function uploadAsset(file: Blob, fileName = "imagem"): Promise<Asset> {
+export async function uploadAsset(
+  file: Blob,
+  fileName = "imagem",
+): Promise<Asset> {
+  validateImageFile(file);
+  await inspectImageBlob(file);
   const form = new FormData();
   form.append("file", file, fileName);
 
   return apiFetch<Asset>("/assets/upload", { method: "POST", body: form });
 }
 
+export async function uploadAssetIdCached(
+  file: Blob,
+  fileName = "imagem",
+): Promise<string> {
+  const registeredOriginal = await resolveRegisteredOriginalBlob(file).catch(
+    () => null,
+  );
+  const uploadBlob = registeredOriginal?.blob ?? file;
+  const hash = registeredOriginal?.asset.hash ?? (await sha256Blob(uploadBlob));
+  const existingAssetId = await findRemoteAssetId(hash);
+  if (existingAssetId) {
+    return existingAssetId;
+  }
+
+  const asset = await uploadAsset(uploadBlob, fileName);
+  await rememberRemoteAssetId(hash, asset.id);
+  return asset.id;
+}
+
 export function getAsset(id: string): Promise<Asset> {
   return apiFetch<Asset>(`/assets/${id}`);
 }
 
-/**
- * Assina varias imagens de uma vez.
- *
- * Abrir uma mesa exige resolver todas as referencias `asset://` do snapshot;
- * pedir uma URL por imagem geraria dezenas de requisicoes por cena.
- */
 export async function signAssets(
   assetIds: string[],
 ): Promise<{ assets: Asset[]; expiresInSeconds: number }> {
@@ -37,6 +58,7 @@ export async function signAssets(
   );
 }
 
-export function deleteAsset(id: string): Promise<void> {
-  return apiFetch<void>(`/assets/${id}`, { method: "DELETE" });
+export async function deleteAsset(id: string): Promise<void> {
+  await apiFetch<void>(`/assets/${id}`, { method: "DELETE" });
+  await forgetRemoteAssetId(id);
 }

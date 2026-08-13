@@ -3,6 +3,7 @@ import { Container, Graphics } from "pixi.js";
 import type { SceneEffect } from "../model";
 import {
   attachEffectUpdater,
+  radialBounds,
   type AnimatedEffectContainer,
 } from "./updateEffects";
 
@@ -49,5 +50,7 @@ export function createLightEffect(
   };
 
   update(0);
-  return attachEffectUpdater(container, update);
+  return attachEffectUpdater(container, update, {
+    bounds: radialBounds(position, radius * 1.2),
+  });
 }

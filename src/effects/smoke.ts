@@ -1,9 +1,16 @@
-import { BlurFilter, Container, Graphics } from "pixi.js";
+import { BlurFilter, Container } from "pixi.js";
 
 import type { SceneEffect } from "../model";
+import { glowTexture } from "./effectTextures";
+import { applyDensity, createSpriteField, scaleToRadius } from "./spriteField";
+import {
+  activeBlurSettings,
+  particleDensityMultiplier,
+} from "./qualityProfile";
 import {
   attachEffectUpdater,
-  particleDensityMultiplier,
+  radialBounds,
+  worldBounds,
   type AnimatedEffectContainer,
 } from "./updateEffects";
 
@@ -24,17 +31,20 @@ export function createSmokeEffect(
   worldHeight: number,
 ): AnimatedEffectContainer {
   const container = new Container();
-  const graphics = new Graphics();
-  const blur = new BlurFilter({ strength: 14, quality: 2 });
-  const count = Math.round(
-    effect.intensity * 48 * particleDensityMultiplier(),
-  );
+  const blurSettings = activeBlurSettings();
+  const blur = new BlurFilter({
+    strength: blurSettings.strength,
+    quality: blurSettings.quality,
+  });
+  const count = Math.round(effect.intensity * 48 * particleDensityMultiplier());
   const radius = Math.max(30, effect.radius);
 
   const reset = (puff: SmokePuff, initial = false) => {
     const localized = effect.position !== null;
     const centerX = localized ? effect.position!.x : Math.random() * worldWidth;
-    const centerY = localized ? effect.position!.y : Math.random() * worldHeight;
+    const centerY = localized
+      ? effect.position!.y
+      : Math.random() * worldHeight;
     puff.x = centerX + (Math.random() - 0.5) * radius;
     puff.y = centerY + (Math.random() - 0.5) * radius * 0.55;
     puff.vx = (Math.random() - 0.5) * 16;
@@ -60,14 +70,21 @@ export function createSmokeEffect(
     return puff;
   });
 
-  graphics.filters = [blur];
   container.label = `effect:${effect.id}:smoke`;
   container.alpha = effect.opacity;
-  container.addChild(graphics);
+  container.filters = [blur];
+
+  const sprites = createSpriteField(
+    container,
+    glowTexture(),
+    count,
+    effect.color,
+  );
+  let activeCount = count;
 
   const draw = (deltaSeconds: number) => {
-    graphics.clear();
-    for (const puff of puffs) {
+    for (let index = 0; index < activeCount; index += 1) {
+      const puff = puffs[index];
       puff.age += deltaSeconds;
       if (puff.age >= puff.lifetime) {
         reset(puff);
@@ -78,12 +95,21 @@ export function createSmokeEffect(
       puff.x += (puff.vx + Math.sin(puff.phase) * 5) * deltaSeconds;
       puff.y += puff.vy * deltaSeconds;
       const envelope = Math.sin(Math.PI * progress);
-      graphics
-        .circle(puff.x, puff.y, puff.size * (0.7 + progress * 0.75))
-        .fill({ color: effect.color, alpha: envelope * 0.34 });
+      const sprite = sprites[index];
+      sprite.position.set(puff.x, puff.y);
+      sprite.scale.set(scaleToRadius(puff.size * (0.7 + progress * 0.75)));
+      sprite.alpha = envelope * 0.34;
     }
   };
 
   draw(0);
-  return attachEffectUpdater(container, draw, () => blur.destroy());
+  return attachEffectUpdater(container, draw, {
+    cleanup: () => blur.destroy(),
+    bounds: effect.position
+      ? radialBounds(effect.position, radius * 2 + 240)
+      : worldBounds(worldWidth, worldHeight),
+    applyDensity: (density) => {
+      activeCount = applyDensity(sprites, density);
+    },
+  });
 }

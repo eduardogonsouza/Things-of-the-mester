@@ -1,9 +1,12 @@
 import { Container, Graphics } from "pixi.js";
 
 import type { SceneEffect } from "../model";
+import { discTexture } from "./effectTextures";
+import { applyDensity, createSpriteField, scaleToRadius } from "./spriteField";
+import { particleDensityMultiplier } from "./qualityProfile";
 import {
   attachEffectUpdater,
-  particleDensityMultiplier,
+  radialBounds,
   type AnimatedEffectContainer,
 } from "./updateEffects";
 
@@ -14,13 +17,14 @@ interface PortalMote {
   size: number;
 }
 
+const OUTER_SEGMENTS = 16;
+
 export function createPortalEffect(
   effect: SceneEffect,
   worldWidth: number,
   worldHeight: number,
 ): AnimatedEffectContainer {
   const container = new Container();
-  const graphics = new Graphics();
   const position = effect.position ?? { x: worldWidth / 2, y: worldHeight / 2 };
   const radius = Math.max(35, effect.radius);
   const moteCount = Math.round(
@@ -38,40 +42,60 @@ export function createPortalEffect(
   container.position.set(position.x, position.y);
   container.alpha = effect.opacity;
   container.blendMode = "add";
-  container.addChild(graphics);
+
+  const outerRing = new Graphics();
+  const innerRing = new Graphics();
+  const core = new Graphics();
+  for (let segment = 0; segment < OUTER_SEGMENTS; segment += 1) {
+    const start = (segment / OUTER_SEGMENTS) * Math.PI * 2;
+    outerRing.arc(0, 0, radius, start, start + 0.22).stroke({
+      color: effect.color,
+      width: 3 + (segment % 3),
+      alpha: 0.48 + (segment % 2) * 0.24,
+    });
+    innerRing
+      .arc(0, 0, radius * 0.72, -start, -start + 0.16)
+      .stroke({ color: "#d9c8ff", width: 1.5, alpha: 0.5 });
+  }
+  core.circle(0, 0, radius * 0.52).fill({ color: effect.color, alpha: 1 });
+  container.addChild(outerRing, innerRing, core);
+
+  const motesLayer = new Container();
+  container.addChild(motesLayer);
+  const sprites = createSpriteField(
+    motesLayer,
+    discTexture(),
+    moteCount,
+    effect.color,
+  );
+  motes.forEach((mote, index) => {
+    sprites[index].scale.set(scaleToRadius(mote.size));
+    sprites[index].alpha = 0.76;
+  });
+  let activeCount = moteCount;
 
   const draw = (deltaSeconds: number) => {
     elapsed += deltaSeconds * (0.6 + effect.intensity * 1.4);
-    graphics.clear();
-    for (let segment = 0; segment < 16; segment += 1) {
-      const start = elapsed + (segment / 16) * Math.PI * 2;
-      graphics.arc(0, 0, radius, start, start + 0.22).stroke({
-        color: effect.color,
-        width: 3 + (segment % 3),
-        alpha: 0.48 + (segment % 2) * 0.24,
-      });
-      graphics
-        .arc(0, 0, radius * 0.72, -start * 0.72, -start * 0.72 + 0.16)
-        .stroke({ color: "#d9c8ff", width: 1.5, alpha: 0.5 });
-    }
-    graphics.circle(0, 0, radius * 0.52).fill({
-      color: effect.color,
-      alpha: 0.055 + Math.sin(elapsed * 2.1) * 0.018,
-    });
-    for (const mote of motes) {
+    outerRing.rotation = elapsed;
+    innerRing.rotation = elapsed * 0.72;
+    core.alpha = 0.055 + Math.sin(elapsed * 2.1) * 0.018;
+    for (let index = 0; index < activeCount; index += 1) {
+      const mote = motes[index];
       mote.angle += mote.speed * deltaSeconds * (0.6 + effect.intensity);
       const wobble = Math.sin(mote.angle * 2.3 + elapsed) * radius * 0.08;
       const distance = mote.distance + wobble;
-      graphics
-        .circle(
-          Math.cos(mote.angle) * distance,
-          Math.sin(mote.angle) * distance * 0.72,
-          mote.size,
-        )
-        .fill({ color: effect.color, alpha: 0.76 });
+      sprites[index].position.set(
+        Math.cos(mote.angle) * distance,
+        Math.sin(mote.angle) * distance * 0.72,
+      );
     }
   };
 
   draw(0);
-  return attachEffectUpdater(container, draw);
+  return attachEffectUpdater(container, draw, {
+    bounds: radialBounds(position, radius * 1.4),
+    applyDensity: (density) => {
+      activeCount = applyDensity(sprites, density);
+    },
+  });
 }

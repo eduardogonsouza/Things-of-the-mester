@@ -7,12 +7,6 @@ export interface AsyncData<T> {
   reload: () => void;
 }
 
-/**
- * Carrega dados de forma assincrona com recarga sob demanda.
- *
- * O contador de recarga existe para que `reload()` refaca a busca mesmo quando
- * nenhuma dependencia mudou, como depois de criar ou excluir um item.
- */
 export function useAsyncData<T>(
   load: () => Promise<T>,
   dependencies: unknown[] = [],
@@ -49,10 +43,8 @@ export function useAsyncData<T>(
     return () => {
       active = false;
     };
-    // `load` costuma ser uma funcao nova a cada render; as dependencias reais
-    // sao declaradas pelo chamador.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [attempt, ...dependencies]);
+
+}, [attempt, ...dependencies]);
 
   return { data, loading, error, reload };
 }

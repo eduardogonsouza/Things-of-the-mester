@@ -1,51 +1,133 @@
 import {
   normalizeImportedDocument,
+  type ObjectLibraryItem,
   type TabletopDocument,
+  type TabletopScene,
+  type TokenLibraryItem,
 } from "./model";
 import {
   LOCAL_ACTIVE_KEY,
+  LOCAL_DOCUMENT_META_STORE,
   LOCAL_DOCUMENT_STORE,
+  LOCAL_LIBRARY_STORE,
+  LOCAL_SCENE_STORE,
   openDatabase,
   requestResult,
   transactionCompletion,
 } from "./stores/database";
+import type { TabletopChangeSet } from "./stores/persistenceChange";
 
 const LOCAL_STORAGE_KEY = "things-of-the-mester:tabletop:v1";
 
+export interface StoredDocumentHeader {
+  version: 2;
+  title: string;
+  activeSceneId: string;
+  sceneIds: string[];
+  updatedAt: string;
+}
+
+export interface StoredDocumentLibraries {
+  tokenLibrary: TokenLibraryItem[];
+  objectLibrary: ObjectLibraryItem[];
+}
+
+export function createStoredDocumentHeader(
+  document: TabletopDocument,
+): StoredDocumentHeader {
+  return {
+    version: document.version,
+    title: document.title,
+    activeSceneId: document.activeSceneId,
+    sceneIds: document.scenes.map((scene) => scene.id),
+    updatedAt: document.updatedAt,
+  };
+}
+
+export function assembleStoredDocument(
+  header: StoredDocumentHeader,
+  libraries: StoredDocumentLibraries | null,
+  scenes: TabletopScene[],
+): TabletopDocument | null {
+  if (scenes.length === 0) return null;
+
+  return normalizeImportedDocument({
+    version: header.version,
+    title: header.title,
+    activeSceneId: header.activeSceneId,
+    scenes,
+    tokenLibrary: libraries?.tokenLibrary ?? [],
+    objectLibrary: libraries?.objectLibrary ?? [],
+    updatedAt: header.updatedAt,
+  });
+}
+
 export async function loadDocument(): Promise<TabletopDocument | null> {
+  let fromIndexedDb: TabletopDocument | null = null;
   try {
-    const stored = await readFromIndexedDb();
-    if (stored !== undefined && stored !== null) {
-      return normalizeImportedDocument(stored);
-    }
+    fromIndexedDb =
+      (await readIncrementalDocument()) ??
+      normalizeStoredDocument(await readLegacyDocument());
   } catch {
-    // IndexedDB can be unavailable in private browsing or blocked contexts.
   }
 
   const localValue = readFromLocalStorage();
-  return localValue === null ? null : normalizeImportedDocument(localValue);
+  const fromLocalStorage =
+    localValue === null ? null : normalizeImportedDocument(localValue);
+
+  if (
+    fromLocalStorage &&
+    (!fromIndexedDb ||
+      Date.parse(fromLocalStorage.updatedAt) >
+        Date.parse(fromIndexedDb.updatedAt))
+  ) {
+    return fromLocalStorage;
+  }
+
+  return fromIndexedDb;
+}
+
+export function flushDocumentSync(document: TabletopDocument): void {
+  try {
+    writeToLocalStorage(document);
+  } catch {
+  }
 }
 
 export async function saveDocument(
   document: TabletopDocument,
+  changes?: TabletopChangeSet,
 ): Promise<void> {
-  const normalized = normalizeImportedDocument(document);
+  assertTrustedDocumentInDevelopment(document);
 
   try {
-    await writeToIndexedDb(normalized);
+    await writeIncrementalDocument(document, changes);
     return;
   } catch {
-    // Fall through to the simpler storage when IndexedDB cannot be used.
   }
 
-  writeToLocalStorage(normalized);
+  writeToLocalStorage(document);
 }
 
 export async function clearSavedDocument(): Promise<void> {
   let indexedDbError: unknown = null;
 
   try {
-    await deleteFromIndexedDb();
+    const database = await openDatabase();
+    const transaction = database.transaction(
+      [
+        LOCAL_DOCUMENT_STORE,
+        LOCAL_DOCUMENT_META_STORE,
+        LOCAL_LIBRARY_STORE,
+        LOCAL_SCENE_STORE,
+      ],
+      "readwrite",
+    );
+    transaction.objectStore(LOCAL_DOCUMENT_STORE).delete(LOCAL_ACTIVE_KEY);
+    transaction.objectStore(LOCAL_DOCUMENT_META_STORE).delete(LOCAL_ACTIVE_KEY);
+    transaction.objectStore(LOCAL_LIBRARY_STORE).delete(LOCAL_ACTIVE_KEY);
+    transaction.objectStore(LOCAL_SCENE_STORE).clear();
+    await transactionCompletion(transaction);
   } catch (error) {
     indexedDbError = error;
   }
@@ -56,34 +138,137 @@ export async function clearSavedDocument(): Promise<void> {
     return;
   }
 
-  if (indexedDbError !== null) {
-    throw indexedDbError;
-  }
+  if (indexedDbError !== null) throw indexedDbError;
 }
 
-async function readFromIndexedDb(): Promise<unknown | undefined> {
+function normalizeStoredDocument(value: unknown): TabletopDocument | null {
+  return value === undefined || value === null
+    ? null
+    : normalizeImportedDocument(value);
+}
+
+function localSceneKey(sceneId: string): string {
+  return `${LOCAL_ACTIVE_KEY}:${sceneId}`;
+}
+
+async function readIncrementalDocument(): Promise<TabletopDocument | null> {
+  const database = await openDatabase();
+  const metadataTransaction = database.transaction(
+    [LOCAL_DOCUMENT_META_STORE, LOCAL_LIBRARY_STORE],
+    "readonly",
+  );
+  const headerPromise = requestResult<StoredDocumentHeader | undefined>(
+    metadataTransaction
+      .objectStore(LOCAL_DOCUMENT_META_STORE)
+      .get(LOCAL_ACTIVE_KEY),
+  );
+  const librariesPromise = requestResult<StoredDocumentLibraries | undefined>(
+    metadataTransaction.objectStore(LOCAL_LIBRARY_STORE).get(LOCAL_ACTIVE_KEY),
+  );
+  const [header, libraries] = await Promise.all([
+    headerPromise,
+    librariesPromise,
+  ]);
+  if (!header || !Array.isArray(header.sceneIds)) return null;
+
+  const sceneTransaction = database.transaction(LOCAL_SCENE_STORE, "readonly");
+  const sceneStore = sceneTransaction.objectStore(LOCAL_SCENE_STORE);
+  const scenes = await Promise.all(
+    header.sceneIds.map((sceneId) =>
+      requestResult<TabletopScene | undefined>(sceneStore.get(localSceneKey(sceneId))),
+    ),
+  );
+  if (scenes.some((scene) => !scene)) return null;
+
+  return assembleStoredDocument(
+    header,
+    libraries ?? null,
+    scenes as TabletopScene[],
+  );
+}
+
+async function readLegacyDocument(): Promise<unknown | undefined> {
   const database = await openDatabase();
   const transaction = database.transaction(LOCAL_DOCUMENT_STORE, "readonly");
-  const request = transaction
-    .objectStore(LOCAL_DOCUMENT_STORE)
-    .get(LOCAL_ACTIVE_KEY);
-  return requestResult(request);
+  return requestResult(
+    transaction.objectStore(LOCAL_DOCUMENT_STORE).get(LOCAL_ACTIVE_KEY),
+  );
 }
 
-async function writeToIndexedDb(document: TabletopDocument): Promise<void> {
+async function writeIncrementalDocument(
+  document: TabletopDocument,
+  changes?: TabletopChangeSet,
+): Promise<void> {
   const database = await openDatabase();
-  const transaction = database.transaction(LOCAL_DOCUMENT_STORE, "readwrite");
+  const existingTransaction = database.transaction(
+    LOCAL_DOCUMENT_META_STORE,
+    "readonly",
+  );
+  const existingHeader = await requestResult<StoredDocumentHeader | undefined>(
+    existingTransaction
+      .objectStore(LOCAL_DOCUMENT_META_STORE)
+      .get(LOCAL_ACTIVE_KEY),
+  );
+
+  const mustCheckpoint = !existingHeader || changes === undefined;
+  const changedSceneIds = mustCheckpoint
+    ? new Set(document.scenes.map((scene) => scene.id))
+    : new Set(changes.changedSceneIds);
+  const removedSceneIds = mustCheckpoint
+    ? new Set(
+        (existingHeader?.sceneIds ?? []).filter(
+          (sceneId) => !document.scenes.some((scene) => scene.id === sceneId),
+        ),
+      )
+    : new Set(changes.removedSceneIds);
+
+  const transaction = database.transaction(
+    [
+      LOCAL_DOCUMENT_STORE,
+      LOCAL_DOCUMENT_META_STORE,
+      LOCAL_LIBRARY_STORE,
+      LOCAL_SCENE_STORE,
+    ],
+    "readwrite",
+  );
   transaction
-    .objectStore(LOCAL_DOCUMENT_STORE)
-    .put(document, LOCAL_ACTIVE_KEY);
-  await transactionCompletion(transaction);
-}
+    .objectStore(LOCAL_DOCUMENT_META_STORE)
+    .put(createStoredDocumentHeader(document), LOCAL_ACTIVE_KEY);
 
-async function deleteFromIndexedDb(): Promise<void> {
-  const database = await openDatabase();
-  const transaction = database.transaction(LOCAL_DOCUMENT_STORE, "readwrite");
+  if (mustCheckpoint || changes.librariesChanged) {
+    transaction.objectStore(LOCAL_LIBRARY_STORE).put(
+      {
+        tokenLibrary: document.tokenLibrary,
+        objectLibrary: document.objectLibrary,
+      } satisfies StoredDocumentLibraries,
+      LOCAL_ACTIVE_KEY,
+    );
+  }
+
+  const sceneStore = transaction.objectStore(LOCAL_SCENE_STORE);
+  for (const sceneId of changedSceneIds) {
+    const scene = document.scenes.find((candidate) => candidate.id === sceneId);
+    if (scene) sceneStore.put(scene, localSceneKey(sceneId));
+  }
+  for (const sceneId of removedSceneIds) {
+    sceneStore.delete(localSceneKey(sceneId));
+  }
+
   transaction.objectStore(LOCAL_DOCUMENT_STORE).delete(LOCAL_ACTIVE_KEY);
   await transactionCompletion(transaction);
+}
+
+function assertTrustedDocumentInDevelopment(
+  document: TabletopDocument,
+): void {
+  if (!import.meta.env.DEV) return;
+  if (document.version !== 2) throw new Error("Invalid internal version.");
+  if (!document.scenes.some((scene) => scene.id === document.activeSceneId)) {
+    throw new Error("The active scene is missing from the internal document.");
+  }
+  if (new Set(document.scenes.map((scene) => scene.id)).size !== document.scenes.length) {
+    throw new Error("Internal scene ids must be unique.");
+  }
 }
 
 function getLocalStorage(): Storage | null {
@@ -98,9 +283,7 @@ function getLocalStorage(): Storage | null {
 
 function readFromLocalStorage(): unknown | null {
   const localStorage = getLocalStorage();
-  if (localStorage === null) {
-    return null;
-  }
+  if (localStorage === null) return null;
 
   try {
     const value = localStorage.getItem(LOCAL_STORAGE_KEY);
@@ -115,6 +298,5 @@ function writeToLocalStorage(document: TabletopDocument): void {
   if (localStorage === null) {
     throw new Error("No browser storage is available.");
   }
-
   localStorage.setItem(LOCAL_STORAGE_KEY, JSON.stringify(document));
 }

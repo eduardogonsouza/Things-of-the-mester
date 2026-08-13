@@ -1,11 +1,38 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { Application } from "pixi.js";
+
+import { deviceIsLimited } from "../effects/qualityProfile";
 
 interface UsePixiAppOptions {
   width: number;
   height: number;
   backgroundAlpha?: number;
   lowPower?: boolean;
+  maxResolution: number;
+  pixelBudget: number;
+  antialias: boolean;
+}
+
+function adaptiveResolution(
+  width: number,
+  height: number,
+  maxResolution: number,
+  pixelBudget: number,
+): number {
+  if (typeof window === "undefined") {
+    return 1;
+  }
+  const deviceRatio = Math.max(1, window.devicePixelRatio || 1);
+  const area = Math.max(1, width * height);
+  const budgetRatio = Math.sqrt(pixelBudget / area);
+  return Math.max(0.75, Math.min(deviceRatio, maxResolution, budgetRatio));
+}
+
+function adaptiveFrameRate(lowPower: boolean): number {
+  if (lowPower) {
+    return 20;
+  }
+  return deviceIsLimited() ? 30 : 45;
 }
 
 export function usePixiApp({
@@ -13,28 +40,35 @@ export function usePixiApp({
   height,
   backgroundAlpha = 0,
   lowPower = false,
+  maxResolution,
+  pixelBudget,
+  antialias,
 }: UsePixiAppOptions) {
   const appRef = useRef<Application | null>(null);
   const [app, setApp] = useState<Application | null>(null);
   const [canvas, setCanvas] = useState<HTMLCanvasElement | null>(null);
   const [ready, setReady] = useState(false);
+  const resolution = useMemo(
+    () => adaptiveResolution(width, height, maxResolution, pixelBudget),
+    [height, maxResolution, pixelBudget, width],
+  );
+  const defaultFps = adaptiveFrameRate(lowPower);
 
   useEffect(() => {
     if (width <= 0 || height <= 0) {
       return;
     }
-
     let cancelled = false;
     const application = new Application();
-
     void application
       .init({
         width,
         height,
         backgroundAlpha,
-        antialias: !lowPower,
+        antialias,
         autoDensity: true,
-        resolution: lowPower ? 1 : Math.min(window.devicePixelRatio || 1, 2),
+        autoStart: false,
+        resolution,
         preference: "webgl",
         powerPreference: lowPower ? "low-power" : "high-performance",
       })
@@ -43,9 +77,9 @@ export function usePixiApp({
           application.destroy({ removeView: true }, { children: true });
           return;
         }
-
         appRef.current = application;
-        application.ticker.maxFPS = lowPower ? 24 : 60;
+        application.ticker.maxFPS = defaultFps;
+        application.ticker.stop();
         setApp(application);
         setCanvas(application.canvas as HTMLCanvasElement);
         setReady(true);
@@ -64,24 +98,34 @@ export function usePixiApp({
         setReady(false);
         setCanvas(null);
         setApp(null);
-        // Consumer effects remove ticker callbacks during the same cleanup pass.
-        // Destroying in a microtask keeps the ticker alive until those callbacks
-        // have been detached, while still releasing the renderer immediately
-        // after React finishes unmounting the overlay.
         queueMicrotask(() => {
           application.destroy({ removeView: true }, { children: true });
         });
       }
     };
-    // The renderer is created once; dimension changes use renderer.resize below.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [backgroundAlpha, lowPower]);
 
+  const lastSizeRef = useRef<{
+    width: number;
+    height: number;
+    resolution: number;
+  } | null>(null);
   useEffect(() => {
-    if (appRef.current && ready && width > 0 && height > 0) {
-      appRef.current.renderer.resize(width, height);
+    const application = appRef.current;
+    if (!application || !ready || width <= 0 || height <= 0) {
+      return;
     }
-  }, [height, ready, width]);
+    const previous = lastSizeRef.current;
+    if (
+      previous?.width === width &&
+      previous.height === height &&
+      previous.resolution === resolution
+    ) {
+      return;
+    }
+    lastSizeRef.current = { width, height, resolution };
+    application.renderer.resize(width, height, resolution);
+  }, [height, ready, resolution, width]);
 
-  return { app, canvas, ready };
+  return { app, canvas, defaultFps, ready, resolution };
 }

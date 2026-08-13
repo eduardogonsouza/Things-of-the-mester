@@ -1,9 +1,12 @@
-import { Container, Graphics } from "pixi.js";
+import { Container } from "pixi.js";
 
 import type { SceneEffect } from "../model";
+import { leafTexture } from "./effectTextures";
+import { applyDensity, createSpriteField, scaleToRadius } from "./spriteField";
+import { particleDensityMultiplier } from "./qualityProfile";
 import {
   attachEffectUpdater,
-  particleDensityMultiplier,
+  worldBounds,
   type AnimatedEffectContainer,
 } from "./updateEffects";
 
@@ -23,7 +26,6 @@ export function createLeavesEffect(
   worldHeight: number,
 ): AnimatedEffectContainer {
   const container = new Container();
-  const graphics = new Graphics();
   const count = Math.round(
     effect.intensity * 105 * particleDensityMultiplier(),
   );
@@ -39,11 +41,21 @@ export function createLeavesEffect(
 
   container.label = `effect:${effect.id}:leaves`;
   container.alpha = effect.opacity;
-  container.addChild(graphics);
+
+  const sprites = createSpriteField(
+    container,
+    leafTexture(),
+    count,
+    effect.color,
+  );
+  leaves.forEach((leaf, index) => {
+    sprites[index].scale.set(scaleToRadius(leaf.size));
+  });
+  let activeCount = count;
 
   const draw = (deltaSeconds: number) => {
-    graphics.clear();
-    for (const leaf of leaves) {
+    for (let index = 0; index < activeCount; index += 1) {
+      const leaf = leaves[index];
       leaf.phase += deltaSeconds * (0.9 + Math.abs(leaf.spin));
       leaf.y += (leaf.speed + effect.intensity * 35) * deltaSeconds;
       leaf.x += Math.sin(leaf.phase) * leaf.sway * deltaSeconds;
@@ -51,29 +63,18 @@ export function createLeavesEffect(
         leaf.y = -leaf.size - Math.random() * 80;
         leaf.x = Math.random() * worldWidth;
       }
-
-      const angle = leaf.phase * leaf.spin;
-      const cos = Math.cos(angle);
-      const sin = Math.sin(angle);
-      const longX = cos * leaf.size;
-      const longY = sin * leaf.size;
-      const shortX = -sin * leaf.size * 0.42;
-      const shortY = cos * leaf.size * 0.42;
-      graphics
-        .poly([
-          leaf.x + longX,
-          leaf.y + longY,
-          leaf.x + shortX,
-          leaf.y + shortY,
-          leaf.x - longX,
-          leaf.y - longY,
-          leaf.x - shortX,
-          leaf.y - shortY,
-        ])
-        .fill({ color: effect.color, alpha: 0.62 + Math.sin(leaf.phase) * 0.22 });
+      const sprite = sprites[index];
+      sprite.position.set(leaf.x, leaf.y);
+      sprite.rotation = leaf.phase * leaf.spin - Math.PI / 2;
+      sprite.alpha = 0.62 + Math.sin(leaf.phase) * 0.22;
     }
   };
 
   draw(0);
-  return attachEffectUpdater(container, draw);
+  return attachEffectUpdater(container, draw, {
+    bounds: worldBounds(worldWidth, worldHeight),
+    applyDensity: (density) => {
+      activeCount = applyDensity(sprites, density);
+    },
+  });
 }

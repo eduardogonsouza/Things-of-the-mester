@@ -1,5 +1,3 @@
-/** Formatos devolvidos pela API. Espelham os DTOs de `shared/contracts.ts` no backend. */
-
 export interface ApiSession {
   accessToken: string;
   refreshToken: string;
@@ -17,7 +15,7 @@ export interface TotpEnrollment {
 
 export interface RegisterResponse extends TotpEnrollment {
   userId: string;
-  /** Exibidos uma unica vez; o servidor guarda apenas hashes. */
+
   recoveryCodes: string[];
 }
 

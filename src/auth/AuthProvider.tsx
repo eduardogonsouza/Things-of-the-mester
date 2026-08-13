@@ -8,26 +8,27 @@ import {
   type ReactNode,
 } from "react";
 import type { Session } from "@supabase/supabase-js";
-import { setApiTokenProvider } from "../api/client";
+import { setApiTokenProvider, setApiUnauthorizedHandler } from "../api/client";
 import type { ApiSession } from "../api/types";
 import { env } from "../config/env";
+import { startBackgroundSync } from "../sync/syncEngine";
 import { getSupabaseClient, readAssuranceLevel } from "./supabaseClient";
 
 export type AuthStatus =
-  /** Ainda restaurando a sessao guardada. */
+
   | "loading"
-  /** Sem backend configurado: so o modo convidado existe. */
+
   | "disabled"
-  /** Backend disponivel, ninguem autenticado. */
+
   | "anonymous"
-  /** Sessao valida e com o autenticador ja verificado. */
+
   | "authenticated";
 
 export interface AuthContextValue {
   status: AuthStatus;
   userId: string | null;
   email: string | null;
-  /** Guarda a sessao devolvida por `/auth/verify-totp`. */
+
   applySession: (session: ApiSession) => Promise<void>;
   signOut: () => Promise<void>;
 }
@@ -50,14 +51,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   );
   const [session, setSession] = useState<Session | null>(null);
 
-  /**
-   * Só sessões AAL2 valem.
-   *
-   * O backend nunca entrega tokens AAL1 ao navegador, então uma sessão sem
-   * AAL2 aqui indica algo fora do fluxo normal e é descartada em vez de
-   * receber acesso parcial.
-   */
-  const acceptSession = useCallback((candidate: Session | null) => {
+const acceptSession = useCallback((candidate: Session | null) => {
     if (!candidate || readAssuranceLevel(candidate.access_token) !== "aal2") {
       setSession(null);
       setStatus(env.remoteEnabled ? "anonymous" : "disabled");
@@ -78,8 +72,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       if (active) acceptSession(data.session);
     });
 
-    // Cobre renovacao de token, logout em outra aba e expiracao.
-    const { data } = supabase.auth.onAuthStateChange((_event, next) => {
+const { data } = supabase.auth.onAuthStateChange((_event, next) => {
       if (active) acceptSession(next);
     });
 
@@ -89,12 +82,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     };
   }, [acceptSession, supabase]);
 
-  /**
-   * A camada de API busca o token por aqui a cada requisicao. Passar por
-   * `getSession()` em vez de guardar o token em estado garante que o valor
-   * renovado pelo cliente Supabase seja sempre o usado.
-   */
-  useEffect(() => {
+useEffect(() => {
     if (!supabase) {
       setApiTokenProvider(async () => null);
       return;
@@ -106,6 +94,29 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     });
   }, [supabase]);
 
+  /**
+   * Uma sessao recusada pelo backend derruba a sessao local, e as guardas de
+   * rota levam de volta ao login. Sem isto, a interface continuaria
+   * autenticada acumulando erros que a pessoa nao teria como resolver.
+   */
+  useEffect(() => {
+    if (!supabase) return;
+
+    setApiUnauthorizedHandler(() => {
+      void supabase.auth.signOut().finally(() => {
+        setSession(null);
+        setStatus(env.remoteEnabled ? "anonymous" : "disabled");
+      });
+    });
+
+    return () => setApiUnauthorizedHandler(() => undefined);
+  }, [supabase]);
+
+  useEffect(() => {
+    if (status !== "authenticated") return;
+    return startBackgroundSync();
+  }, [status]);
+
   const applySession = useCallback(
     async (incoming: ApiSession) => {
       if (!supabase) return;
@@ -116,7 +127,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       });
 
       if (error || !acceptSession(data.session)) {
-        throw new Error("A sessao recebida nao pode ser usada.");
+        throw new Error("A sessão recebida não pode ser usada.");
       }
     },
     [acceptSession, supabase],

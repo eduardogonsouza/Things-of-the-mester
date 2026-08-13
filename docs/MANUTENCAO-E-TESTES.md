@@ -2,11 +2,12 @@
 
 ## 1. Organização das verificações
 
-O projeto possui três níveis de verificação:
+O projeto possui quatro níveis de verificação:
 
 - TypeScript em modo estrito, executado por `tsc -b`;
 - testes unitários com Vitest;
-- teste funcional em navegador com Playwright Core.
+- teste funcional em navegador com Playwright Core;
+- benchmark de desempenho da mesa, separado do gate funcional.
 
 O comando recomendado para a verificação estática e unitária é:
 
@@ -19,6 +20,47 @@ O teste de navegador é executado separadamente:
 ```bash
 npm run test:browser
 ```
+
+O benchmark de desempenho é um gate próprio, deliberadamente separado do
+funcional: o smoke valida comportamento e precisa ser estável, o benchmark mede
+tempo e é naturalmente ruidoso.
+
+```bash
+npm run test:perf
+```
+
+Ele compila um build de produção, sobe o `vite preview`, semeia fixtures densas
+direto no IndexedDB (1/200/1.000 tokens, 500 objetos, 2.000 traços de névoa,
+50/200 cenas), executa gestos reais e lê contadores de
+`window.__mesterPerf`. Sai com código diferente de zero quando um gesto não
+atinge as metas de `input-to-paint`, de long tasks ou de redraw por camada.
+
+Opções úteis:
+
+```bash
+node scripts/tabletop-performance.mjs --fixture=dense-tokens-1000
+node scripts/tabletop-performance.mjs --gesture=wheel-burst
+node scripts/tabletop-performance.mjs --headed --json=perf.json
+node scripts/tabletop-performance.mjs --no-viewport-cache   # A/B do cache de viewport
+```
+
+A instrumentação vive em `src/perf/instrumentation.ts` e é **inerte por
+padrão**. Ela só liga com `?perf=1` na URL, com
+`localStorage["mester:perf"] = "1"` ou por `window.__mesterPerf.enable()`.
+Nenhum monkey patch de Konva e nenhuma escrita de `data-*` por quadro deve ficar
+ativa em produção — se você adicionar um diagnóstico no caminho quente, coloque-o
+atrás de `import.meta.env.DEV` ou atrás dessa instrumentação.
+
+Duas armadilhas que o benchmark já cobre e que vale conhecer ao editá-lo:
+
+- fixtures precisam escrever os campos de projeção **na raiz e na cena ativa**,
+  porque `normalizeImportedDocument` projeta a cena ativa sobre a raiz ao carregar
+  (ver `docs/ARQUITETURA.md` §4). Uma fixture que só escreve na raiz é descartada
+  silenciosamente;
+- o token que os gestos arrastam fica no centro do mundo de propósito. Os cantos
+  do canvas ficam sob as barras flutuantes, e um gesto que acerta um painel em vez
+  da entidade mediria nada. O benchmark falha explicitamente quando um gesto de
+  arraste não registra nenhum `drag.start`, em vez de reportar zeros como sucesso.
 
 ## 2. Testes unitários
 

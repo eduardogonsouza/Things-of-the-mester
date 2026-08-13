@@ -1,47 +1,69 @@
-import { useMemo } from "react";
-import { useParams, useSearchParams } from "react-router-dom";
+import { useCallback, useEffect, useMemo, type ReactNode } from "react";
+import { useNavigate, useParams, useSearchParams } from "react-router-dom";
 import { EditorApp } from "../App";
 import { PlayerView } from "../PlayerView";
+import { getTabletop } from "../api/tabletops";
+import { useAsyncData } from "../hooks/useAsyncData";
 import {
   createRemoteTabletopStore,
   localTabletopStore,
   type TabletopStore,
 } from "../stores/tabletopStore";
+import { requestSync } from "../sync/syncEngine";
+import { GuestUploadButton } from "./GuestUploadButton";
+import { SyncIndicator } from "./SyncIndicator";
+import { TabletopExitButton } from "./TabletopExitButton";
 
-/**
- * Monta o editor ou a tela dos jogadores para uma mesa.
- *
- * O botao "Jogadores" dentro do editor abre a mesma URL acrescida de
- * `?view=players`, comportamento anterior ao roteamento. Aceitar esse
- * parametro aqui mantem aquele botao funcionando sem mexer nas quase tres mil
- * linhas do `EditorApp`, enquanto os links diretos usam `/players`.
- */
 function TabletopSurface({
   store,
   forcePlayerView = false,
+  topbarNavigation,
+  topbarStatus,
 }: {
   store: TabletopStore;
   forcePlayerView?: boolean;
+  topbarNavigation?: ReactNode;
+  topbarStatus?: ReactNode;
 }) {
   const [searchParams] = useSearchParams();
   const playerView = forcePlayerView || searchParams.get("view") === "players";
 
-  return playerView ? <PlayerView store={store} /> : <EditorApp store={store} />;
+  return playerView ? (
+    <PlayerView store={store} />
+  ) : (
+    <EditorApp
+      store={store}
+      topbarNavigation={topbarNavigation}
+      topbarStatus={topbarStatus}
+    />
+  );
 }
 
-/**
- * Modo convidado: uma mesa so, direto na tela do editor.
- *
- * Nao ha campanha, lista nem cadastro. Quem entra por aqui quer montar uma
- * mesa e jogar; tudo fica neste navegador.
- */
 export function GuestTabletopPage({
   playerView = false,
 }: {
   playerView?: boolean;
 }) {
+  const navigate = useNavigate();
+
   return (
-    <TabletopSurface store={localTabletopStore} forcePlayerView={playerView} />
+    <TabletopSurface
+      store={localTabletopStore}
+      forcePlayerView={playerView}
+      topbarNavigation={
+        <>
+          <TabletopExitButton
+            label="Início"
+            title="Voltar para a tela inicial — sua mesa continua salva neste navegador"
+            onLeave={() => {
+              void navigate("/", { replace: true });
+            }}
+          />
+          {/* Só aparece quando há backend configurado. */}
+          <GuestUploadButton />
+        </>
+      }
+    />
   );
 }
 
@@ -51,8 +73,41 @@ export function RemoteTabletopPage({
   playerView?: boolean;
 }) {
   const { id = "" } = useParams();
-  // Sem memo, cada render criaria um store novo e o editor recarregaria a mesa.
+  const navigate = useNavigate();
+
   const store = useMemo(() => createRemoteTabletopStore(id), [id]);
 
-  return <TabletopSurface store={store} forcePlayerView={playerView} />;
+  const loadTabletop = useCallback(() => getTabletop(id), [id]);
+  const tabletop = useAsyncData(loadTabletop, [id]);
+  const campaignId = tabletop.data?.campaignId ?? null;
+
+  useEffect(() => {
+    void requestSync(id);
+  }, [id]);
+
+  return (
+    <TabletopSurface
+      store={store}
+      forcePlayerView={playerView}
+      topbarStatus={<SyncIndicator tabletopId={id} />}
+      topbarNavigation={
+        <>
+          <TabletopExitButton
+            label="Mesas"
+            title={
+              campaignId
+                ? "Voltar para as mesas da campanha"
+                : "Voltar para as campanhas"
+            }
+            onLeave={async () => {
+              await requestSync(id);
+              void navigate(campaignId ? `/campaigns/${campaignId}` : "/dashboard", {
+                replace: true,
+              });
+            }}
+          />
+        </>
+      }
+    />
+  );
 }

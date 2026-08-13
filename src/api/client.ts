@@ -18,8 +18,7 @@ export class ApiError extends Error {
     this.details = details;
   }
 
-  /** Conflito de revisao ao gravar um snapshot. */
-  get isRevisionConflict(): boolean {
+get isRevisionConflict(): boolean {
     return this.status === 409 && this.code === "conflict";
   }
 
@@ -32,21 +31,30 @@ type TokenProvider = () => Promise<string | null>;
 
 let provideToken: TokenProvider = async () => null;
 
-/**
- * Registrado pelo `AuthProvider`.
- *
- * A camada de API pede o token por callback em vez de importar o contexto de
- * autenticacao, o que criaria um ciclo entre os dois modulos e obrigaria cada
- * chamada a receber o token como parametro.
- */
 export function setApiTokenProvider(provider: TokenProvider): void {
   provideToken = provider;
+}
+
+type UnauthorizedHandler = () => void;
+
+let handleUnauthorized: UnauthorizedHandler = () => undefined;
+
+/**
+ * Registrado pelo `AuthProvider` para reagir a uma sessao recusada.
+ *
+ * O cliente Supabase percebe o proprio token expirar, mas nao percebe o
+ * backend recusar a sessao — por revogacao, por queda do nivel de garantia ou
+ * por conta excluida em outro dispositivo. Sem isto, a pessoa ficaria numa
+ * tela autenticada colecionando erros sem entender que precisa entrar de novo.
+ */
+export function setApiUnauthorizedHandler(handler: UnauthorizedHandler): void {
+  handleUnauthorized = handler;
 }
 
 export interface RequestOptions {
   method?: "GET" | "POST" | "PATCH" | "PUT" | "DELETE";
   body?: unknown;
-  /** Requisicoes de autenticacao acontecem antes de existir sessao. */
+
   anonymous?: boolean;
   idempotencyKey?: string;
   signal?: AbortSignal;
@@ -128,9 +136,8 @@ export async function apiFetch<T>(
       ...(options.signal ? { signal: options.signal } : {}),
     });
   } catch (error) {
-    // Rede indisponivel: distinguir da falha de servidor permite ao chamador
-    // decidir entre repetir depois e mostrar erro definitivo.
-    if (error instanceof DOMException && error.name === "AbortError") {
+
+if (error instanceof DOMException && error.name === "AbortError") {
       throw error;
     }
     throw new ApiError(
@@ -143,6 +150,11 @@ export async function apiFetch<T>(
   const payload = await parseBody(response);
 
   if (!response.ok) {
+    // As rotas anonimas respondem 401 para credencial errada, que e uma
+    // falha de tentativa e nao uma sessao perdida.
+    if (response.status === 401 && !options.anonymous) {
+      handleUnauthorized();
+    }
     throw toApiError(response.status, payload);
   }
 

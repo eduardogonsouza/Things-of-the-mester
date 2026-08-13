@@ -46,7 +46,6 @@ export default defineConfig({
             normalizedId.includes("/node_modules/@base-ui/") ||
             normalizedId.includes("/node_modules/class-variance-authority/") ||
             normalizedId.includes("/node_modules/lucide-react/") ||
-            normalizedId.includes("/node_modules/next-themes/") ||
             normalizedId.includes("/node_modules/sonner/")
           ) {
             return "ui";
