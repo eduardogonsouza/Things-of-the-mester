@@ -1,6 +1,7 @@
 import React, { useEffect, useState, useMemo } from "react";
 import { Command } from "cmdk";
 import type { Tool, TabletopScene } from "../model";
+import type { PanelType } from "./EditorToolbar";
 
 export interface CommandItem {
   id: string;
@@ -28,7 +29,7 @@ export function CommandPalette({
   isOpen: boolean;
   onClose: () => void;
   onSelectTool: (tool: Tool) => void;
-  onTogglePanel: (panel: string) => void;
+  onTogglePanel: (panel: PanelType) => void;
   scenes?: TabletopScene[];
   onSwitchScene?: (id: string) => void;
   onQuickRoll?: (die: "d20" | "d6" | "d100") => void;
@@ -148,7 +149,7 @@ export function CommandPalette({
         icon: "📚",
         shortcut: "B",
         perform: () => {
-          onTogglePanel("tokens");
+          onTogglePanel("library");
           onClose();
         },
       },
@@ -159,7 +160,7 @@ export function CommandPalette({
         sublabel: "Props, mobílias e terrenos",
         icon: "🖼️",
         perform: () => {
-          onTogglePanel("objects");
+          onTogglePanel("object-library");
           onClose();
         },
       },

@@ -158,8 +158,8 @@ export function InspectorPanel({
   if (!activePanel && !selectedToken && !selectedObject) return null;
 
   const tabs: TabDefinition[] = [
-    { id: "tokens", label: "Tokens", icon: <LibraryIcon size={14} />, badge: tokenLibrary.length },
-    { id: "objects", label: "Objetos", icon: <ImageIcon size={14} /> },
+    { id: "library", label: "Tokens", icon: <LibraryIcon size={14} />, badge: tokenLibrary.length },
+    { id: "object-library", label: "Objetos", icon: <ImageIcon size={14} /> },
     { id: "background", label: "Fundo", icon: <GridIcon size={14} /> },
     { id: "effects", label: "Efeitos", icon: <SparklesIcon size={14} /> },
     { id: "layers", label: "Camadas", icon: <LayersIcon size={14} /> },
@@ -195,7 +195,7 @@ export function InspectorPanel({
       </div>
 
       <div className="flex-1 min-h-0 overflow-y-auto">
-        {activePanel === "tokens" && (
+        {activePanel === "library" && (
           <TokenLibraryPanel
             items={tokenLibrary}
             selectedId={selectedLibraryId}
@@ -210,7 +210,7 @@ export function InspectorPanel({
           />
         )}
 
-        {activePanel === "objects" && (
+        {activePanel === "object-library" && (
           <ObjectLibraryPanel
             items={objectLibrary}
             selectedId={selectedObjectLibraryId}

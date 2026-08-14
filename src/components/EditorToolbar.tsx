@@ -29,9 +29,7 @@ import {
 } from "./Icons";
 
 export type PanelType =
-  | "tokens"
   | "library"
-  | "objects"
   | "object-library"
   | "background"
   | "effects"
@@ -216,14 +214,14 @@ export function EditorToolbar({
           icon={<LibraryIcon size={20} />}
           label="Biblioteca de Tokens"
           shortcut="B"
-          isActive={panel === "tokens" || panel === "library"}
-          onClick={() => onTogglePanel(panel === "tokens" || panel === "library" ? null : "tokens")}
+          isActive={panel === "library"}
+          onClick={() => onTogglePanel(panel === "library" ? null : "library")}
         />
         <ToolbarButton
           icon={<ImageIcon size={20} />}
           label="Biblioteca de Objetos"
-          isActive={panel === "objects" || panel === "object-library"}
-          onClick={() => onTogglePanel(panel === "objects" || panel === "object-library" ? null : "objects")}
+          isActive={panel === "object-library"}
+          onClick={() => onTogglePanel(panel === "object-library" ? null : "object-library")}
         />
         <ToolbarButton
           icon={<GridIcon size={20} />}

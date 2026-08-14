@@ -4588,7 +4588,7 @@ export function EditorApp({
         onClose={() => setCommandPaletteOpen(false)}
         onSelectTool={(t) => selectTool(t)}
         onTogglePanel={(p) => {
-          setPanel(p as PanelType);
+          setPanel(p);
           setTool("select");
         }}
         scenes={tabletop.scenes}
