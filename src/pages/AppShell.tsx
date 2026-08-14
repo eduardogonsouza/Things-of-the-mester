@@ -32,6 +32,7 @@ import {
   FolderOpenIcon,
   ChevronRightIcon,
   LibraryIcon,
+  MapIcon,
   LogoutIcon,
   RefreshIcon,
   SettingsIcon,
@@ -41,6 +42,7 @@ import {
 const navigation = [
   { to: "/dashboard", label: "Campanhas", icon: FolderOpenIcon },
   { to: "/library", label: "Biblioteca", icon: LibraryIcon },
+  { to: "/guest", label: "Mesa local", icon: MapIcon },
 ] as const;
 
 export function AccountRail({ compact = false, expanded = false }: { compact?: boolean; expanded?: boolean }) {
