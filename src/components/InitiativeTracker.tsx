@@ -2,7 +2,12 @@ import React, { useState } from "react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { ScrollArea } from "@/components/ui/scroll-area";
-import type { TokenEntity } from "../model";
+import {
+  createEmptyInitiative,
+  type InitiativeItem,
+  type InitiativeState,
+  type TokenEntity,
+} from "../model";
 import { ConditionTagList } from "./ConditionBadges";
 import {
   CloseIcon,
@@ -11,27 +16,7 @@ import {
   TrashIcon,
 } from "./Icons";
 
-export interface Combatant {
-  id: string;
-  tokenId?: string;
-  name: string;
-  score: number;
-  hp?: { current: number; max: number };
-  conditions?: string[];
-  color?: string;
-}
-
-export interface InitiativeState {
-  combatants: Combatant[];
-  round: number;
-  currentTurnIndex: number;
-}
-
-export const EMPTY_INITIATIVE_STATE: InitiativeState = {
-  combatants: [],
-  round: 1,
-  currentTurnIndex: 0,
-};
+export type Combatant = InitiativeItem;
 
 export function InitiativeTracker({
   tokens = [],
@@ -162,7 +147,7 @@ export function InitiativeTracker({
   };
 
   const resetCombat = () => {
-    onStateChange(() => ({ ...EMPTY_INITIATIVE_STATE }));
+    onStateChange(() => createEmptyInitiative());
   };
 
   return (

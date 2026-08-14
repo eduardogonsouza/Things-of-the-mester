@@ -1,4 +1,5 @@
 import React from "react";
+import { createEmptyInitiative } from "../model";
 import type {
   TokenEntity,
   ObjectEntity,
@@ -24,10 +25,7 @@ import {
   EMPTY_QUICK_DICE_STATE,
   type RollResult,
 } from "./QuickDice";
-import {
-  InitiativeTracker,
-  EMPTY_INITIATIVE_STATE,
-} from "./InitiativeTracker";
+import { InitiativeTracker } from "./InitiativeTracker";
 import { NotesPanel } from "./NotesPanel";
 import {
   DiceIcon,
@@ -166,7 +164,7 @@ export function InspectorPanel({
     EMPTY_QUICK_DICE_STATE,
   );
   const [initiativeState, setInitiativeState] = React.useState(
-    EMPTY_INITIATIVE_STATE,
+    createEmptyInitiative,
   );
 
   if (!activePanel && !selectedToken && !selectedObject) return null;

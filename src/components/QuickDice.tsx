@@ -100,12 +100,12 @@ export function QuickDice({
         () => Math.floor(Math.random() * sides) + 1
       );
 
-      const sum = individualRolls.reduce((acc, val) => acc + val, 0);
-      const total = sum + mod;
+      const highest = Math.max(...individualRolls);
+      const total = highest + mod;
 
-      const isD20 = die === "d20" && count === 1;
-      const isCrit = isD20 && individualRolls[0] === 20;
-      const isFail = isD20 && individualRolls[0] === 1;
+      const isD20 = die === "d20";
+      const isCrit = isD20 && highest === 20;
+      const isFail = isD20 && highest === 1;
 
       const now = new Date();
       const timeStr = now.toLocaleTimeString([], {
@@ -266,7 +266,8 @@ export function QuickDice({
             </span>
             {currentResult.count > 1 && (
               <span className="text-[10px] text-muted-foreground">
-                [{currentResult.rolls.join(", ")}]
+                [{currentResult.rolls.join(", ")}] → maior:{" "}
+                {Math.max(...currentResult.rolls)}
               </span>
             )}
             {currentResult.isCrit && (

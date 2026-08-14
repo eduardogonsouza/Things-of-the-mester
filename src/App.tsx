@@ -7,6 +7,7 @@ import {
   type ChangeEvent,
   type CSSProperties,
   type ReactNode,
+  type SetStateAction,
 } from "react";
 import { Badge } from "@/components/ui/badge";
 import {
@@ -99,11 +100,7 @@ import {
   type QuickDiceState,
 } from "./components/QuickDice";
 import { CommandPalette } from "./components/CommandPalette";
-import {
-  InitiativeTracker,
-  EMPTY_INITIATIVE_STATE,
-  type InitiativeState,
-} from "./components/InitiativeTracker";
+import { InitiativeTracker } from "./components/InitiativeTracker";
 import { NotesPanel } from "./components/NotesPanel";
 import { OnboardingOverlay } from "./components/OnboardingOverlay";
 import { EditorToolbar, type PanelType } from "./components/EditorToolbar";
@@ -133,6 +130,7 @@ import {
   type SceneEffectType,
   type ObjectEntity,
   type ObjectLibraryItem,
+  type InitiativeState,
   type TabletopDocument,
   type TabletopScene,
   type TokenEntity,
@@ -1322,9 +1320,6 @@ export function EditorApp({
   const [moreOpen, setMoreOpen] = useState(false);
   const [shortcutsOpen, setShortcutsOpen] = useState(false);
   const [dockPercent, setDockPercent] = useState(52);
-  const [initiativeState, setInitiativeState] = useState<InitiativeState>(
-    EMPTY_INITIATIVE_STATE,
-  );
   const [quickDiceState, setQuickDiceState] = useState<QuickDiceState>(
     EMPTY_QUICK_DICE_STATE,
   );
@@ -1956,6 +1951,17 @@ export function EditorApp({
       setHistoryRevision((value) => value + 1);
     },
     [],
+  );
+
+  const setInitiativeState = useCallback(
+    (value: SetStateAction<InitiativeState>) => {
+      applyChange((doc) => {
+        const next =
+          typeof value === "function" ? value(doc.initiative) : value;
+        return next === doc.initiative ? doc : { ...doc, initiative: next };
+      }, false);
+    },
+    [applyChange],
   );
 
   const undo = useCallback(() => {
@@ -4255,7 +4261,7 @@ export function EditorApp({
                 ) : panel === "initiative" ? (
                   <InitiativeTracker
                     tokens={tabletop.tokens}
-                    state={initiativeState}
+                    state={tabletop.initiative}
                     onStateChange={setInitiativeState}
                     onFocusToken={(tokenId) => {
                       setSelectedTokenId(tokenId);

@@ -1,5 +1,6 @@
 import {
   normalizeImportedDocument,
+  type InitiativeState,
   type ObjectLibraryItem,
   type TabletopDocument,
   type TabletopScene,
@@ -25,6 +26,7 @@ export interface StoredDocumentHeader {
   activeSceneId: string;
   sceneIds: string[];
   updatedAt: string;
+  initiative?: InitiativeState;
 }
 
 export interface StoredDocumentLibraries {
@@ -41,6 +43,7 @@ export function createStoredDocumentHeader(
     activeSceneId: document.activeSceneId,
     sceneIds: document.scenes.map((scene) => scene.id),
     updatedAt: document.updatedAt,
+    initiative: document.initiative,
   };
 }
 
@@ -59,6 +62,7 @@ export function assembleStoredDocument(
     tokenLibrary: libraries?.tokenLibrary ?? [],
     objectLibrary: libraries?.objectLibrary ?? [],
     updatedAt: header.updatedAt,
+    initiative: header.initiative,
   });
 }
 

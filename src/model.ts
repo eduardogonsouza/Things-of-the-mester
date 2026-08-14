@@ -131,9 +131,18 @@ export interface FogStroke {
 
 export interface InitiativeItem {
   id: string;
+  tokenId?: string;
   name: string;
   score: number;
-  currentTurn?: boolean;
+  hp?: { current: number; max: number };
+  conditions?: string[];
+  color?: string;
+}
+
+export interface InitiativeState {
+  combatants: InitiativeItem[];
+  round: number;
+  currentTurnIndex: number;
 }
 
 export interface TabletopScene {
@@ -202,13 +211,17 @@ export interface TabletopDocument {
   objectLibrary: ObjectLibraryItem[];
   updatedAt: string;
   notes?: string;
-  initiative?: InitiativeItem[];
+  initiative: InitiativeState;
 }
 
 export const WORLD_WIDTH = 1600 as const;
 export const WORLD_HEIGHT = 1000 as const;
 export const MAX_EFFECTS_PER_SCENE = 20;
 export const MAX_TOKEN_IMAGE_VARIANTS = 9;
+export const MAX_INITIATIVE_COMBATANTS = 200;
+export const MAX_INITIATIVE_CONDITIONS = 20;
+export const MAX_INITIATIVE_ROUND = 9999;
+export const MAX_INITIATIVE_SCORE = 999;
 
 export const EFFECT_DEFAULTS: Record<
   SceneEffectType,
@@ -400,7 +413,12 @@ export function createInitialDocument(): TabletopDocument {
     tokenLibrary: [],
     objectLibrary: [],
     updatedAt: new Date().toISOString(),
+    initiative: createEmptyInitiative(),
   };
+}
+
+export function createEmptyInitiative(): InitiativeState {
+  return { combatants: [], round: 1, currentTurnIndex: 0 };
 }
 
 export function createBlankScene(name = "Nova cena"): TabletopScene {
@@ -635,6 +653,7 @@ export function normalizeTabletopDocument(input: unknown): TabletopDocument {
 
   normalized.tokenLibrary = normalizeTokenLibrary(input.tokenLibrary);
   normalized.objectLibrary = normalizeObjectLibrary(input.objectLibrary);
+  normalized.initiative = normalizeInitiative(input.initiative);
 
   const usedSceneIds = new Set<string>();
   const importedScenes = Array.isArray(input.scenes)
@@ -860,6 +879,90 @@ function normalizeFog(
     baseHidden: readBoolean(input.baseHidden, fallback.baseHidden),
     strokes,
   };
+}
+
+function normalizeInitiative(input: unknown): InitiativeState {
+  if (!isRecord(input)) {
+    return createEmptyInitiative();
+  }
+
+  const usedIds = new Set<string>();
+  const combatants = Array.isArray(input.combatants)
+    ? input.combatants
+        .slice(0, MAX_INITIATIVE_COMBATANTS)
+        .map((item, index) => normalizeInitiativeItem(item, index, usedIds))
+        .filter((item): item is InitiativeItem => item !== null)
+    : [];
+
+  return {
+    combatants,
+    round: Math.round(
+      readBoundedNumber(input.round, 1, 1, MAX_INITIATIVE_ROUND),
+    ),
+    currentTurnIndex:
+      combatants.length === 0
+        ? 0
+        : Math.round(
+            readBoundedNumber(
+              input.currentTurnIndex,
+              0,
+              0,
+              combatants.length - 1,
+            ),
+          ),
+  };
+}
+
+function normalizeInitiativeItem(
+  input: unknown,
+  index: number,
+  usedIds: Set<string>,
+): InitiativeItem | null {
+  if (!isRecord(input)) {
+    return null;
+  }
+
+  const item: InitiativeItem = {
+    id: readUniqueId(input.id, `initiative-${index + 1}`, usedIds),
+    name: readText(input.name, `Combatente ${index + 1}`),
+    score: Math.round(
+      readBoundedNumber(
+        input.score,
+        0,
+        -MAX_INITIATIVE_SCORE,
+        MAX_INITIATIVE_SCORE,
+      ),
+    ),
+  };
+
+  const tokenId = readOptionalText(input.tokenId);
+  if (tokenId) {
+    item.tokenId = tokenId;
+  }
+
+  const color = readOptionalText(input.color);
+  if (color) {
+    item.color = readColor(color, "#e7684b");
+  }
+
+  if (isRecord(input.hp)) {
+    item.hp = {
+      current: Math.round(readBoundedNumber(input.hp.current, 0, -9999, 9999)),
+      max: Math.round(readBoundedNumber(input.hp.max, 0, 0, 9999)),
+    };
+  }
+
+  if (Array.isArray(input.conditions)) {
+    const conditions = input.conditions
+      .slice(0, MAX_INITIATIVE_CONDITIONS)
+      .map((condition) => readOptionalText(condition))
+      .filter((condition): condition is string => condition !== null);
+    if (conditions.length > 0) {
+      item.conditions = conditions;
+    }
+  }
+
+  return item;
 }
 
 function normalizeTokenLibrary(input: unknown): TokenLibraryItem[] {

@@ -19,11 +19,14 @@ O arquivo exportado representa `TabletopDocument` e usa `version: 2`.
   "activeSceneId": "scene-...",
   "tokenLibrary": [],
   "objectLibrary": [],
-  "updatedAt": "2026-08-03T12:00:00.000Z"
+  "updatedAt": "2026-08-03T12:00:00.000Z",
+  "initiative": { "combatants": [], "round": 1, "currentTurnIndex": 0 }
 }
 ```
 
 Os campos `background`, `grid`, `objects`, `tokens`, `fog` e `effects` na raiz são a projeção da cena ativa. Eles coexistem com `scenes` para facilitar a edição. O aplicativo mantém a projeção e a cena ativa sincronizadas antes de salvar alterações.
+
+O campo `initiative` pertence ao documento, não à cena: a ordem de combate é uma só para a mesa inteira e não muda ao trocar de cena.
 
 ## 2. Fundo
 
@@ -136,7 +139,29 @@ Fogo e brasas sem posição nascem ao longo da borda inferior; luz e portal sem 
 
 Cada `TabletopScene` contém `id`, `name`, `world`, `background`, `grid`, `objects`, `tokens`, `fog` e `effects`. O campo `activeSceneId` do documento identifica a cena projetada na raiz.
 
-## 11. Limites de normalização
+## 11. Ordem de combate
+
+`initiative` guarda a ordem de combate da mesa.
+
+| Campo | Tipo | Faixa normalizada | Descrição |
+| --- | --- | --- | --- |
+| `combatants` | array | até 200 | Participantes, ordenados pela interface do maior para o menor `score`. |
+| `round` | number | 1 a 9.999 | Rodada atual, inteira. |
+| `currentTurnIndex` | number | 0 a `combatants.length - 1` | Índice do turno ativo; volta a 0 quando a lista está vazia. |
+
+Cada item de `combatants`:
+
+| Campo | Tipo | Faixa normalizada | Descrição |
+| --- | --- | --- | --- |
+| `id` | string | — | Identificador único dentro da lista. |
+| `tokenId` | string | opcional | Vincula o participante a um token da cena, permitindo focá-lo pela lista. |
+| `name` | string | 160 caracteres | Nome exibido. |
+| `score` | number | -999 a 999 | Valor de iniciativa, inteiro. |
+| `hp` | objeto | opcional | `current` de -9.999 a 9.999 e `max` de 0 a 9.999, ambos inteiros. |
+| `conditions` | array | até 20 | Condições exibidas como etiquetas. |
+| `color` | string | `#rrggbb` | Cor herdada do token na importação. |
+
+## 12. Limites de normalização
 
 | Recurso | Limite |
 | --- | ---: |
@@ -148,11 +173,13 @@ Cada `TabletopScene` contém `id`, `name`, `world`, `background`, `grid`, `objec
 | Efeitos visuais | 20 por cena |
 | Pontos por traço | 20.000 |
 | Variantes por token | 9 |
+| Participantes da iniciativa | 200 por documento |
+| Condições por participante | 20 |
 | Texto normalizado | 160 caracteres |
 
 Os controles da interface podem impor limites menores, como 48 caracteres para nomes de cenas, tokens e objetos e 64 para o título da mesa.
 
-## 12. Compatibilidade e migração
+## 13. Compatibilidade e migração
 
 A importação aceita versões 1 e 2. Documentos versão 1 são migrados automaticamente para a versão 2 com `objects` e `objectLibrary` vazios. Campos desconhecidos são ignorados e campos ausentes ou inválidos recebem valores padrão quando possível.
 
