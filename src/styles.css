@@ -80,6 +80,11 @@
   --topbar-height: 68px;
   --toolbar-width: 76px;
   --inspector-width: 360px;
+  --topbar-min-width: 740px;
+  --split-rail-width: min(
+    calc(var(--inspector-width) * 2 + 10px),
+    calc(100vw - var(--topbar-min-width))
+  );
   --shell-rail-width: 64px;
   --mobile-toolbar-height: calc(70px + env(safe-area-inset-bottom, 0px));
   --space-1: 4px;
@@ -1322,6 +1327,29 @@ svg {
   grid-template-rows: minmax(0, calc(100% - var(--dock-size))) 10px minmax(0, var(--dock-size));
 }
 
+.editor-right-rail.is-split-columns {
+  width: var(--split-rail-width);
+  min-width: 0;
+  grid-template-rows: minmax(0, 1fr);
+  grid-template-columns: minmax(0, calc(100% - var(--dock-size))) 10px minmax(0, var(--dock-size));
+}
+
+.editor-right-rail.is-split-columns .editor-dock-zone {
+  border-top: 0;
+  border-left: 1px solid var(--border-default);
+}
+
+.editor-right-rail.is-split-columns .editor-dock-resizer {
+  width: 10px;
+  height: auto;
+  cursor: col-resize;
+}
+
+.editor-right-rail.is-split-columns .editor-dock-resizer span {
+  width: 3px;
+  height: 44px;
+}
+
 .editor-inspector-zone,
 .editor-dock-zone {
   position: relative;
@@ -2255,6 +2283,7 @@ svg {
 .canvas-area {
   position: relative;
   z-index: 1;
+  container-type: inline-size;
   grid-area: canvas;
   min-width: 0;
   min-height: 0;

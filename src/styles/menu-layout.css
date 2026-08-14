@@ -522,6 +522,10 @@
     right: calc(var(--inspector-width) + 10px);
   }
 
+  .app-shell.has-side-panel:has(.editor-right-rail.is-split-columns) .topbar {
+    right: calc(var(--split-rail-width) + 10px);
+  }
+
   .document-context {
     display: flex;
     min-width: 0;
@@ -754,6 +758,16 @@
 
   .canvas-area:has(.scene-tabs) .zoom-controls {
     bottom: 16px;
+  }
+
+  @container (max-width: 1000px) {
+    .scene-tabs {
+      --scene-dock-inset: 16px;
+    }
+
+    .canvas-area:has(.scene-tabs) .zoom-controls {
+      bottom: 84px;
+    }
   }
 
   .canvas-area .brush-control {

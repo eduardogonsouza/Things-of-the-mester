@@ -255,6 +255,7 @@ const MAX_HISTORY = 60;
 const MAX_HISTORY_STRUCTURAL_COST = 100_000;
 const LIVE_STATE_SYNC_DELAY = 100;
 const LIVE_STATE_CHECKPOINT_INTERVAL = 5_000;
+const SIDE_BY_SIDE_PANELS_QUERY = "(min-width: 1400px)";
 const STATIC_OBJECT_IMAGE_TYPES = new Set([
   "image/png",
   "image/jpeg",
@@ -1315,6 +1316,11 @@ export function EditorApp({
   const [moreOpen, setMoreOpen] = useState(false);
   const [shortcutsOpen, setShortcutsOpen] = useState(false);
   const [dockPercent, setDockPercent] = useState(52);
+  const [sideBySidePanels, setSideBySidePanels] = useState(
+    () =>
+      typeof window !== "undefined" &&
+      window.matchMedia(SIDE_BY_SIDE_PANELS_QUERY).matches,
+  );
   const [commandPaletteOpen, setCommandPaletteOpen] = useState(false);
   const [onboardingOpen, setOnboardingOpen] = useState(false);
   const [canvasSize, setCanvasSize] = useState({ width: 1600, height: 1000 });
@@ -1341,6 +1347,14 @@ export function EditorApp({
     updateCanvasSize();
     window.addEventListener("resize", updateCanvasSize);
     return () => window.removeEventListener("resize", updateCanvasSize);
+  }, []);
+
+  useEffect(() => {
+    const query = window.matchMedia(SIDE_BY_SIDE_PANELS_QUERY);
+    const sync = () => setSideBySidePanels(query.matches);
+    sync();
+    query.addEventListener("change", sync);
+    return () => query.removeEventListener("change", sync);
   }, []);
   const backgroundInputRef = useRef<HTMLInputElement | null>(null);
   const tokenInputRef = useRef<HTMLInputElement | null>(null);
@@ -2224,6 +2238,8 @@ export function EditorApp({
         (item) => item.id === selectedObject.libraryId,
       ) ?? null)
     : null;
+  const railIsSplit = Boolean((selectedObject || selectedToken) && panel);
+  const railSplitsIntoColumns = railIsSplit && sideBySidePanels;
 
   const duplicateSelectedToken = useCallback(() => {
     const selected = tabletopRef.current.tokens.find(
@@ -4109,7 +4125,9 @@ export function EditorApp({
 
         {!presentation && (selectedObject || selectedToken || panel) ? (
           <div
-            className={`editor-right-rail${(selectedObject || selectedToken) && panel ? " is-split" : ""}`}
+            className={`editor-right-rail${railIsSplit ? " is-split" : ""}${
+              railSplitsIntoColumns ? " is-split-columns" : ""
+            }`}
             style={{ "--dock-size": `${dockPercent}%` } as CSSProperties}
           >
             {selectedObject ? (
@@ -4173,20 +4191,22 @@ export function EditorApp({
               </div>
             ) : null}
 
-            {(selectedObject || selectedToken) && panel ? (
+            {railIsSplit ? (
               <div
                 className="editor-dock-resizer"
                 role="separator"
                 aria-label="Redimensionar dock"
-                aria-orientation="horizontal"
+                aria-orientation={
+                  railSplitsIntoColumns ? "vertical" : "horizontal"
+                }
                 aria-valuemin={25}
                 aria-valuemax={75}
                 aria-valuenow={dockPercent}
                 tabIndex={0}
                 onKeyDown={(event) => {
-                  if (event.key === "ArrowUp")
+                  if (event.key === "ArrowUp" || event.key === "ArrowLeft")
                     setDockPercent((value) => Math.min(75, value + 5));
-                  if (event.key === "ArrowDown")
+                  if (event.key === "ArrowDown" || event.key === "ArrowRight")
                     setDockPercent((value) => Math.max(25, value - 5));
                 }}
                 onPointerDown={(event) => {
@@ -4198,8 +4218,9 @@ export function EditorApp({
                   const bounds =
                     event.currentTarget.parentElement?.getBoundingClientRect();
                   if (!bounds) return;
-                  const next =
-                    ((bounds.bottom - event.clientY) / bounds.height) * 100;
+                  const next = railSplitsIntoColumns
+                    ? ((bounds.right - event.clientX) / bounds.width) * 100
+                    : ((bounds.bottom - event.clientY) / bounds.height) * 100;
                   setDockPercent(clamp(Math.round(next), 25, 75));
                 }}
                 onPointerUp={(event) =>
