@@ -4458,7 +4458,8 @@ input[type="range"]:focus-visible {
 
 .scene-tab .scene-tab-button,
 .scene-tab .scene-duplicate-button,
-.scene-tab .scene-close-button {
+.scene-tab .scene-close-button,
+.scene-tab .scene-player-button {
   width: 26px;
   height: 26px;
   opacity: 0;
@@ -4475,7 +4476,11 @@ input[type="range"]:focus-visible {
 .scene-tab.is-active .scene-close-button,
 .scene-tab[aria-selected="true"] .scene-tab-button,
 .scene-tab[aria-selected="true"] .scene-duplicate-button,
-.scene-tab[aria-selected="true"] .scene-close-button {
+.scene-tab[aria-selected="true"] .scene-close-button,
+.scene-tab:hover .scene-player-button,
+.scene-tab:focus-within .scene-player-button,
+.scene-tab.is-active .scene-player-button,
+.scene-tab.is-player-scene .scene-player-button {
   opacity: 1;
 }
 

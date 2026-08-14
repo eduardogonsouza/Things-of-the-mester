@@ -27,6 +27,7 @@ export interface StoredDocumentHeader {
   sceneIds: string[];
   updatedAt: string;
   initiative?: InitiativeState;
+  playerSceneId?: string | null;
 }
 
 export interface StoredDocumentLibraries {
@@ -44,6 +45,7 @@ export function createStoredDocumentHeader(
     sceneIds: document.scenes.map((scene) => scene.id),
     updatedAt: document.updatedAt,
     initiative: document.initiative,
+    playerSceneId: document.playerSceneId,
   };
 }
 
@@ -63,6 +65,7 @@ export function assembleStoredDocument(
     objectLibrary: libraries?.objectLibrary ?? [],
     updatedAt: header.updatedAt,
     initiative: header.initiative,
+    playerSceneId: header.playerSceneId,
   });
 }
 

@@ -2,24 +2,33 @@ import { useEffect, useRef, useState, type KeyboardEvent } from "react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import type { TabletopScene } from "../model";
-import { CloseIcon, DuplicateIcon, PlusIcon } from "../components/Icons";
+import {
+  CloseIcon,
+  DuplicateIcon,
+  EyeIcon,
+  PlusIcon,
+} from "../components/Icons";
 
 export function SceneTabs({
   scenes,
   activeSceneId,
+  playerSceneId,
   onSwitch,
   onRename,
   onDelete,
   onDuplicate,
   onAdd,
+  onSetPlayerScene,
 }: {
   scenes: TabletopScene[];
   activeSceneId: string;
+  playerSceneId: string | null;
   onSwitch: (id: string) => void;
   onRename: (id: string, name: string) => void;
   onDelete: (id: string) => void;
   onDuplicate: () => void;
   onAdd: () => void;
+  onSetPlayerScene: (sceneId: string | null) => void;
 }) {
   const [editingId, setEditingId] = useState<string | null>(null);
   const inputRef = useRef<HTMLInputElement>(null);
@@ -51,10 +60,15 @@ export function SceneTabs({
           const active = scene.id === activeSceneId;
           const editing = editingId === scene.id;
           const fallbackName = `Cena ${index + 1}`;
+          const shownToPlayers =
+            playerSceneId === null ? active : playerSceneId === scene.id;
+          const pinnedToPlayers = playerSceneId === scene.id;
           return (
             <div
               key={scene.id}
-              className={`scene-tab${active ? " is-active" : ""}`}
+              className={`scene-tab${active ? " is-active" : ""}${
+                shownToPlayers ? " is-player-scene" : ""
+              }`}
             >
               <Button
                 ref={(node) => {
@@ -105,6 +119,33 @@ export function SceneTabs({
                   {scene.name || fallbackName}
                 </span>
               )}
+              <Button
+                type="button"
+                variant="ghost"
+                size="icon-xs"
+                className={`scene-player-button${
+                  shownToPlayers ? " is-active" : ""
+                }`}
+                aria-pressed={pinnedToPlayers}
+                aria-label={
+                  pinnedToPlayers
+                    ? `Voltar a seguir a cena ativa para os jogadores`
+                    : `Mostrar ${scene.name || fallbackName} para os jogadores`
+                }
+                title={
+                  pinnedToPlayers
+                    ? "Os jogadores estão fixos nesta cena. Clique para voltar a seguir a cena ativa."
+                    : shownToPlayers
+                      ? "Os jogadores veem esta cena porque ela está ativa. Clique para fixá-la."
+                      : "Mostrar esta cena para os jogadores"
+                }
+                onClick={() =>
+                  onSetPlayerScene(pinnedToPlayers ? null : scene.id)
+                }
+              >
+                <EyeIcon size={15} />
+              </Button>
+
               <Button
                 type="button"
                 variant="ghost"

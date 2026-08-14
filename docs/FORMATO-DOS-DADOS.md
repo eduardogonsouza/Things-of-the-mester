@@ -20,13 +20,16 @@ O arquivo exportado representa `TabletopDocument` e usa `version: 2`.
   "tokenLibrary": [],
   "objectLibrary": [],
   "updatedAt": "2026-08-03T12:00:00.000Z",
-  "initiative": { "combatants": [], "round": 1, "currentTurnIndex": 0 }
+  "initiative": { "combatants": [], "round": 1, "currentTurnIndex": 0 },
+  "playerSceneId": null
 }
 ```
 
 Os campos `background`, `grid`, `objects`, `tokens`, `fog` e `effects` na raiz são a projeção da cena ativa. Eles coexistem com `scenes` para facilitar a edição. O aplicativo mantém a projeção e a cena ativa sincronizadas antes de salvar alterações.
 
 O campo `initiative` pertence ao documento, não à cena: a ordem de combate é uma só para a mesa inteira e não muda ao trocar de cena.
+
+`playerSceneId` fixa qual cena a tela dos jogadores exibe. Com `null`, ela acompanha `activeSceneId`, isto é, segue o mestre. Com o id de uma cena, os jogadores continuam nela mesmo enquanto o mestre edita outra. A normalização descarta o valor se ele não corresponder a nenhuma cena existente.
 
 ## 2. Fundo
 

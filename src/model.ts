@@ -212,6 +212,7 @@ export interface TabletopDocument {
   updatedAt: string;
   notes?: string;
   initiative: InitiativeState;
+  playerSceneId: string | null;
 }
 
 export const WORLD_WIDTH = 1600 as const;
@@ -414,7 +415,27 @@ export function createInitialDocument(): TabletopDocument {
     objectLibrary: [],
     updatedAt: new Date().toISOString(),
     initiative: createEmptyInitiative(),
+    playerSceneId: null,
   };
+}
+
+/**
+ * A cena publicada para os jogadores pode ser diferente da que o mestre edita.
+ * Projetar antes de publicar mantém `PlayerView` intacto: ele continua lendo a
+ * cena ativa do documento que recebe, e o filtro de deltas por `sceneId` passa
+ * a descartar sozinho os movimentos feitos na cena do mestre.
+ */
+export function projectSceneForPlayers(
+  document: TabletopDocument,
+): TabletopDocument {
+  if (document.playerSceneId === null) {
+    return document;
+  }
+
+  const scene = document.scenes.find(
+    (candidate) => candidate.id === document.playerSceneId,
+  );
+  return scene ? projectSceneWithoutSync(document, scene) : document;
 }
 
 export function createEmptyInitiative(): InitiativeState {
@@ -696,6 +717,14 @@ export function normalizeTabletopDocument(input: unknown): TabletopDocument {
     normalized.scenes[0];
 
   normalized.activeSceneId = activeScene.id;
+
+  const requestedPlayerSceneId = readOptionalText(input.playerSceneId);
+  normalized.playerSceneId = normalized.scenes.some(
+    (scene) => scene.id === requestedPlayerSceneId,
+  )
+    ? requestedPlayerSceneId
+    : null;
+
   return projectSceneWithoutSync(normalized, activeScene);
 }
 

@@ -130,6 +130,7 @@ import {
   type SceneEffectType,
   type ObjectEntity,
   type ObjectLibraryItem,
+  projectSceneForPlayers,
   type InitiativeState,
   type TabletopDocument,
   type TabletopScene,
@@ -1480,7 +1481,7 @@ export function EditorApp({
 
         const message: LiveStateMessage = {
           type: "state",
-          document: tabletopRef.current,
+          document: projectSceneForPlayers(tabletopRef.current),
         };
         channel.postMessage(message);
         channel.postMessage({
@@ -1558,7 +1559,7 @@ export function EditorApp({
 
       channel.postMessage({
         type: "state",
-        document: tabletopRef.current,
+        document: projectSceneForPlayers(tabletopRef.current),
       } satisfies LiveStateMessage);
       liveStateSentAtRef.current = Date.now();
     }, LIVE_STATE_SYNC_DELAY);
@@ -1818,7 +1819,7 @@ export function EditorApp({
       if (channel && playerLastSeenRef.current > 0) {
         channel.postMessage({
           type: "state",
-          document: tabletopRef.current,
+          document: projectSceneForPlayers(tabletopRef.current),
         } satisfies LiveStateMessage);
       }
     }
@@ -1964,6 +1965,19 @@ export function EditorApp({
           typeof value === "function" ? value(doc.initiative) : value;
         return next === doc.initiative ? doc : { ...doc, initiative: next };
       }, false);
+    },
+    [applyChange],
+  );
+
+  const setPlayerScene = useCallback(
+    (sceneId: string | null) => {
+      applyChange(
+        (doc) =>
+          doc.playerSceneId === sceneId
+            ? doc
+            : { ...doc, playerSceneId: sceneId },
+        false,
+      );
     },
     [applyChange],
   );
@@ -3335,7 +3349,7 @@ export function EditorApp({
       }
       const message: LiveStateMessage = {
         type: "state",
-        document: tabletopRef.current,
+        document: projectSceneForPlayers(tabletopRef.current),
       };
       channel.postMessage(message);
       channel.postMessage({
@@ -3848,6 +3862,8 @@ export function EditorApp({
           <SceneTabs
             scenes={tabletop.scenes}
             activeSceneId={tabletop.activeSceneId}
+            playerSceneId={tabletop.playerSceneId}
+            onSetPlayerScene={setPlayerScene}
             onSwitch={switchScene}
             onRename={renameScene}
             onDelete={deleteScene}

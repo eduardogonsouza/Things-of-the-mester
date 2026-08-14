@@ -706,11 +706,22 @@
     flex: 0 1 132px;
   }
 
-  .scene-tabs .scene-tab .scene-close-button {
+  .scene-tabs .scene-tab .scene-close-button,
+  .scene-tabs .scene-tab .scene-player-button {
     width: 26px;
     height: 26px;
     flex: 0 0 26px;
     border-radius: 99px;
+  }
+
+  .scene-tabs .scene-tab .scene-player-button.is-active {
+    opacity: 1;
+    color: var(--brand-hover);
+    background: var(--brand-subtle);
+  }
+
+  .scene-tabs .scene-tab.is-player-scene {
+    border-color: var(--alpha-periwinkle-32);
   }
 
   .scene-tabs-actions {

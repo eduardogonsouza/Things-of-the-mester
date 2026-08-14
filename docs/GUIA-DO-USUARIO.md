@@ -139,6 +139,8 @@ A atualização imediata usa `BroadcastChannel` e exige que as duas janelas pert
 
 Ative **Sincronizar Visão** para enviar também o enquadramento e o zoom do mestre à janela dos jogadores.
 
+Por padrão a tela dos jogadores acompanha a cena que o mestre está editando. O botão de olho em cada aba da barra de cenas fixa os jogadores naquela cena: a partir daí você pode preparar outra cena à vontade sem que eles vejam. Clicar no olho da cena fixada volta a seguir o mestre. Movimentos feitos em cenas que não estão sendo exibidas não chegam aos jogadores.
+
 ## 10. Salvamento, importação e exportação
 
 O cabeçalho informa os estados **Abrindo**, **Salvando**, **Salvo neste navegador** ou **Não salvo**. O salvamento é local e automático.
