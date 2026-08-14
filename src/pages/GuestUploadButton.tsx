@@ -15,8 +15,13 @@ import { Button } from "@/components/ui/button";
 import { CloudUploadIcon } from "../components/Icons";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
+import { ScrollArea } from "@/components/ui/scroll-area";
 import { ApiError } from "../api/client";
+import { listCampaigns } from "../api/campaigns";
 import { uploadCampaign } from "../api/guest";
+import { putSnapshot } from "../api/sync";
+import { createTabletop } from "../api/tabletops";
+import type { Campaign } from "../api/types";
 import { useAuth } from "../auth/AuthProvider";
 import { env } from "../config/env";
 import { localTabletopStore } from "../stores/tabletopStore";
@@ -40,6 +45,12 @@ export function GuestUploadButton() {
   const { status } = useAuth();
 
   const [open, setOpen] = useState(false);
+  const [target, setTarget] = useState<"new" | "existing">("new");
+  const [campaigns, setCampaigns] = useState<Campaign[] | null>(null);
+  const [campaignsError, setCampaignsError] = useState(false);
+  const [selectedCampaignId, setSelectedCampaignId] = useState<string | null>(
+    null,
+  );
   const [campaignName, setCampaignName] = useState("");
   const [tabletopName, setTabletopName] = useState("");
   const [busy, setBusy] = useState(false);
@@ -79,6 +90,27 @@ export function GuestUploadButton() {
     });
   }, [open]);
 
+  useEffect(() => {
+    if (!open || status !== "authenticated") return;
+
+    let active = true;
+    setCampaignsError(false);
+
+    void listCampaigns()
+      .then((list) => {
+        if (!active) return;
+        setCampaigns(list);
+        setSelectedCampaignId((current) => current ?? list[0]?.id ?? null);
+      })
+      .catch(() => {
+        if (active) setCampaignsError(true);
+      });
+
+    return () => {
+      active = false;
+    };
+  }, [open, status]);
+
   if (!env.remoteEnabled) {
     return null;
   }
@@ -98,13 +130,50 @@ export function GuestUploadButton() {
       // sobem como assets e o snapshot viaja com referencias `asset://`.
       const snapshot = await prepareSnapshotForSync(document);
 
-      const result = await uploadCampaign(
-        {
-          campaign: { name: campaignName.trim() },
-          tabletops: [{ name: tabletopName.trim(), snapshot }],
-        },
-        idempotencyKey.current,
-      );
+      let destination: string;
+
+      if (target === "existing") {
+        if (!selectedCampaignId) {
+          toast.error("Escolha uma campanha de destino.");
+          return;
+        }
+
+        // A campanha ja existe, entao o caminho e o mesmo de qualquer mesa da
+        // conta: cria a mesa vazia e sobe o snapshot em seguida. O endpoint de
+        // upload de convidado nao serve aqui — ele sempre cria uma campanha.
+        const tabletop = await createTabletop(selectedCampaignId, {
+          name: tabletopName.trim(),
+        });
+
+        try {
+          await putSnapshot(tabletop.id, tabletop.revision, snapshot);
+        } catch (cause) {
+          // A mesa ficou criada e vazia. Dizer isso e melhor do que um erro
+          // generico: a pessoa encontra a mesa na campanha e sabe por que ela
+          // esta em branco.
+          toast.error(
+            cause instanceof ApiError
+              ? `A mesa "${tabletop.name}" foi criada na campanha, mas o conteúdo não subiu: ${cause.message}`
+              : `A mesa "${tabletop.name}" foi criada na campanha, mas o conteúdo não subiu.`,
+          );
+          return;
+        }
+
+        destination = `/tabletop/${tabletop.id}`;
+      } else {
+        const result = await uploadCampaign(
+          {
+            campaign: { name: campaignName.trim() },
+            tabletops: [{ name: tabletopName.trim(), snapshot }],
+          },
+          idempotencyKey.current,
+        );
+
+        const created = result.tabletops[0];
+        destination = created
+          ? `/tabletop/${created.id}`
+          : `/campaigns/${result.campaign.id}`;
+      }
 
       // Os itens da biblioteca da mesa entram no catalogo da conta junto com
       // ela. Sem isto, so chegariam na primeira sincronizacao seguinte, e
@@ -120,8 +189,7 @@ export function GuestUploadButton() {
         );
       }
 
-      const created = result.tabletops[0];
-      setCreatedPath(created ? `/tabletop/${created.id}` : `/campaigns/${result.campaign.id}`);
+      setCreatedPath(destination);
     } catch (error) {
       toast.error(
         error instanceof ApiError
@@ -137,8 +205,10 @@ export function GuestUploadButton() {
   const canSubmit =
     authenticated &&
     !busy &&
-    campaignName.trim().length > 0 &&
-    tabletopName.trim().length > 0;
+    tabletopName.trim().length > 0 &&
+    (target === "existing"
+      ? selectedCampaignId !== null
+      : campaignName.trim().length > 0);
 
   return (
     <AlertDialog open={open} onOpenChange={(next) => {
@@ -206,14 +276,79 @@ export function GuestUploadButton() {
               </dl>
             ) : null}
             <div className="space-y-2">
-              <Label htmlFor="campaignName">Nome da campanha</Label>
-              <Input
-                id="campaignName"
-                maxLength={120}
-                value={campaignName}
-                onChange={(event) => setCampaignName(event.target.value)}
-              />
+              <span className="guest-upload-legend">Destino</span>
+              <div className="guest-upload-choice" role="radiogroup" aria-label="Destino da mesa">
+                <Button
+                  type="button"
+                  role="radio"
+                  aria-checked={target === "new"}
+                  variant={target === "new" ? "secondary" : "ghost"}
+                  onClick={() => setTarget("new")}
+                >
+                  Criar campanha
+                </Button>
+                <Button
+                  type="button"
+                  role="radio"
+                  aria-checked={target === "existing"}
+                  variant={target === "existing" ? "secondary" : "ghost"}
+                  onClick={() => setTarget("existing")}
+                >
+                  Usar campanha existente
+                </Button>
+              </div>
             </div>
+
+            {target === "new" ? (
+              <div className="space-y-2">
+                <Label htmlFor="campaignName">Nome da campanha</Label>
+                <Input
+                  id="campaignName"
+                  maxLength={120}
+                  value={campaignName}
+                  onChange={(event) => setCampaignName(event.target.value)}
+                />
+              </div>
+            ) : (
+              <div className="space-y-2">
+                <span className="guest-upload-legend">Campanha</span>
+                {campaignsError ? (
+                  <p className="guest-upload-empty" role="status">
+                    Não foi possível carregar suas campanhas.
+                  </p>
+                ) : campaigns === null ? (
+                  <p className="guest-upload-empty" role="status">
+                    Carregando campanhas…
+                  </p>
+                ) : campaigns.length === 0 ? (
+                  <p className="guest-upload-empty" role="status">
+                    Você ainda não tem campanhas. Escolha “Criar campanha”.
+                  </p>
+                ) : (
+                  <ScrollArea className="guest-upload-campaigns">
+                    <div role="radiogroup" aria-label="Campanha de destino">
+                      {campaigns.map((campaign) => (
+                        <Button
+                          key={campaign.id}
+                          type="button"
+                          role="radio"
+                          aria-checked={selectedCampaignId === campaign.id}
+                          variant={
+                            selectedCampaignId === campaign.id
+                              ? "secondary"
+                              : "ghost"
+                          }
+                          className="guest-upload-campaign"
+                          onClick={() => setSelectedCampaignId(campaign.id)}
+                        >
+                          <span>{campaign.name}</span>
+                        </Button>
+                      ))}
+                    </div>
+                  </ScrollArea>
+                )}
+              </div>
+            )}
             <div className="space-y-2">
               <Label htmlFor="tabletopName">Nome da mesa</Label>
               <Input

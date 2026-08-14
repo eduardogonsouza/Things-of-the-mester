@@ -1297,6 +1297,52 @@ svg {
   font-weight: 600;
 }
 
+.guest-upload-legend {
+  display: block;
+  color: var(--text-secondary);
+  font-size: var(--text-xs);
+  font-weight: 600;
+}
+
+.guest-upload-choice {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: var(--space-2);
+}
+
+.guest-upload-choice button {
+  justify-content: center;
+  border: 1px solid var(--border-default);
+}
+
+.guest-upload-choice button[aria-checked="true"] {
+  border-color: var(--alpha-periwinkle-32);
+}
+
+.guest-upload-campaigns {
+  max-height: 168px;
+  border: 1px solid var(--border-default);
+  border-radius: var(--radius-md);
+}
+
+.guest-upload-campaigns [role="radiogroup"] {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding: var(--space-2);
+}
+
+.guest-upload-campaign {
+  width: 100%;
+  justify-content: flex-start;
+  text-align: left;
+}
+
+.guest-upload-empty {
+  color: var(--text-tertiary);
+  font-size: var(--text-xs);
+}
+
 .guest-upload-success {
   display: grid;
   min-height: 150px;
