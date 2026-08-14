@@ -13,7 +13,7 @@ export function getSupabaseClient(): SupabaseClient | null {
       persistSession: true,
       autoRefreshToken: true,
 
-detectSessionInUrl: false,
+      detectSessionInUrl: true,
       storageKey: "mester-tabletop-auth",
     },
   });

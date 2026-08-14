@@ -1,5 +1,7 @@
 import { useState, type FormEvent } from "react";
 import { useLocation, useNavigate } from "react-router-dom";
+import { FaDiscord } from "react-icons/fa";
+import { FcGoogle } from "react-icons/fc";
 import { Button } from "@/components/ui/button";
 import {
   Card,
@@ -13,6 +15,7 @@ import { Label } from "@/components/ui/label";
 import { Separator } from "@/components/ui/separator";
 import { login, register } from "../api/auth";
 import { ApiError } from "../api/client";
+import { useAuth, type OAuthProvider } from "../auth/AuthProvider";
 import { LogoMark } from "../components/Icons";
 import { env } from "../config/env";
 import { CenteredCard } from "./AppShell";
@@ -21,9 +24,30 @@ export function LoginPage() {
   const navigate = useNavigate();
   const location = useLocation();
   const requestedPath = (location.state as { from?: string } | null)?.from;
+  const { signInWithProvider } = useAuth();
   const [email, setEmail] = useState("");
-  const [busy, setBusy] = useState<"login" | "register" | null>(null);
+  const [busy, setBusy] = useState<
+    "login" | "register" | OAuthProvider | null
+  >(null);
   const [formError, setFormError] = useState<string | null>(null);
+
+  async function handleProvider(provider: OAuthProvider) {
+    if (busy) return;
+    setBusy(provider);
+    setFormError(null);
+    try {
+      // Em caso de sucesso o navegador sai desta pagina para o provedor, entao
+      // nao ha nada a fazer depois: quem volta ja chega com sessao.
+      await signInWithProvider(provider);
+    } catch (error) {
+      setFormError(
+        error instanceof Error
+          ? error.message
+          : "Não foi possível entrar com esse provedor.",
+      );
+      setBusy(null);
+    }
+  }
 
   async function handleAuth(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -115,6 +139,31 @@ export function LoginPage() {
                     </Button>
                   </div>
                 </form>
+
+                <div className="login-divider" role="separator">
+                  <span>ou</span>
+                </div>
+
+                <div className="flex flex-col gap-2">
+                  <Button
+                    type="button"
+                    variant="outline"
+                    disabled={busy !== null}
+                    onClick={() => void handleProvider("google")}
+                  >
+                    <FcGoogle size={18} aria-hidden="true" />
+                    {busy === "google" ? "Abrindo o Google…" : "Entrar com Google"}
+                  </Button>
+                  <Button
+                    type="button"
+                    variant="outline"
+                    disabled={busy !== null}
+                    onClick={() => void handleProvider("discord")}
+                  >
+                    <FaDiscord size={18} color="#5865F2" aria-hidden="true" />
+                    {busy === "discord" ? "Abrindo o Discord…" : "Entrar com Discord"}
+                  </Button>
+                </div>
               </CardContent>
               <Separator />
             </>

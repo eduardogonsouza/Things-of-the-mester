@@ -9,30 +9,30 @@ import { Label } from "@/components/ui/label";
 import { ScrollArea } from "@/components/ui/scroll-area";
 import { Slider } from "@/components/ui/slider";
 import { Switch } from "@/components/ui/switch";
+import type { IconType } from "react-icons";
 import {
-  Bird,
-  Bug,
-  ChevronDown,
-  CircleDot,
-  CircleDotDashed,
-  CloudFog,
-  CloudRain,
-  Flame,
-  FlameKindling,
-  Leaf,
-  Lightbulb,
-  MapPin,
-  Orbit,
-  Plus,
-  Snowflake,
-  Sparkles,
-  SunDim,
-  Trash2,
-  Waves,
-  X,
-  Zap,
-  type LucideIcon,
-} from "lucide-react";
+  LuBird as Bird,
+  LuBug as Bug,
+  LuChevronDown as ChevronDown,
+  LuCircleDot as CircleDot,
+  LuCircleDotDashed as CircleDotDashed,
+  LuCloudFog as CloudFog,
+  LuCloudRain as CloudRain,
+  LuFlame as Flame,
+  LuFlameKindling as FlameKindling,
+  LuLeaf as Leaf,
+  LuLightbulb as Lightbulb,
+  LuMapPin as MapPin,
+  LuOrbit as Orbit,
+  LuPlus as Plus,
+  LuSnowflake as Snowflake,
+  LuSparkles as Sparkles,
+  LuSunDim as SunDim,
+  LuTrash2 as Trash2,
+  LuWaves as Waves,
+  LuX as X,
+  LuZap as Zap,
+} from "react-icons/lu";
 import { useEffect, useRef, useState } from "react";
 
 import {
@@ -57,7 +57,7 @@ interface EffectsPanelProps {
 
 const EFFECT_OPTIONS: Array<{
   type: SceneEffectType;
-  icon: LucideIcon;
+  icon: IconType;
   label: string;
   description: string;
 }> = [

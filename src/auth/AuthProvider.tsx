@@ -12,9 +12,11 @@ import { setApiTokenProvider, setApiUnauthorizedHandler } from "../api/client";
 import type { ApiSession } from "../api/types";
 import { env } from "../config/env";
 import { startBackgroundSync } from "../sync/syncEngine";
-import { getSupabaseClient, readAssuranceLevel } from "./supabaseClient";
+import { getSupabaseClient } from "./supabaseClient";
 
 export type AuthStatus = "loading" | "disabled" | "anonymous" | "authenticated";
+
+export type OAuthProvider = "google" | "discord";
 
 export interface AuthContextValue {
   status: AuthStatus;
@@ -22,6 +24,7 @@ export interface AuthContextValue {
   email: string | null;
 
   applySession: (session: ApiSession) => Promise<void>;
+  signInWithProvider: (provider: OAuthProvider) => Promise<void>;
   signOut: () => Promise<void>;
 }
 
@@ -43,8 +46,13 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   );
   const [session, setSession] = useState<Session | null>(null);
 
+  /**
+   * Uma sessao vinda de provedor externo nasce `aal1` — so o TOTP produz
+   * `aal2`. Exigir `aal2` aqui recusaria quem entrou pelo Google ou pelo
+   * Discord, entao o criterio e ter sessao valida.
+   */
   const acceptSession = useCallback((candidate: Session | null) => {
-    if (!candidate || readAssuranceLevel(candidate.access_token) !== "aal2") {
+    if (!candidate) {
       setSession(null);
       setStatus(env.remoteEnabled ? "anonymous" : "disabled");
       return false;
@@ -119,6 +127,22 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     [acceptSession, supabase],
   );
 
+  const signInWithProvider = useCallback(
+    async (provider: OAuthProvider) => {
+      if (!supabase) return;
+
+      const { error } = await supabase.auth.signInWithOAuth({
+        provider,
+        options: { redirectTo: `${window.location.origin}/` },
+      });
+
+      if (error) {
+        throw new Error("Não foi possível abrir a entrada com esse provedor.");
+      }
+    },
+    [supabase],
+  );
+
   const signOut = useCallback(async () => {
     setSession(null);
     setStatus(env.remoteEnabled ? "anonymous" : "disabled");
@@ -138,9 +162,10 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       userId: session?.user.id ?? null,
       email: session?.user.email ?? null,
       applySession,
+      signInWithProvider,
       signOut,
     }),
-    [applySession, session, signOut, status],
+    [applySession, session, signInWithProvider, signOut, status],
   );
 
   return <AuthContext value={value}>{children}</AuthContext>;

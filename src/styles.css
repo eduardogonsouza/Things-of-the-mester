@@ -1297,6 +1297,26 @@ svg {
   font-weight: 600;
 }
 
+.login-divider {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr);
+  align-items: center;
+  gap: var(--space-3);
+  margin: var(--space-4) 0;
+}
+
+.login-divider::before,
+.login-divider::after {
+  height: 1px;
+  background: var(--border-default);
+  content: "";
+}
+
+.login-divider span {
+  color: var(--text-tertiary);
+  font-size: var(--text-xs);
+}
+
 .guest-upload-legend {
   display: block;
   color: var(--text-secondary);
