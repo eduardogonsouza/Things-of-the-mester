@@ -42,18 +42,51 @@ const DIE_ICONS: Record<DieType, string> = {
 
 const DICE_TYPES: DieType[] = ["d4", "d6", "d8", "d10", "d12", "d20", "d100"];
 
+export interface QuickDiceState {
+  diceCount: number;
+  modifier: number;
+  currentResult: RollResult | null;
+  history: RollResult[];
+}
+
+export const EMPTY_QUICK_DICE_STATE: QuickDiceState = {
+  diceCount: 1,
+  modifier: 0,
+  currentResult: null,
+  history: [],
+};
+
 export function QuickDice({
   onRollComplete,
+  state,
+  onStateChange,
   className,
 }: {
   onRollComplete?: (result: RollResult) => void;
+  state: QuickDiceState;
+  onStateChange: React.Dispatch<React.SetStateAction<QuickDiceState>>;
   className?: string;
 }) {
-  const [diceCount, setDiceCount] = useState<number>(1);
-  const [modifier, setModifier] = useState<number>(0);
-  const [currentResult, setCurrentResult] = useState<RollResult | null>(null);
-  const [history, setHistory] = useState<RollResult[]>([]);
+  const { diceCount, modifier, currentResult, history } = state;
   const [isRolling, setIsRolling] = useState(false);
+
+  const setDiceCount = useCallback(
+    (value: number | ((prev: number) => number)) =>
+      onStateChange((prev) => ({
+        ...prev,
+        diceCount: typeof value === "function" ? value(prev.diceCount) : value,
+      })),
+    [onStateChange],
+  );
+
+  const setModifier = useCallback(
+    (value: number | ((prev: number) => number)) =>
+      onStateChange((prev) => ({
+        ...prev,
+        modifier: typeof value === "function" ? value(prev.modifier) : value,
+      })),
+    [onStateChange],
+  );
 
   const rollDice = useCallback(
     (die: DieType) => {
@@ -95,13 +128,16 @@ export function QuickDice({
       };
 
       setTimeout(() => {
-        setCurrentResult(newResult);
-        setHistory((prev) => [newResult, ...prev].slice(0, 30));
+        onStateChange((prev) => ({
+          ...prev,
+          currentResult: newResult,
+          history: [newResult, ...prev.history].slice(0, 30),
+        }));
         setIsRolling(false);
         onRollComplete?.(newResult);
       }, 350);
     },
-    [diceCount, modifier, onRollComplete]
+    [diceCount, modifier, onRollComplete, onStateChange]
   );
 
   return (
@@ -115,7 +151,13 @@ export function QuickDice({
             type="button"
             variant="ghost"
             size="xs"
-            onClick={() => setHistory([])}
+            onClick={() =>
+              onStateChange((prev) => ({
+                ...prev,
+                currentResult: null,
+                history: [],
+              }))
+            }
             className="h-6 text-[10px] text-muted-foreground hover:text-rose-400 gap-1 px-1.5"
             title="Limpar histórico de rolagens"
           >

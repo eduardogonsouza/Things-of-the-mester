@@ -21,60 +21,84 @@ export interface Combatant {
   color?: string;
 }
 
+export interface InitiativeState {
+  combatants: Combatant[];
+  round: number;
+  currentTurnIndex: number;
+}
+
+export const EMPTY_INITIATIVE_STATE: InitiativeState = {
+  combatants: [],
+  round: 1,
+  currentTurnIndex: 0,
+};
+
 export function InitiativeTracker({
   tokens = [],
   onFocusToken,
+  state,
+  onStateChange,
   className,
 }: {
   tokens?: TokenEntity[];
   onFocusToken?: (tokenId: string) => void;
+  state: InitiativeState;
+  onStateChange: React.Dispatch<React.SetStateAction<InitiativeState>>;
   className?: string;
 }) {
-  const [combatants, setCombatants] = useState<Combatant[]>([]);
-  const [round, setRound] = useState<number>(1);
-  const [currentTurnIndex, setCurrentTurnIndex] = useState<number>(0);
+  const { combatants, round, currentTurnIndex } = state;
   const [newCombatantName, setNewCombatantName] = useState("");
   const [newCombatantScore, setNewCombatantScore] = useState<number>(10);
 
   const importTokensFromScene = () => {
-    const existingTokenIds = new Set(combatants.map((c) => c.tokenId).filter(Boolean));
-    const newItems: Combatant[] = tokens
-      .filter((t) => !existingTokenIds.has(t.id))
-      .map((t) => ({
-        id: `c-token-${t.id}`,
-        tokenId: t.id,
-        name: t.name || "Token",
-        score: Math.floor(Math.random() * 20) + 1,
-        conditions: t.conditions || [],
-        hp: t.hp,
-        color: t.color,
-      }));
+    onStateChange((prev) => {
+      const existingTokenIds = new Set(
+        prev.combatants.map((c) => c.tokenId).filter(Boolean),
+      );
+      const newItems: Combatant[] = tokens
+        .filter((t) => !existingTokenIds.has(t.id))
+        .map((t) => ({
+          id: `c-token-${t.id}`,
+          tokenId: t.id,
+          name: t.name || "Token",
+          score: Math.floor(Math.random() * 20) + 1,
+          conditions: t.conditions || [],
+          hp: t.hp,
+          color: t.color,
+        }));
 
-    const merged = [...combatants, ...newItems].sort((a, b) => b.score - a.score);
-    setCombatants(merged);
-    setCurrentTurnIndex(0);
+      return {
+        ...prev,
+        combatants: [...prev.combatants, ...newItems].sort(
+          (a, b) => b.score - a.score,
+        ),
+        currentTurnIndex: 0,
+      };
+    });
   };
 
   const rollAllInitiative = () => {
-    setCombatants((prev) =>
-      prev
+    onStateChange((prev) => ({
+      ...prev,
+      combatants: prev.combatants
         .map((c) => ({
           ...c,
           score: Math.floor(Math.random() * 20) + 1,
         }))
-        .sort((a, b) => b.score - a.score)
-    );
-    setCurrentTurnIndex(0);
+        .sort((a, b) => b.score - a.score),
+      currentTurnIndex: 0,
+    }));
   };
 
   const nextTurn = () => {
     if (combatants.length === 0) return;
-    let nextIdx = currentTurnIndex + 1;
-    if (nextIdx >= combatants.length) {
-      nextIdx = 0;
-      setRound((r) => r + 1);
-    }
-    setCurrentTurnIndex(nextIdx);
+    const wrapped = currentTurnIndex + 1 >= combatants.length;
+    const nextIdx = wrapped ? 0 : currentTurnIndex + 1;
+    onStateChange((prev) => ({
+      ...prev,
+      round: wrapped ? prev.round + 1 : prev.round,
+      currentTurnIndex: nextIdx,
+    }));
     const active = combatants[nextIdx];
     if (active?.tokenId && onFocusToken) {
       onFocusToken(active.tokenId);
@@ -83,12 +107,15 @@ export function InitiativeTracker({
 
   const prevTurn = () => {
     if (combatants.length === 0) return;
-    let prevIdx = currentTurnIndex - 1;
-    if (prevIdx < 0) {
-      prevIdx = Math.max(0, combatants.length - 1);
-      setRound((r) => Math.max(1, r - 1));
-    }
-    setCurrentTurnIndex(prevIdx);
+    const wrapped = currentTurnIndex - 1 < 0;
+    const prevIdx = wrapped
+      ? Math.max(0, combatants.length - 1)
+      : currentTurnIndex - 1;
+    onStateChange((prev) => ({
+      ...prev,
+      round: wrapped ? Math.max(1, prev.round - 1) : prev.round,
+      currentTurnIndex: prevIdx,
+    }));
     const active = combatants[prevIdx];
     if (active?.tokenId && onFocusToken) {
       onFocusToken(active.tokenId);
@@ -96,39 +123,46 @@ export function InitiativeTracker({
   };
 
   const updateScore = (id: string, score: number) => {
-    setCombatants((prev) =>
-      prev.map((c) => (c.id === id ? { ...c, score } : c)).sort((a, b) => b.score - a.score)
-    );
+    onStateChange((prev) => ({
+      ...prev,
+      combatants: prev.combatants
+        .map((c) => (c.id === id ? { ...c, score } : c))
+        .sort((a, b) => b.score - a.score),
+    }));
   };
 
   const removeCombatant = (id: string) => {
-    setCombatants((prev) => {
-      const filtered = prev.filter((c) => c.id !== id);
-      if (currentTurnIndex >= filtered.length) {
-        setCurrentTurnIndex(Math.max(0, filtered.length - 1));
-      }
-      return filtered;
+    onStateChange((prev) => {
+      const filtered = prev.combatants.filter((c) => c.id !== id);
+      return {
+        ...prev,
+        combatants: filtered,
+        currentTurnIndex:
+          prev.currentTurnIndex >= filtered.length
+            ? Math.max(0, filtered.length - 1)
+            : prev.currentTurnIndex,
+      };
     });
   };
 
   const addManualCombatant = (e: React.FormEvent) => {
     e.preventDefault();
     if (!newCombatantName.trim()) return;
-    const item: Combatant = {
-      id: `manual-${Date.now()}`,
-      name: newCombatantName.trim(),
-      score: newCombatantScore,
-    };
-    const updated = [...combatants, item].sort((a, b) => b.score - a.score);
-    setCombatants(updated);
+    const name = newCombatantName.trim();
+    const score = newCombatantScore;
+    onStateChange((prev) => ({
+      ...prev,
+      combatants: [
+        ...prev.combatants,
+        { id: `manual-${Date.now()}`, name, score },
+      ].sort((a, b) => b.score - a.score),
+    }));
     setNewCombatantName("");
     setNewCombatantScore(10);
   };
 
   const resetCombat = () => {
-    setRound(1);
-    setCurrentTurnIndex(0);
-    setCombatants([]);
+    onStateChange(() => ({ ...EMPTY_INITIATIVE_STATE }));
   };
 
   return (
@@ -230,7 +264,10 @@ export function InitiativeTracker({
                   key={c.id}
                   className={`initiative-card ${isCurrentTurn ? "is-active-turn" : ""}`}
                   onClick={() => {
-                    setCurrentTurnIndex(index);
+                    onStateChange((prev) => ({
+                      ...prev,
+                      currentTurnIndex: index,
+                    }));
                     if (c.tokenId && onFocusToken) {
                       onFocusToken(c.tokenId);
                     }
@@ -239,7 +276,10 @@ export function InitiativeTracker({
                   tabIndex={0}
                   onKeyDown={(e) => {
                     if (e.key === "Enter" || e.key === " ") {
-                      setCurrentTurnIndex(index);
+                      onStateChange((prev) => ({
+                      ...prev,
+                      currentTurnIndex: index,
+                    }));
                       if (c.tokenId && onFocusToken) {
                         onFocusToken(c.tokenId);
                       }

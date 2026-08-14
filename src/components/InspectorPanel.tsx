@@ -19,8 +19,15 @@ import { TokenLibraryPanel } from "./TokenLibraryPanel";
 import { ObjectLibraryPanel } from "./ObjectLibraryPanel";
 import { EffectsPanel } from "./EffectsPanel";
 import { LayersPanel } from "../editor/LayersPanel";
-import { QuickDice, type RollResult } from "./QuickDice";
-import { InitiativeTracker } from "./InitiativeTracker";
+import {
+  QuickDice,
+  EMPTY_QUICK_DICE_STATE,
+  type RollResult,
+} from "./QuickDice";
+import {
+  InitiativeTracker,
+  EMPTY_INITIATIVE_STATE,
+} from "./InitiativeTracker";
 import { NotesPanel } from "./NotesPanel";
 import {
   DiceIcon,
@@ -155,6 +162,13 @@ export function InspectorPanel({
   onDiceRoll?: (result: RollResult) => void;
   className?: string;
 }) {
+  const [quickDiceState, setQuickDiceState] = React.useState(
+    EMPTY_QUICK_DICE_STATE,
+  );
+  const [initiativeState, setInitiativeState] = React.useState(
+    EMPTY_INITIATIVE_STATE,
+  );
+
   if (!activePanel && !selectedToken && !selectedObject) return null;
 
   const tabs: TabDefinition[] = [
@@ -259,12 +273,18 @@ export function InspectorPanel({
         )}
 
         {activePanel === "dice" && (
-          <QuickDice onRollComplete={onDiceRoll} />
+          <QuickDice
+            state={quickDiceState}
+            onStateChange={setQuickDiceState}
+            onRollComplete={onDiceRoll}
+          />
         )}
 
         {activePanel === "initiative" && (
           <InitiativeTracker
             tokens={sceneTokens}
+            state={initiativeState}
+            onStateChange={setInitiativeState}
             onFocusToken={onFocusToken}
           />
         )}

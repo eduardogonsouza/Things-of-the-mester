@@ -93,9 +93,17 @@ import { ObjectInspector } from "./components/ObjectInspector";
 import { ObjectLibraryPanel } from "./components/ObjectLibraryPanel";
 import { TokenLibraryPanel } from "./components/TokenLibraryPanel";
 import { TabletopStage, type Viewport } from "./components/TabletopStage";
-import { QuickDice } from "./components/QuickDice";
+import {
+  QuickDice,
+  EMPTY_QUICK_DICE_STATE,
+  type QuickDiceState,
+} from "./components/QuickDice";
 import { CommandPalette } from "./components/CommandPalette";
-import { InitiativeTracker } from "./components/InitiativeTracker";
+import {
+  InitiativeTracker,
+  EMPTY_INITIATIVE_STATE,
+  type InitiativeState,
+} from "./components/InitiativeTracker";
 import { NotesPanel } from "./components/NotesPanel";
 import { OnboardingOverlay } from "./components/OnboardingOverlay";
 import { EditorToolbar, type PanelType } from "./components/EditorToolbar";
@@ -1314,6 +1322,12 @@ export function EditorApp({
   const [moreOpen, setMoreOpen] = useState(false);
   const [shortcutsOpen, setShortcutsOpen] = useState(false);
   const [dockPercent, setDockPercent] = useState(52);
+  const [initiativeState, setInitiativeState] = useState<InitiativeState>(
+    EMPTY_INITIATIVE_STATE,
+  );
+  const [quickDiceState, setQuickDiceState] = useState<QuickDiceState>(
+    EMPTY_QUICK_DICE_STATE,
+  );
   const [sideBySidePanels, setSideBySidePanels] = useState(
     () =>
       typeof window !== "undefined" &&
@@ -4221,6 +4235,8 @@ export function EditorApp({
                   />
                 ) : panel === "dice" ? (
                   <QuickDice
+                    state={quickDiceState}
+                    onStateChange={setQuickDiceState}
                     onRollComplete={(result) => {
                       setEditorStatus({
                         message: `Rolagem ${result.count}${result.die.toUpperCase()}: ${result.total}`,
@@ -4239,6 +4255,8 @@ export function EditorApp({
                 ) : panel === "initiative" ? (
                   <InitiativeTracker
                     tokens={tabletop.tokens}
+                    state={initiativeState}
+                    onStateChange={setInitiativeState}
                     onFocusToken={(tokenId) => {
                       setSelectedTokenId(tokenId);
                       setSelectedObjectId(null);
