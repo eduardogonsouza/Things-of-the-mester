@@ -129,7 +129,8 @@ export function AppShell() {
             <DropdownMenuItem
               variant="destructive"
                 onClick={() => {
-                  void signOut().then(() => navigate("/", { replace: true }));
+                  void signOut();
+                  navigate("/", { replace: true });
                 }}
               >
               <LogoutIcon size={17} />

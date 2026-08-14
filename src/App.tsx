@@ -262,6 +262,71 @@ const MAX_HISTORY_STRUCTURAL_COST = 100_000;
 const LIVE_STATE_SYNC_DELAY = 100;
 const LIVE_STATE_CHECKPOINT_INTERVAL = 5_000;
 const SIDE_BY_SIDE_PANELS_QUERY = "(min-width: 1400px)";
+
+interface ContentTally {
+  scenes: number;
+  tokens: number;
+  objects: number;
+}
+
+function tallyRawContent(raw: unknown): ContentTally {
+  const tally: ContentTally = { scenes: 0, tokens: 0, objects: 0 };
+  if (typeof raw !== "object" || raw === null) {
+    return tally;
+  }
+
+  const source = raw as Record<string, unknown>;
+  const scenes = Array.isArray(source.scenes) ? source.scenes : null;
+
+  if (scenes && scenes.length > 0) {
+    tally.scenes = scenes.length;
+    for (const scene of scenes) {
+      if (typeof scene !== "object" || scene === null) continue;
+      const entry = scene as Record<string, unknown>;
+      if (Array.isArray(entry.tokens)) tally.tokens += entry.tokens.length;
+      if (Array.isArray(entry.objects)) tally.objects += entry.objects.length;
+    }
+    return tally;
+  }
+
+  tally.scenes = 1;
+  if (Array.isArray(source.tokens)) tally.tokens = source.tokens.length;
+  if (Array.isArray(source.objects)) tally.objects = source.objects.length;
+  return tally;
+}
+
+function tallyDocumentContent(document: TabletopDocument): ContentTally {
+  return {
+    scenes: document.scenes.length,
+    tokens: document.scenes.reduce(
+      (total, scene) => total + scene.tokens.length,
+      0,
+    ),
+    objects: document.scenes.reduce(
+      (total, scene) => total + scene.objects.length,
+      0,
+    ),
+  };
+}
+
+function describeImportLosses(before: ContentTally, after: ContentTally): string | null {
+  const losses: string[] = [];
+  const lostScenes = before.scenes - after.scenes;
+  const lostTokens = before.tokens - after.tokens;
+  const lostObjects = before.objects - after.objects;
+
+  if (lostScenes > 0) {
+    losses.push(`${lostScenes} ${lostScenes === 1 ? "cena" : "cenas"}`);
+  }
+  if (lostTokens > 0) {
+    losses.push(`${lostTokens} ${lostTokens === 1 ? "token" : "tokens"}`);
+  }
+  if (lostObjects > 0) {
+    losses.push(`${lostObjects} ${lostObjects === 1 ? "objeto" : "objetos"}`);
+  }
+
+  return losses.length > 0 ? losses.join(", ") : null;
+}
 const DEFAULT_RAIL_WIDTH = 360;
 const MIN_RAIL_WIDTH = 260;
 const MAX_RAIL_WIDTH = 640;
@@ -3282,13 +3347,26 @@ export function EditorApp({
         }
 
         const imported = normalizeImportedDocument(raw);
+        const losses = describeImportLosses(
+          tallyRawContent(raw),
+          tallyDocumentContent(imported),
+        );
+
         applyChange(() => imported, true);
         setSelectedTokenId(null);
         setSelectedObjectId(null);
         setPanel(null);
         setFitRequest((value) => value + 1);
         setMoreOpen(false);
-        showToast("Mesa importada.", "success");
+
+        if (losses) {
+          showToast(
+            `Mesa importada, mas parte do conteúdo não foi lida: ${losses}. Isso costuma acontecer quando o arquivo referencia itens de biblioteca que ele não inclui.`,
+            "error",
+          );
+        } else {
+          showToast("Mesa importada.", "success");
+        }
       } catch (error) {
         showToast(
           error instanceof Error

@@ -14,15 +14,7 @@ import { env } from "../config/env";
 import { startBackgroundSync } from "../sync/syncEngine";
 import { getSupabaseClient, readAssuranceLevel } from "./supabaseClient";
 
-export type AuthStatus =
-
-  | "loading"
-
-  | "disabled"
-
-  | "anonymous"
-
-  | "authenticated";
+export type AuthStatus = "loading" | "disabled" | "anonymous" | "authenticated";
 
 export interface AuthContextValue {
   status: AuthStatus;
@@ -51,7 +43,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   );
   const [session, setSession] = useState<Session | null>(null);
 
-const acceptSession = useCallback((candidate: Session | null) => {
+  const acceptSession = useCallback((candidate: Session | null) => {
     if (!candidate || readAssuranceLevel(candidate.access_token) !== "aal2") {
       setSession(null);
       setStatus(env.remoteEnabled ? "anonymous" : "disabled");
@@ -72,7 +64,7 @@ const acceptSession = useCallback((candidate: Session | null) => {
       if (active) acceptSession(data.session);
     });
 
-const { data } = supabase.auth.onAuthStateChange((_event, next) => {
+    const { data } = supabase.auth.onAuthStateChange((_event, next) => {
       if (active) acceptSession(next);
     });
 
@@ -82,7 +74,7 @@ const { data } = supabase.auth.onAuthStateChange((_event, next) => {
     };
   }, [acceptSession, supabase]);
 
-useEffect(() => {
+  useEffect(() => {
     if (!supabase) {
       setApiTokenProvider(async () => null);
       return;
@@ -94,19 +86,13 @@ useEffect(() => {
     });
   }, [supabase]);
 
-  /**
-   * Uma sessao recusada pelo backend derruba a sessao local, e as guardas de
-   * rota levam de volta ao login. Sem isto, a interface continuaria
-   * autenticada acumulando erros que a pessoa nao teria como resolver.
-   */
   useEffect(() => {
     if (!supabase) return;
 
     setApiUnauthorizedHandler(() => {
-      void supabase.auth.signOut().finally(() => {
-        setSession(null);
-        setStatus(env.remoteEnabled ? "anonymous" : "disabled");
-      });
+      setSession(null);
+      setStatus(env.remoteEnabled ? "anonymous" : "disabled");
+      void supabase.auth.signOut().catch(() => undefined);
     });
 
     return () => setApiUnauthorizedHandler(() => undefined);
@@ -134,11 +120,16 @@ useEffect(() => {
   );
 
   const signOut = useCallback(async () => {
-    if (supabase) {
-      await supabase.auth.signOut();
-    }
     setSession(null);
     setStatus(env.remoteEnabled ? "anonymous" : "disabled");
+
+    if (!supabase) return;
+
+    try {
+      await supabase.auth.signOut();
+    } catch {
+      await supabase.auth.signOut({ scope: "local" }).catch(() => undefined);
+    }
   }, [supabase]);
 
   const value = useMemo<AuthContextValue>(
