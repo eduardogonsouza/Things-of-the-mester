@@ -261,6 +261,9 @@ const MAX_HISTORY_STRUCTURAL_COST = 100_000;
 const LIVE_STATE_SYNC_DELAY = 100;
 const LIVE_STATE_CHECKPOINT_INTERVAL = 5_000;
 const SIDE_BY_SIDE_PANELS_QUERY = "(min-width: 1400px)";
+const DEFAULT_RAIL_WIDTH = 360;
+const MIN_RAIL_WIDTH = 260;
+const MAX_RAIL_WIDTH = 640;
 const STATIC_OBJECT_IMAGE_TYPES = new Set([
   "image/png",
   "image/jpeg",
@@ -1320,6 +1323,7 @@ export function EditorApp({
   const [moreOpen, setMoreOpen] = useState(false);
   const [shortcutsOpen, setShortcutsOpen] = useState(false);
   const [dockPercent, setDockPercent] = useState(52);
+  const [railWidth, setRailWidth] = useState(DEFAULT_RAIL_WIDTH);
   const [quickDiceState, setQuickDiceState] = useState<QuickDiceState>(
     EMPTY_QUICK_DICE_STATE,
   );
@@ -3547,6 +3551,7 @@ export function EditorApp({
       }${topbarNavigation ? " has-topbar-navigation" : ""}${
         menusCollapsed ? " menus-collapsed" : ""
       }`}
+      style={{ "--inspector-width": `${railWidth}px` } as CSSProperties}
       onDragOver={(event) => {
         event.preventDefault();
         event.dataTransfer.dropEffect = "copy";
@@ -4079,6 +4084,51 @@ export function EditorApp({
             }`}
             style={{ "--dock-size": `${dockPercent}%` } as CSSProperties}
           >
+            <div
+              className="editor-rail-resizer"
+              role="separator"
+              aria-label="Redimensionar painel lateral"
+              aria-orientation="vertical"
+              aria-valuemin={MIN_RAIL_WIDTH}
+              aria-valuemax={MAX_RAIL_WIDTH}
+              aria-valuenow={railWidth}
+              tabIndex={0}
+              onKeyDown={(event) => {
+                if (event.key === "ArrowLeft") {
+                  event.preventDefault();
+                  setRailWidth((value) =>
+                    Math.min(MAX_RAIL_WIDTH, value + 20),
+                  );
+                }
+                if (event.key === "ArrowRight") {
+                  event.preventDefault();
+                  setRailWidth((value) =>
+                    Math.max(MIN_RAIL_WIDTH, value - 20),
+                  );
+                }
+              }}
+              onPointerDown={(event) => {
+                event.currentTarget.setPointerCapture(event.pointerId);
+              }}
+              onPointerMove={(event) => {
+                if (!event.currentTarget.hasPointerCapture(event.pointerId))
+                  return;
+                const shell = appRef.current?.getBoundingClientRect();
+                if (!shell) return;
+                const next = railSplitsIntoColumns
+                  ? (shell.right - event.clientX - 10) / 2
+                  : shell.right - event.clientX;
+                setRailWidth(
+                  clamp(Math.round(next), MIN_RAIL_WIDTH, MAX_RAIL_WIDTH),
+                );
+              }}
+              onPointerUp={(event) =>
+                event.currentTarget.releasePointerCapture(event.pointerId)
+              }
+            >
+              <span />
+            </div>
+
             {selectedObject ? (
               <div className="editor-inspector-zone">
                 <ObjectInspector
