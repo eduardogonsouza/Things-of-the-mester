@@ -75,7 +75,6 @@ import {
   MeasureIcon,
   MoreIcon,
   PlusIcon,
-  PresentIcon,
   RectangleIcon,
   RedoIcon,
   SparklesIcon,
@@ -1304,7 +1303,6 @@ export function EditorApp({
   });
   const [syncViewport, setSyncViewport] = useState(false);
   const [fitRequest, setFitRequest] = useState(0);
-  const [presentation, setPresentation] = useState(false);
   const [menusCollapsed, setMenusCollapsed] = useState(false);
   const [playerMonitorOpen, setPlayerMonitorOpen] = useState(false);
   const [playerStatus, setPlayerStatus] =
@@ -3324,41 +3322,6 @@ export function EditorApp({
     showToast("Tela dos jogadores aberta.", "success");
   }, [showToast]);
 
-  const togglePresentation = useCallback(() => {
-    if (presentation) {
-      if (document.fullscreenElement) {
-        void document.exitFullscreen();
-      }
-      setPresentation(false);
-      setFitRequest((value) => value + 1);
-      return;
-    }
-
-    setSelectedTokenId(null);
-    setSelectedObjectId(null);
-    setPanel(null);
-    setMoreOpen(false);
-    setPresentation(true);
-    setFitRequest((value) => value + 1);
-    const element = appRef.current;
-    if (element?.requestFullscreen) {
-      void element.requestFullscreen().catch(() => undefined);
-    }
-  }, [presentation]);
-
-  useEffect(() => {
-    const handleFullscreenChange = () => {
-      if (!document.fullscreenElement && presentation) {
-        setPresentation(false);
-        setFitRequest((value) => value + 1);
-      }
-    };
-
-    document.addEventListener("fullscreenchange", handleFullscreenChange);
-    return () =>
-      document.removeEventListener("fullscreenchange", handleFullscreenChange);
-  }, [presentation]);
-
   useEffect(() => {
     const isTypingTarget = (target: EventTarget | null) =>
       target instanceof HTMLInputElement ||
@@ -3416,15 +3379,11 @@ export function EditorApp({
       }
 
       if (event.key === "Escape") {
-        if (presentation) {
-          togglePresentation();
-        } else {
-          setSelectedTokenId(null);
-          setSelectedObjectId(null);
-          setPanel(null);
-          setMoreOpen(false);
-          setTool("select");
-        }
+        setSelectedTokenId(null);
+        setSelectedObjectId(null);
+        setPanel(null);
+        setMoreOpen(false);
+        setTool("select");
         return;
       }
 
@@ -3439,27 +3398,27 @@ export function EditorApp({
         m: "measure",
         a: "measure-area",
       };
-      if (shortcut === "g" && !presentation) {
+      if (shortcut === "g") {
         event.preventDefault();
         patchGrid({ visible: !tabletopRef.current.grid.visible }, true);
         return;
       }
-      if (shortcut === "d" && selectedTokenId && !presentation) {
+      if (shortcut === "d" && selectedTokenId) {
         event.preventDefault();
         duplicateSelectedToken();
         return;
       }
-      if (shortcut === "d" && selectedObjectId && !presentation) {
+      if (shortcut === "d" && selectedObjectId) {
         event.preventDefault();
         duplicateSelectedObject();
         return;
       }
-      if (shortcut === "l" && selectedToken && !presentation) {
+      if (shortcut === "l" && selectedToken) {
         event.preventDefault();
         patchToken(selectedToken.id, { locked: !selectedToken.locked }, true);
         return;
       }
-      if (shortcut === "l" && selectedObject && !presentation) {
+      if (shortcut === "l" && selectedObject) {
         event.preventDefault();
         patchObject(
           selectedObject.id,
@@ -3468,7 +3427,7 @@ export function EditorApp({
         );
         return;
       }
-      if (tools[shortcut] && !presentation) {
+      if (tools[shortcut]) {
         event.preventDefault();
         selectTool(tools[shortcut]);
       }
@@ -3498,14 +3457,12 @@ export function EditorApp({
     patchGrid,
     patchObject,
     patchToken,
-    presentation,
     redo,
     selectTool,
     selectedToken,
     selectedTokenId,
     selectedObject,
     selectedObjectId,
-    togglePresentation,
     undo,
   ]);
 
@@ -3528,7 +3485,7 @@ export function EditorApp({
     });
   }, []);
 
-  const effectiveTool: Tool = presentation || spacePanning ? "pan" : tool;
+  const effectiveTool: Tool = spacePanning ? "pan" : tool;
   const canUndo = pastRef.current.length > 0;
   const canRedo = futureRef.current.length > 0;
   void historyRevision;
@@ -3565,23 +3522,16 @@ export function EditorApp({
   return (
     <div
       ref={appRef}
-      className={`app-shell${presentation ? " is-presenting" : ""}${
-        !presentation && (selectedToken || selectedObject || panel)
-          ? " has-side-panel"
-          : ""
+      className={`app-shell${
+        selectedToken || selectedObject || panel ? " has-side-panel" : ""
       }${topbarNavigation ? " has-topbar-navigation" : ""}${
         menusCollapsed ? " menus-collapsed" : ""
       }`}
       onDragOver={(event) => {
-        if (!presentation) {
-          event.preventDefault();
-          event.dataTransfer.dropEffect = "copy";
-        }
+        event.preventDefault();
+        event.dataTransfer.dropEffect = "copy";
       }}
       onDrop={(event) => {
-        if (presentation) {
-          return;
-        }
         event.preventDefault();
         const file = Array.from(event.dataTransfer.files).find((item) =>
           item.type.startsWith("image/"),
@@ -3622,251 +3572,246 @@ export function EditorApp({
         }
       }}
     >
-      {!presentation ? (
-        <header className="topbar">
-          {topbarNavigation ? (
-            <nav className="topbar-navigation" aria-label="Navegação da mesa">
-              {topbarNavigation}
-            </nav>
-          ) : null}
+      <header className="topbar">
+        {topbarNavigation ? (
+          <nav className="topbar-navigation" aria-label="Navegação da mesa">
+            {topbarNavigation}
+          </nav>
+        ) : null}
 
-          <button
-            type="button"
-            className="brand"
-            aria-label={menusCollapsed ? "Mostrar menus" : "Ocultar menus"}
-            aria-pressed={menusCollapsed}
-            title={menusCollapsed ? "Mostrar menus" : "Ocultar menus"}
-            onClick={() => {
-              setMenusCollapsed((collapsed) => !collapsed);
-              setMoreOpen(false);
-            }}
-          >
-            <span className="brand-mark">
-              <LogoMark size={23} />
-            </span>
-            <span className="brand-copy">
-              <b>MESTER</b>
-              <small>TABLETOP</small>
-            </span>
-          </button>
+        <button
+          type="button"
+          className="brand"
+          aria-label={menusCollapsed ? "Mostrar menus" : "Ocultar menus"}
+          aria-pressed={menusCollapsed}
+          title={menusCollapsed ? "Mostrar menus" : "Ocultar menus"}
+          onClick={() => {
+            setMenusCollapsed((collapsed) => !collapsed);
+            setMoreOpen(false);
+          }}
+        >
+          <span className="brand-mark">
+            <LogoMark size={23} />
+          </span>
+          <span className="brand-copy">
+            <b>MESTER</b>
+            <small>TABLETOP</small>
+          </span>
+        </button>
 
-          <div className="document-context">
-            <div className="document-title">
-              <Input
-                aria-label="Nome da mesa"
-                value={tabletop.title}
-                maxLength={64}
-                onChange={(event) =>
-                  applyChange(
-                    (document) => ({
-                      ...document,
-                      title: event.target.value || "Nova mesa",
-                    }),
-                    false,
-                  )
-                }
-              />
-            </div>
+        <div className="document-context">
+          <div className="document-title">
+            <Input
+              aria-label="Nome da mesa"
+              value={tabletop.title}
+              maxLength={64}
+              onChange={(event) =>
+                applyChange(
+                  (document) => ({
+                    ...document,
+                    title: event.target.value || "Nova mesa",
+                  }),
+                  false,
+                )
+              }
+            />
+          </div>
 
-            <div className="topbar-status">
-              {!topbarStatus ? (
-                <Badge
-                  variant="outline"
-                  className={`save-state ${saveStatus}`}
-                  role="status"
-                  aria-live="polite"
-                >
-                  <i />
-                  {saveStatus === "loading"
-                    ? "Abrindo"
-                    : saveStatus === "saving"
-                      ? "Salvando"
-                      : saveStatus === "error"
-                        ? "Não salvo"
-                        : "Salvo"}
-                </Badge>
-              ) : null}
-              <div
-                className="editor-inline-status"
+          <div className="topbar-status">
+            {!topbarStatus ? (
+              <Badge
+                variant="outline"
+                className={`save-state ${saveStatus}`}
                 role="status"
                 aria-live="polite"
               >
-                {editorStatus ? (
-                  <span key={editorStatus.revision}>
-                    <CheckIcon size={16} />
-                    {editorStatus.message}
-                  </span>
-                ) : null}
-              </div>
-              {topbarStatus}
-            </div>
-          </div>
-
-          <div className="topbar-actions">
-            <Button
-              type="button"
-              variant="outline"
-              size="sm"
-              className="h-8 gap-2 bg-surface-sunken/60 hover:bg-surface-elevated text-xs border-border/40 text-muted-foreground hover:text-foreground hidden sm:flex"
-              onClick={() => setCommandPaletteOpen(true)}
+                <i />
+                {saveStatus === "loading"
+                  ? "Abrindo"
+                  : saveStatus === "saving"
+                    ? "Salvando"
+                    : saveStatus === "error"
+                      ? "Não salvo"
+                      : "Salvo"}
+              </Badge>
+            ) : null}
+            <div
+              className="editor-inline-status"
+              role="status"
+              aria-live="polite"
             >
-              <CommandIcon size={14} />
-              <span>Buscar comandos...</span>
-              <kbd className="text-[10px] bg-surface-elevated border border-border/40 px-1 py-0.5 rounded text-muted-foreground font-mono">
-                ⌘K
-              </kbd>
-            </Button>
-            <div className="history-actions" aria-label="Histórico de edição">
-              <Button
-                type="button"
-                variant="ghost"
-                size="icon"
-                aria-label="Desfazer"
-                title="Desfazer (Ctrl+Z)"
-                disabled={!canUndo}
-                onClick={undo}
-              >
-                <UndoIcon size={18} />
-              </Button>
-              <Button
-                type="button"
-                variant="ghost"
-                size="icon"
-                aria-label="Refazer"
-                title="Refazer (Ctrl+Y)"
-                disabled={!canRedo}
-                onClick={redo}
-              >
-                <RedoIcon size={18} />
-              </Button>
+              {editorStatus ? (
+                <span key={editorStatus.revision}>
+                  <CheckIcon size={16} />
+                  {editorStatus.message}
+                </span>
+              ) : null}
             </div>
+            {topbarStatus}
+          </div>
+        </div>
+
+        <div className="topbar-actions">
+          <Button
+            type="button"
+            variant="outline"
+            size="sm"
+            className="h-8 gap-2 bg-surface-sunken/60 hover:bg-surface-elevated text-xs border-border/40 text-muted-foreground hover:text-foreground hidden sm:flex"
+            onClick={() => setCommandPaletteOpen(true)}
+          >
+            <CommandIcon size={14} />
+            <span>Buscar comandos...</span>
+            <kbd className="text-[10px] bg-surface-elevated border border-border/40 px-1 py-0.5 rounded text-muted-foreground font-mono">
+              ⌘K
+            </kbd>
+          </Button>
+          <div className="history-actions" aria-label="Histórico de edição">
             <Button
               type="button"
               variant="ghost"
               size="icon"
-              className={`performance-chip${performanceMode ? " is-active" : ""}`}
-              aria-label="Modo econômico"
-              aria-pressed={performanceMode}
-              title={
-                performanceMode
-                  ? "Modo econômico ativo: animações rodam com menor consumo"
-                  : "Ativar modo econômico para reduzir animações e uso gráfico"
-              }
-              onClick={() => setPerformanceMode(!performanceMode)}
+              aria-label="Desfazer"
+              title="Desfazer (Ctrl+Z)"
+              disabled={!canUndo}
+              onClick={undo}
             >
-              <SparklesIcon size={16} />
+              <UndoIcon size={18} />
             </Button>
             <Button
               type="button"
               variant="ghost"
-              className={`top-action${syncViewport ? " is-active" : ""}`}
-              aria-pressed={syncViewport}
-              onClick={() => setSyncViewport(!syncViewport)}
+              size="icon"
+              aria-label="Refazer"
+              title="Refazer (Ctrl+Y)"
+              disabled={!canRedo}
+              onClick={redo}
             >
-              <FocusIcon size={17} />
-              <span>Sincronizar Visão</span>
+              <RedoIcon size={18} />
             </Button>
-            <DropdownMenu open={moreOpen} onOpenChange={setMoreOpen}>
-              <DropdownMenuTrigger
-                render={
-                  <Button
-                    type="button"
-                    variant="ghost"
-                    size="icon"
-                    className={`icon-button${moreOpen ? " is-active" : ""}`}
-                    aria-label="Mais opções"
-                  />
-                }
-              >
-                <MoreIcon size={20} />
-              </DropdownMenuTrigger>
-              <DropdownMenuContent className="more-menu" align="end">
-                <DropdownMenuItem
-                  onClick={() => {
-                    setMoreOpen(false);
-                    setShortcutsOpen(true);
-                  }}
-                >
-                  <GridIcon size={16} />
-                  <span>
-                    <b>Atalhos de teclado</b>
-                    <small>Ver todos os comandos disponíveis</small>
-                  </span>
-                </DropdownMenuItem>
-                <DropdownMenuSeparator />
-                <DropdownMenuGroup>
-                  <DropdownMenuLabel className="more-menu-heading">
-                    <span>Ações da mesa</span>
-                    <small>Arquivos e reinicialização</small>
-                  </DropdownMenuLabel>
-                  <DropdownMenuItem onClick={exportTabletop}>
-                    <DownloadIcon size={17} />
-                    <span>
-                      <b>Exportar mesa</b>
-                      <small>Baixar arquivo JSON</small>
-                    </span>
-                  </DropdownMenuItem>
-                  <DropdownMenuItem
-                    onClick={() => importInputRef.current?.click()}
-                  >
-                    <FolderOpenIcon size={17} />
-                    <span>
-                      <b>Importar mesa</b>
-                      <small>Abrir arquivo JSON</small>
-                    </span>
-                  </DropdownMenuItem>
-                </DropdownMenuGroup>
-                <DropdownMenuSeparator />
-                <DropdownMenuItem variant="destructive" onClick={resetTabletop}>
-                  <TrashIcon size={17} />
-                  <span>
-                    <b>Nova mesa vazia</b>
-                    <small>Limpar o tabletop atual</small>
-                  </span>
-                </DropdownMenuItem>
-              </DropdownMenuContent>
-            </DropdownMenu>
           </div>
-        </header>
-      ) : null}
+          <Button
+            type="button"
+            variant="ghost"
+            size="icon"
+            className={`performance-chip${performanceMode ? " is-active" : ""}`}
+            aria-label="Modo econômico"
+            aria-pressed={performanceMode}
+            title={
+              performanceMode
+                ? "Modo econômico ativo: animações rodam com menor consumo"
+                : "Ativar modo econômico para reduzir animações e uso gráfico"
+            }
+            onClick={() => setPerformanceMode(!performanceMode)}
+          >
+            <SparklesIcon size={16} />
+          </Button>
+          <Button
+            type="button"
+            variant="ghost"
+            className={`top-action${syncViewport ? " is-active" : ""}`}
+            aria-pressed={syncViewport}
+            onClick={() => setSyncViewport(!syncViewport)}
+          >
+            <FocusIcon size={17} />
+            <span>Sincronizar Visão</span>
+          </Button>
+          <DropdownMenu open={moreOpen} onOpenChange={setMoreOpen}>
+            <DropdownMenuTrigger
+              render={
+                <Button
+                  type="button"
+                  variant="ghost"
+                  size="icon"
+                  className={`icon-button${moreOpen ? " is-active" : ""}`}
+                  aria-label="Mais opções"
+                />
+              }
+            >
+              <MoreIcon size={20} />
+            </DropdownMenuTrigger>
+            <DropdownMenuContent className="more-menu" align="end">
+              <DropdownMenuItem
+                onClick={() => {
+                  setMoreOpen(false);
+                  setShortcutsOpen(true);
+                }}
+              >
+                <GridIcon size={16} />
+                <span>
+                  <b>Atalhos de teclado</b>
+                  <small>Ver todos os comandos disponíveis</small>
+                </span>
+              </DropdownMenuItem>
+              <DropdownMenuSeparator />
+              <DropdownMenuGroup>
+                <DropdownMenuLabel className="more-menu-heading">
+                  <span>Ações da mesa</span>
+                  <small>Arquivos e reinicialização</small>
+                </DropdownMenuLabel>
+                <DropdownMenuItem onClick={exportTabletop}>
+                  <DownloadIcon size={17} />
+                  <span>
+                    <b>Exportar mesa</b>
+                    <small>Baixar arquivo JSON</small>
+                  </span>
+                </DropdownMenuItem>
+                <DropdownMenuItem
+                  onClick={() => importInputRef.current?.click()}
+                >
+                  <FolderOpenIcon size={17} />
+                  <span>
+                    <b>Importar mesa</b>
+                    <small>Abrir arquivo JSON</small>
+                  </span>
+                </DropdownMenuItem>
+              </DropdownMenuGroup>
+              <DropdownMenuSeparator />
+              <DropdownMenuItem variant="destructive" onClick={resetTabletop}>
+                <TrashIcon size={17} />
+                <span>
+                  <b>Nova mesa vazia</b>
+                  <small>Limpar o tabletop atual</small>
+                </span>
+              </DropdownMenuItem>
+            </DropdownMenuContent>
+          </DropdownMenu>
+        </div>
+      </header>
 
       <main className="workbench">
-        {!presentation ? (
-          <EditorToolbar
-            tool={tool}
-            effectiveTool={effectiveTool}
-            spacePanning={spacePanning}
-            panel={panel}
-            playerMonitorOpen={playerMonitorOpen}
-            gridVisible={tabletop.grid.visible}
-            onSelectTool={selectTool}
-            onTogglePanel={(p) => {
-              setPanel((current) => (current === p ? null : p));
-              if (p !== null) {
-                setTool("select");
-                if (p === "library") {
-                  setSelectedLibraryId(
-                    (current) =>
-                      current ?? tabletop.tokenLibrary[0]?.id ?? null,
-                  );
-                } else if (p === "object-library") {
-                  setSelectedObjectLibraryId(
-                    (current) =>
-                      current ?? tabletop.objectLibrary[0]?.id ?? null,
-                  );
-                }
+        <EditorToolbar
+          tool={tool}
+          effectiveTool={effectiveTool}
+          spacePanning={spacePanning}
+          panel={panel}
+          playerMonitorOpen={playerMonitorOpen}
+          gridVisible={tabletop.grid.visible}
+          onSelectTool={selectTool}
+          onTogglePanel={(p) => {
+            setPanel((current) => (current === p ? null : p));
+            if (p !== null) {
+              setTool("select");
+              if (p === "library") {
+                setSelectedLibraryId(
+                  (current) =>
+                    current ?? tabletop.tokenLibrary[0]?.id ?? null,
+                );
+              } else if (p === "object-library") {
+                setSelectedObjectLibraryId(
+                  (current) =>
+                    current ?? tabletop.objectLibrary[0]?.id ?? null,
+                );
               }
-            }}
-            onTogglePlayerMonitor={() => setPlayerMonitorOpen((open) => !open)}
-            onOpenPlayerView={openPlayerView}
-            onTogglePresentation={togglePresentation}
-            onToggleGrid={() =>
-              patchGrid({ visible: !tabletop.grid.visible }, true)
             }
-            onOpenCommandPalette={() => setCommandPaletteOpen(true)}
-            onOpenOnboarding={() => setOnboardingOpen(true)}
-          />
-        ) : null}
+          }}
+          onTogglePlayerMonitor={() => setPlayerMonitorOpen((open) => !open)}
+          onOpenPlayerView={openPlayerView}
+          onToggleGrid={() =>
+            patchGrid({ visible: !tabletop.grid.visible }, true)
+          }
+          onOpenCommandPalette={() => setCommandPaletteOpen(true)}
+          onOpenOnboarding={() => setOnboardingOpen(true)}
+        />
 
         <section
           id="tabletop-canvas-panel"
@@ -3875,17 +3820,15 @@ export function EditorApp({
           aria-label="Mesa virtual"
           aria-labelledby={`scene-tab-${tabletop.activeSceneId}`}
         >
-          {!presentation ? (
-            <SceneTabs
-              scenes={tabletop.scenes}
-              activeSceneId={tabletop.activeSceneId}
-              onSwitch={switchScene}
-              onRename={renameScene}
-              onDelete={deleteScene}
-              onDuplicate={duplicateActiveScene}
-              onAdd={addScene}
-            />
-          ) : null}
+          <SceneTabs
+            scenes={tabletop.scenes}
+            activeSceneId={tabletop.activeSceneId}
+            onSwitch={switchScene}
+            onRename={renameScene}
+            onDelete={deleteScene}
+            onDuplicate={duplicateActiveScene}
+            onAdd={addScene}
+          />
 
           <TabletopStage
             document={tabletop}
@@ -3897,7 +3840,7 @@ export function EditorApp({
             fogShape={fogShape}
             selectedTokenId={selectedTokenId}
             selectedObjectId={selectedObjectId}
-            presentation={presentation}
+            presentation={false}
             viewport={viewport}
             fitRequest={fitRequest}
             effectPlacementId={positioningEffectId}
@@ -3931,50 +3874,48 @@ export function EditorApp({
             onFogPreviewChange={updateLiveFogPreview}
           />
 
-          {!presentation ? (
-            <div className="zoom-controls" aria-label="Controles de zoom">
-              <Button
-                type="button"
-                variant="ghost"
-                size="icon"
-                aria-label="Diminuir zoom"
-                onClick={() => zoomAroundCenter(1 / 1.18)}
-              >
-                <MinusIcon size={16} />
-              </Button>
-              <Button
-                type="button"
-                variant="ghost"
-                className="zoom-value"
-                aria-label="Centralizar mesa"
-                onClick={() => setFitRequest((value) => value + 1)}
-              >
-                {Math.round(viewport.scale * 100)}%
-              </Button>
-              <Button
-                type="button"
-                variant="ghost"
-                size="icon"
-                aria-label="Aumentar zoom"
-                onClick={() => zoomAroundCenter(1.18)}
-              >
-                <PlusIcon size={16} />
-              </Button>
-              <span />
-              <Button
-                type="button"
-                variant="ghost"
-                size="icon"
-                aria-label="Enquadrar mesa"
-                title="Enquadrar mesa"
-                onClick={() => setFitRequest((value) => value + 1)}
-              >
-                <FocusIcon size={16} />
-              </Button>
-            </div>
-          ) : null}
+          <div className="zoom-controls" aria-label="Controles de zoom">
+            <Button
+              type="button"
+              variant="ghost"
+              size="icon"
+              aria-label="Diminuir zoom"
+              onClick={() => zoomAroundCenter(1 / 1.18)}
+            >
+              <MinusIcon size={16} />
+            </Button>
+            <Button
+              type="button"
+              variant="ghost"
+              className="zoom-value"
+              aria-label="Centralizar mesa"
+              onClick={() => setFitRequest((value) => value + 1)}
+            >
+              {Math.round(viewport.scale * 100)}%
+            </Button>
+            <Button
+              type="button"
+              variant="ghost"
+              size="icon"
+              aria-label="Aumentar zoom"
+              onClick={() => zoomAroundCenter(1.18)}
+            >
+              <PlusIcon size={16} />
+            </Button>
+            <span />
+            <Button
+              type="button"
+              variant="ghost"
+              size="icon"
+              aria-label="Enquadrar mesa"
+              title="Enquadrar mesa"
+              onClick={() => setFitRequest((value) => value + 1)}
+            >
+              <FocusIcon size={16} />
+            </Button>
+          </div>
 
-          {!presentation && (tool === "fog-hide" || tool === "fog-reveal") ? (
+          {tool === "fog-hide" || tool === "fog-reveal" ? (
             <div className="brush-control">
               <span
                 className={`brush-mode ${
@@ -4091,7 +4032,7 @@ export function EditorApp({
             </div>
           ) : null}
 
-          {!presentation && (tool === "measure" || tool === "measure-area") ? (
+          {tool === "measure" || tool === "measure-area" ? (
             <div className="brush-control measurement-control">
               <span className="brush-mode">
                 {tool === "measure" ? (
@@ -4109,21 +4050,9 @@ export function EditorApp({
             </div>
           ) : null}
 
-          {presentation ? (
-            <Button
-              type="button"
-              variant="secondary"
-              className="exit-presentation"
-              onClick={togglePresentation}
-            >
-              <CloseIcon size={17} />
-              Sair da apresentação
-              <kbd>Esc</kbd>
-            </Button>
-          ) : null}
         </section>
 
-        {!presentation && (selectedObject || selectedToken || panel) ? (
+        {selectedObject || selectedToken || panel ? (
           <div
             className={`editor-right-rail${railIsSplit ? " is-split" : ""}${
               railSplitsIntoColumns ? " is-split-columns" : ""
@@ -4364,7 +4293,7 @@ export function EditorApp({
         ) : null}
       </main>
 
-      {!presentation && playerMonitorOpen ? (
+      {playerMonitorOpen ? (
         <PlayerMonitor
           document={tabletop}
           playerStatus={playerStatus}

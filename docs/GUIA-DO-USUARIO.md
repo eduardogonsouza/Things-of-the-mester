@@ -4,7 +4,7 @@
 
 A interface principal é destinada ao mestre e contém quatro áreas:
 
-- cabeçalho, com nome da mesa, estado do salvamento, histórico, apresentação e operações de arquivo;
+- cabeçalho, com nome da mesa, estado do salvamento, histórico e operações de arquivo;
 - barra de ferramentas, com os modos de interação da mesa;
 - abas de cenas, para alternar o conteúdo ativo;
 - área da mesa e painéis laterais de propriedades.
@@ -19,7 +19,7 @@ Uma imagem pode ser definida como fundo por três meios:
 2. selecionar **Escolher mapa** no estado inicial;
 3. abrir **Fundo** e escolher uma imagem.
 
-São aceitos PNG, JPEG, WebP e GIF com até 50 MB. GIFs usados em tokens são reproduzidos de forma animada na mesa, na apresentação e na visão dos jogadores. SVG não é aceito.
+São aceitos PNG, JPEG, WebP e GIF com até 50 MB. GIFs usados em tokens são reproduzidos de forma animada na mesa e na visão dos jogadores. SVG não é aceito.
 
 O painel **Fundo** oferece:
 
@@ -139,8 +139,6 @@ A atualização imediata usa `BroadcastChannel` e exige que as duas janelas pert
 
 Ative **Sincronizar Visão** para enviar também o enquadramento e o zoom do mestre à janela dos jogadores.
 
-O botão **Apresentar** é diferente da tela dos jogadores: ele oculta os controles na própria janela do mestre e solicita tela cheia.
-
 ## 10. Salvamento, importação e exportação
 
 O cabeçalho informa os estados **Abrindo**, **Salvando**, **Salvo neste navegador** ou **Não salvo**. O salvamento é local e automático.
@@ -175,7 +173,7 @@ A criação de uma mesa vazia entra no histórico e pode ser desfeita na sessão
 | `Ctrl+Z` ou `Command+Z` | Desfazer. |
 | `Ctrl+Shift+Z` ou `Command+Shift+Z` | Refazer. |
 | `Ctrl+Y` ou `Command+Y` | Refazer. |
-| `Esc` | Fechar painéis, cancelar a seleção ou sair da apresentação. |
+| `Esc` | Fechar painéis ou cancelar a seleção. |
 
 Os atalhos de ferramenta e de variantes não são executados enquanto o foco está em um campo de texto.
 

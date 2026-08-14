@@ -21,7 +21,6 @@ import {
   MeasureIcon,
   NotesIcon,
   ObjectIcon,
-  PresentIcon,
   SparklesIcon,
   SwordsIcon,
   TokenIcon,
@@ -91,7 +90,6 @@ export function EditorToolbar({
   onTogglePanel,
   onTogglePlayerMonitor,
   onOpenPlayerView,
-  onTogglePresentation,
   onToggleGrid,
   onOpenCommandPalette,
   onOpenOnboarding,
@@ -107,7 +105,6 @@ export function EditorToolbar({
   onTogglePanel: (panel: PanelType) => void;
   onTogglePlayerMonitor?: () => void;
   onOpenPlayerView?: () => void;
-  onTogglePresentation?: () => void;
   onToggleGrid?: () => void;
   onOpenCommandPalette?: () => void;
   onOpenOnboarding?: () => void;
@@ -129,12 +126,6 @@ export function EditorToolbar({
           icon={<EyeIcon size={20} />}
           label="Tela do Jogador (Nova Aba)"
           onClick={onOpenPlayerView}
-        />
-        <ToolbarButton
-          icon={<PresentIcon size={20} />}
-          label="Modo Apresentação"
-          shortcut="F11"
-          onClick={onTogglePresentation}
         />
       </div>
 

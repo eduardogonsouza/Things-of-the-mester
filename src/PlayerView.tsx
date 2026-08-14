@@ -57,7 +57,7 @@ function readStateDocument(message: unknown): unknown | null {
 
 /**
  * Reads the optional delta envelope (Fase 7.3). Every field is optional so an
- * editor from before this protocol change still drives the presentation window.
+ * editor from before this protocol change still drives the player window.
  */
 function readMoveEnvelope(message: object): {
   sceneId?: string;
@@ -707,7 +707,7 @@ export function PlayerView({ store = localTabletopStore }: PlayerViewProps = {})
       ) : (
         <div className="player-empty" role="status">
           <strong>Aguardando a mesa</strong>
-          <span>Abra a apresentação no painel do mestre.</span>
+          <span>Abra a mesa no painel do mestre.</span>
         </div>
       )}
     </div>

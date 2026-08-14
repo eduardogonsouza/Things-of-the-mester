@@ -19,7 +19,6 @@ O editor continua funcionando integralmente no navegador no modo convidado, sem 
 - Medição de distância e área conforme a escala da grade.
 - Histórico local de até 60 operações para desfazer e refazer, com limite de memória para versões antigas de imagens.
 - Visualização dos jogadores em outra janela, sincronizada no mesmo navegador.
-- Modo de apresentação em tela cheia.
 - Salvamento automático local e importação ou exportação em JSON.
 - Conta opcional com campanhas, biblioteca global, TOTP e sincronização remota.
 

@@ -706,8 +706,7 @@ try {
   await playerPage.locator('.stage-host[data-effect-count="12"]').waitFor();
   await playerPage.locator(".pixi-effects-overlay canvas").waitFor();
   assert(
-    (await playerPage.getByRole("button", { name: "Apresentar" }).count()) ===
-      0,
+    (await playerPage.locator(".editor-toolbar").count()) === 0,
     "A visão dos jogadores expôs controles do mestre.",
   );
 
@@ -1299,10 +1298,6 @@ try {
   await page.getByRole("button", { name: "Cancelar" }).click();
   await page.getByRole("alertdialog").waitFor({ state: "hidden" });
   await assertStageReceivesPointer(page);
-  await page.getByRole("button", { name: "Apresentar" }).click();
-  await page.getByRole("button", { name: /Sair da apresentação/ }).waitFor();
-  await page.getByRole("button", { name: /Sair da apresentação/ }).click();
-  await page.getByRole("button", { name: "Apresentar" }).waitFor();
 
   const desktopScreenshot = join(tmpdir(), "mester-tabletop-desktop.png");
   await page.screenshot({ path: desktopScreenshot, fullPage: true });

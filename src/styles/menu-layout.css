@@ -494,11 +494,6 @@
     transition: grid-template-columns 200ms ease;
   }
 
-  .app-shell.is-presenting .workbench {
-    grid-template-areas: "canvas";
-    grid-template-columns: minmax(0, 1fr);
-  }
-
   .topbar {
     right: 10px;
     grid-template-columns: 44px minmax(220px, 380px) minmax(0, 1fr) auto;

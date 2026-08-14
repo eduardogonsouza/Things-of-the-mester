@@ -33,7 +33,7 @@ O componente `EditorApp` concentra o estado da mesa e aplica alterações imutá
 | `lib/utils.ts` | Composição de classes usada pelos componentes do shadcn/ui. |
 | `components.json` | Configuração do registro, aliases e tema do shadcn/ui. |
 | `src/main.tsx` | Inicialização da raiz React e carregamento dos estilos. |
-| `src/App.tsx` | Estado do editor, histórico, comandos, painéis, arquivos, cenas, tokens, objetos e apresentação. |
+| `src/App.tsx` | Estado do editor, histórico, comandos, painéis, arquivos, cenas, tokens e objetos. |
 | `src/PlayerView.tsx` | Visualização restrita dos jogadores e recepção das atualizações locais. |
 | `src/components/TabletopStage.tsx` | Renderização Canvas, transformação do viewport, tokens, objetos, grade, névoa e medições. |
 | `src/components/PixiEffectsOverlay.tsx` | Canvas PixiJS transparente, sincronização do viewport e ciclo dos renderizadores de efeitos. |

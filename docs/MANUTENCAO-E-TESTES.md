@@ -97,7 +97,7 @@ Duas armadilhas que o benchmark já cobre e que vale conhecer ao editá-lo:
 - medição de distância e área;
 - névoa retangular e elíptica;
 - persistência no IndexedDB;
-- recarregamento e modo de apresentação;
+- recarregamento;
 - ausência de erros no console do navegador.
 
 As capturas produzidas são gravadas na pasta temporária do sistema, não no repositório.
