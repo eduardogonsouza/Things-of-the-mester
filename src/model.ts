@@ -419,12 +419,6 @@ export function createInitialDocument(): TabletopDocument {
   };
 }
 
-/**
- * A cena publicada para os jogadores pode ser diferente da que o mestre edita.
- * Projetar antes de publicar mantém `PlayerView` intacto: ele continua lendo a
- * cena ativa do documento que recebe, e o filtro de deltas por `sceneId` passa
- * a descartar sozinho os movimentos feitos na cena do mestre.
- */
 export function projectSceneForPlayers(
   document: TabletopDocument,
 ): TabletopDocument {
@@ -462,14 +456,6 @@ export function createBlankScene(name = "Nova cena"): TabletopScene {
   };
 }
 
-/**
- * Projection fields shared by reference rather than deep-cloned.
- *
- * The whole editor updates the document immutably (every `applyChange` updater
- * rebuilds the branch it touches), so the active scene can point at exactly the
- * same arrays as the root projection. That is what makes a token move cost one
- * new tokens array instead of a full copy of every scene (T-05).
- */
 function shareDocumentProjection(
   document: TabletopDocument,
 ): Pick<
@@ -502,11 +488,6 @@ function projectionAlreadyShared(
   );
 }
 
-/**
- * Structural sharing depends on nobody mutating these collections in place.
- * Freezing them in development turns a silent divergence between the root
- * projection and `scenes` into an immediate, locatable error (Fase 5.1).
- */
 function freezeProjectionInDevelopment(document: TabletopDocument): void {
   if (!import.meta.env.DEV) {
     return;
@@ -531,13 +512,10 @@ export function syncActiveScene(document: TabletopDocument): TabletopDocument {
 
   const activeScene = document.scenes[activeIndex];
   if (projectionAlreadyShared(activeScene, document)) {
-    // The projection and the active scene are already the same structures;
-    // there is nothing to synchronize and no allocation to make.
+
     return document;
   }
 
-  // Inactive scenes are carried over by reference — only the pointer array is
-  // rebuilt, never their contents.
   const scenes = document.scenes.slice();
   scenes[activeIndex] = {
     id: activeScene.id,

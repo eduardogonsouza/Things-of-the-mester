@@ -12,6 +12,9 @@ export function updateProfile(displayName: string | null): Promise<Profile> {
   });
 }
 
-export function deleteAccount(code: string): Promise<void> {
-  return apiFetch<void>("/profile", { method: "DELETE", body: { code } });
+export function deleteAccount(confirmEmail: string): Promise<void> {
+  return apiFetch<void>("/profile", {
+    method: "DELETE",
+    body: { confirmEmail },
+  });
 }

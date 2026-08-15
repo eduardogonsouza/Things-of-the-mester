@@ -7,7 +7,7 @@ import { useAsyncData } from "../hooks/useAsyncData";
 import { PageShell, StateMessage } from "./AppShell";
 import { EntityGrid, formatUpdatedAt, formatUpdatedAtTitle } from "./EntityGrid";
 import { CreateCampaignDialog } from "./CreateCampaignDialog";
-import { ReauthDialog } from "./ReauthDialog";
+import { ConfirmByNameDialog } from "./ConfirmByNameDialog";
 
 function describe(error: unknown, fallback: string): string {
   return error instanceof ApiError ? error.message : fallback;
@@ -17,7 +17,6 @@ export function DashboardPage() {
   const load = useCallback(() => listCampaigns(), []);
   const { data, loading, error, reload } = useAsyncData(load);
 
-  /** Campanha aguardando confirmacao por codigo do autenticador. */
   const [pendingDeletion, setPendingDeletion] = useState<{
     id: string;
     name: string;
@@ -36,18 +35,12 @@ export function DashboardPage() {
     }
   }
 
-  /**
-   * Excluir uma campanha vazia e um clique sem consequencia. Excluir uma que
-   * carrega mesas apaga trabalho junto, por cascata, entao esse caso pede a
-   * prova de posse do autenticador antes de seguir.
-   */
   async function handleDelete(id: string, name: string) {
     let tabletopCount = 0;
     try {
       tabletopCount = (await listTabletops(id)).length;
     } catch {
-      // Sem saber quantas mesas existem, trata como se houvesse: e o lado
-      // seguro do erro.
+
       tabletopCount = 1;
     }
 
@@ -93,13 +86,14 @@ export function DashboardPage() {
         />
       ) : null}
 
-      <ReauthDialog
+      <ConfirmByNameDialog
         open={pendingDeletion !== null}
         onOpenChange={(open) => {
           if (!open) setPendingDeletion(null);
         }}
         title={`Excluir "${pendingDeletion?.name ?? ""}"?`}
-        description={`Esta campanha tem ${pendingDeletion?.tabletopCount ?? 0} mesa(s), que serão excluídas junto. Confirme com o código do autenticador.`}
+        description={`Esta campanha tem ${pendingDeletion?.tabletopCount ?? 0} mesa(s), que serão excluídas junto. Esta ação não pode ser desfeita.`}
+        expectedName={pendingDeletion?.name ?? ""}
         confirmLabel="Excluir campanha"
         onConfirmed={async () => {
           const target = pendingDeletion;

@@ -28,18 +28,6 @@ import { localTabletopStore } from "../stores/tabletopStore";
 import { prepareSnapshotForSync } from "../sync/assetPipeline";
 import { pushLibraryToAccount } from "../sync/libraryPipeline";
 
-/**
- * Envia a mesa local do convidado para uma conta.
- *
- * O plano original descrevia "subir campanha", com o convidado tendo varias
- * campanhas locais. Como o modo convidado passou a ser uma mesa unica e
- * rapida, o fluxo vira "subir esta mesa": cria uma campanha nova na conta e
- * coloca a mesa dentro dela.
- *
- * A mesa local **nao e apagada** depois do envio. Quem estava so
- * experimentando continua com ela no navegador, e um envio que falhou pela
- * metade nao deixa a pessoa sem nada.
- */
 export function GuestUploadButton() {
   const navigate = useNavigate();
   const { status } = useAuth();
@@ -62,18 +50,11 @@ export function GuestUploadButton() {
   } | null>(null);
   const [createdPath, setCreatedPath] = useState<string | null>(null);
 
-  /**
-   * A chave de idempotencia acompanha o conteudo: repetir o envio depois de
-   * uma queda de rede reaproveita o resultado no servidor, mas mudar o nome
-   * e um envio diferente e precisa de uma chave nova — o servidor recusa a
-   * mesma chave com outro conteudo.
-   */
   const idempotencyKey = useRef(crypto.randomUUID());
   useEffect(() => {
     idempotencyKey.current = crypto.randomUUID();
   }, [campaignName, tabletopName]);
 
-  // Sugere nomes a partir do titulo que a pessoa ja deu para a mesa.
   useEffect(() => {
     if (!open) return;
 
@@ -126,8 +107,6 @@ export function GuestUploadButton() {
         return;
       }
 
-      // Reaproveita o mesmo pipeline da sincronizacao: as imagens embutidas
-      // sobem como assets e o snapshot viaja com referencias `asset://`.
       const snapshot = await prepareSnapshotForSync(document);
 
       let destination: string;
@@ -138,9 +117,6 @@ export function GuestUploadButton() {
           return;
         }
 
-        // A campanha ja existe, entao o caminho e o mesmo de qualquer mesa da
-        // conta: cria a mesa vazia e sobe o snapshot em seguida. O endpoint de
-        // upload de convidado nao serve aqui — ele sempre cria uma campanha.
         const tabletop = await createTabletop(selectedCampaignId, {
           name: tabletopName.trim(),
         });
@@ -148,9 +124,7 @@ export function GuestUploadButton() {
         try {
           await putSnapshot(tabletop.id, tabletop.revision, snapshot);
         } catch (cause) {
-          // A mesa ficou criada e vazia. Dizer isso e melhor do que um erro
-          // generico: a pessoa encontra a mesa na campanha e sabe por que ela
-          // esta em branco.
+
           toast.error(
             cause instanceof ApiError
               ? `A mesa "${tabletop.name}" foi criada na campanha, mas o conteúdo não subiu: ${cause.message}`
@@ -175,12 +149,6 @@ export function GuestUploadButton() {
           : `/campaigns/${result.campaign.id}`;
       }
 
-      // Os itens da biblioteca da mesa entram no catalogo da conta junto com
-      // ela. Sem isto, so chegariam na primeira sincronizacao seguinte, e
-      // quem enviasse a mesa e nao a editasse ficaria com a biblioteca vazia.
-      //
-      // Roda depois do envio e sem derrubar o fluxo em caso de erro: a mesa
-      // ja esta salva, e a sincronizacao seguinte tentaria de novo.
       try {
         await pushLibraryToAccount(document);
       } catch {
@@ -221,10 +189,6 @@ export function GuestUploadButton() {
             type="button"
             variant="ghost"
             className="tabletop-exit-button"
-            // O rotulo visivel some em telas estreitas, e um `<span>` oculto
-            // por CSS nao entra no nome acessivel. Sem isto, leitores de tela
-            // anunciariam o texto do `title`, que e uma explicacao e nao um
-            // nome de comando.
             aria-label="Salvar na conta"
             title="Guardar esta mesa em uma conta, com sincronização na nuvem"
           />

@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState, type FormEvent } from "react";
+import { useCallback, useEffect, useState, type FormEvent } from "react";
 import { useNavigate } from "react-router-dom";
 import { toast } from "sonner";
 import {
@@ -25,7 +25,6 @@ import { ApiError } from "../api/client";
 import { deleteAccount, getProfile, updateProfile } from "../api/profile";
 import { useAuth } from "../auth/AuthProvider";
 import { useAsyncData } from "../hooks/useAsyncData";
-import { OtpField, type OtpFieldHandle } from "../components/OtpField";
 import { PageShell, StateMessage } from "./AppShell";
 
 function describe(error: unknown, fallback: string): string {
@@ -41,10 +40,9 @@ export function SettingsPage() {
 
   const [displayName, setDisplayName] = useState("");
   const [savingName, setSavingName] = useState(false);
-  const [deleteCode, setDeleteCode] = useState("");
+  const [deleteConfirmation, setDeleteConfirmation] = useState("");
   const [deleting, setDeleting] = useState(false);
-  const [deleteCodeError, setDeleteCodeError] = useState<string | null>(null);
-  const deleteOtpRef = useRef<OtpFieldHandle>(null);
+  const [deleteError, setDeleteError] = useState<string | null>(null);
 
   useEffect(() => {
     if (profile.data) {
@@ -74,14 +72,12 @@ export function SettingsPage() {
 
     setDeleting(true);
     try {
-      await deleteAccount(deleteCode);
+      await deleteAccount(deleteConfirmation.trim());
       await signOut();
       toast.success("Conta excluida.");
       void navigate("/", { replace: true });
     } catch (cause) {
-      setDeleteCode("");
-      setDeleteCodeError(describe(cause, "Não foi possível confirmar o código."));
-      window.requestAnimationFrame(() => deleteOtpRef.current?.focus());
+      setDeleteError(describe(cause, "Não foi possível excluir a conta."));
     } finally {
       setDeleting(false);
     }
@@ -145,29 +141,41 @@ export function SettingsPage() {
                   <AlertDialogHeader>
                     <AlertDialogTitle>Excluir a conta?</AlertDialogTitle>
                     <AlertDialogDescription>
-                      Confirme com o código do autenticador. Ele é exigido
-                      agora, e não apenas no login, por ser uma ação
-                      irreversível.
+                      Esta ação não pode ser desfeita.
                     </AlertDialogDescription>
                   </AlertDialogHeader>
 
-                  <OtpField
-                    ref={deleteOtpRef}
-                    id="deleteCode"
-                    value={deleteCode}
-                    error={deleteCodeError}
-                    disabled={deleting}
-                    onChange={(next) => {
-                      setDeleteCode(next);
-                      if (deleteCodeError) setDeleteCodeError(null);
-                    }}
-                  />
+                  <div className="space-y-2">
+                    <Label htmlFor="deleteConfirmation">
+                      Digite <strong>{email}</strong> para confirmar
+                    </Label>
+                    <Input
+                      id="deleteConfirmation"
+                      autoComplete="off"
+                      value={deleteConfirmation}
+                      disabled={deleting}
+                      aria-invalid={deleteError ? true : undefined}
+                      onChange={(event) => {
+                        setDeleteConfirmation(event.target.value);
+                        if (deleteError) setDeleteError(null);
+                      }}
+                    />
+                    {deleteError ? (
+                      <p className="field-error" role="alert">
+                        {deleteError}
+                      </p>
+                    ) : null}
+                  </div>
 
                   <AlertDialogFooter>
                     <AlertDialogCancel>Cancelar</AlertDialogCancel>
                     <Button
                       variant="destructive"
-                      disabled={deleting || deleteCode.length !== 6}
+                      disabled={
+                        deleting ||
+                        deleteConfirmation.trim().toLowerCase() !==
+                          (email ?? "").toLowerCase()
+                      }
                       onClick={() => void handleDelete()}
                     >
                       {deleting ? "Excluindo..." : "Excluir definitivamente"}

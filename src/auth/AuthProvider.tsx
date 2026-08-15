@@ -46,11 +46,6 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   );
   const [session, setSession] = useState<Session | null>(null);
 
-  /**
-   * Uma sessao vinda de provedor externo nasce `aal1` — so o TOTP produz
-   * `aal2`. Exigir `aal2` aqui recusaria quem entrou pelo Google ou pelo
-   * Discord, entao o criterio e ter sessao valida.
-   */
   const acceptSession = useCallback((candidate: Session | null) => {
     if (!candidate) {
       setSession(null);

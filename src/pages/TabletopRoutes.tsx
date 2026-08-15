@@ -59,7 +59,7 @@ export function GuestTabletopPage({
               void navigate("/", { replace: true });
             }}
           />
-          {/* Só aparece quando há backend configurado. */}
+
           <GuestUploadButton />
         </>
       }

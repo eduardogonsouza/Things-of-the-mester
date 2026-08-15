@@ -22,7 +22,7 @@ export interface EntityCardData {
   subtitle?: string | null;
   meta?: string | null;
   metaTitle?: string | null;
-  /** Miniatura opcional; itens da biblioteca sem imagem caem no espaco vazio. */
+
   imageUrl?: string | null;
 }
 
@@ -141,14 +141,6 @@ export function CreateInline({
   const [busy, setBusy] = useState(false);
   const inputRef = useRef<HTMLInputElement>(null);
 
-  /**
-   * O botao continua habilitado mesmo sem nome.
-   *
-   * Desabilitado, ele nao explica por que nao funciona: quem chega na tela
-   * vazia ve um botao cinza e conclui que a funcao esta quebrada, em vez de
-   * entender que falta digitar. Habilitado, o clique responde — leva o foco
-   * ao campo e diz o que falta.
-   */
   async function handleSubmit(event: FormEvent) {
     event.preventDefault();
     if (busy) return;

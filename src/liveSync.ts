@@ -11,15 +11,6 @@ export interface LiveReadyMessage {
   type: "ready";
 }
 
-/**
- * Movement deltas (Fase 7.3).
- *
- * Intermediate frames are explicitly droppable — the receiver may coalesce or
- * discard them — but a message flagged `final` carries the committed position
- * and must always be applied. `sceneId` lets the receiver discard deltas that
- * belong to a scene it is no longer showing, and `sequence` lets it ignore
- * frames that arrive out of order.
- */
 interface LiveMoveEnvelope {
   sceneId?: string;
   sequence?: number;

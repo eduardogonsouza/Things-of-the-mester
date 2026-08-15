@@ -55,10 +55,6 @@ function readStateDocument(message: unknown): unknown | null {
   return document;
 }
 
-/**
- * Reads the optional delta envelope (Fase 7.3). Every field is optional so an
- * editor from before this protocol change still drives the player window.
- */
 function readMoveEnvelope(message: object): {
   sceneId?: string;
   sequence?: number;
@@ -224,14 +220,6 @@ export function PlayerView({ store = localTabletopStore }: PlayerViewProps = {})
   const tabletopRef = useRef(tabletop);
   tabletopRef.current = tabletop;
 
-  // -------------------------------------------------------------------
-  // Imperative delta application (Fase 7.2)
-  //
-  // Movement deltas used to run a full React commit per message, which re-sorted
-  // the shared token/object stack and re-diffed every entity — the reason
-  // opening this window degraded the editor's own drag (T-08). Now a delta just
-  // moves one Konva node; React state is only updated on the final position.
-  // -------------------------------------------------------------------
   const entityMoverRef = useRef<EntityMover | null>(null);
   const pendingTokenPositionsRef = useRef(new Map<string, Point>());
   const pendingObjectPositionsRef = useRef(new Map<string, Point>());
@@ -241,14 +229,6 @@ export function PlayerView({ store = localTabletopStore }: PlayerViewProps = {})
     entityMoverRef.current = mover;
   }, []);
 
-  /**
-   * Live position diagnostics, DEV-only and coalesced to one frame.
-   *
-   * Because deltas no longer run a React commit, `data-visible-*-positions`
-   * would otherwise stop reflecting an in-flight drag — and the smoke test
-   * asserts convergence *during* the gesture, not only after it. Rebuilding
-   * these strings is O(entities), so it must never happen in production.
-   */
   const diagnosticsFrameRef = useRef<number | null>(null);
   const scheduleLivePositionDiagnostics = useCallback(() => {
     if (!import.meta.env.DEV || diagnosticsFrameRef.current !== null) {
@@ -293,7 +273,6 @@ export function PlayerView({ store = localTabletopStore }: PlayerViewProps = {})
     [],
   );
 
-  /** Shared gate: bounds, scene identity and ordering. */
   const acceptsDelta = useCallback(
     (delta: { sceneId?: string; sequence?: number; final?: boolean }): boolean => {
       const current = tabletopRef.current;
@@ -301,13 +280,11 @@ export function PlayerView({ store = localTabletopStore }: PlayerViewProps = {})
         return false;
       }
 
-      // A delta from a scene we are no longer showing is meaningless.
       if (delta.sceneId !== undefined && delta.sceneId !== current.activeSceneId) {
         return false;
       }
 
       if (delta.sequence !== undefined) {
-        // Out-of-order intermediate frames are dropped; a final one never is.
         if (delta.sequence <= lastSequenceRef.current && !delta.final) {
           return false;
         }
@@ -336,8 +313,6 @@ export function PlayerView({ store = localTabletopStore }: PlayerViewProps = {})
         entityMoverRef.current?.moveToken(move.tokenId, move.x, move.y) ?? false;
 
       if (applied && !move.final) {
-        // Remember it so a re-render driven by anything else cannot snap the
-        // token back to its last committed position.
         pendingTokenPositionsRef.current.set(move.tokenId, position);
         scheduleLivePositionDiagnostics();
         return;
@@ -396,8 +371,6 @@ export function PlayerView({ store = localTabletopStore }: PlayerViewProps = {})
     [acceptsDelta, scheduleLivePositionDiagnostics],
   );
 
-  // React re-renders reset node positions from props, so re-assert any live
-  // position that has not been committed yet.
   useEffect(() => {
     const mover = entityMoverRef.current;
     if (!mover) {
@@ -411,7 +384,6 @@ export function PlayerView({ store = localTabletopStore }: PlayerViewProps = {})
     }
   });
 
-  // A full snapshot is authoritative: it already contains the real positions.
   const adoptAuthoritativeState = useCallback(() => {
     pendingTokenPositionsRef.current.clear();
     pendingObjectPositionsRef.current.clear();

@@ -1,7 +1,8 @@
-import { useState, type FormEvent } from "react";
+import { useState } from "react";
 import { useLocation, useNavigate } from "react-router-dom";
 import { FaDiscord } from "react-icons/fa";
 import { FcGoogle } from "react-icons/fc";
+import { MdOutlineMail } from "react-icons/md";
 import { Button } from "@/components/ui/button";
 import {
   Card,
@@ -10,25 +11,20 @@ import {
   CardFooter,
   CardHeader,
 } from "@/components/ui/card";
-import { Input } from "@/components/ui/input";
-import { Label } from "@/components/ui/label";
 import { Separator } from "@/components/ui/separator";
-import { login, register } from "../api/auth";
-import { ApiError } from "../api/client";
 import { useAuth, type OAuthProvider } from "../auth/AuthProvider";
 import { LogoMark } from "../components/Icons";
 import { env } from "../config/env";
 import { CenteredCard } from "./AppShell";
+import { EmailAuthForm } from "./EmailAuthForm";
 
 export function LoginPage() {
   const navigate = useNavigate();
   const location = useLocation();
   const requestedPath = (location.state as { from?: string } | null)?.from;
   const { signInWithProvider } = useAuth();
-  const [email, setEmail] = useState("");
-  const [busy, setBusy] = useState<
-    "login" | "register" | OAuthProvider | null
-  >(null);
+  const [emailOpen, setEmailOpen] = useState(false);
+  const [busy, setBusy] = useState<OAuthProvider | null>(null);
   const [formError, setFormError] = useState<string | null>(null);
 
   async function handleProvider(provider: OAuthProvider) {
@@ -36,8 +32,6 @@ export function LoginPage() {
     setBusy(provider);
     setFormError(null);
     try {
-      // Em caso de sucesso o navegador sai desta pagina para o provedor, entao
-      // nao ha nada a fazer depois: quem volta ja chega com sessao.
       await signInWithProvider(provider);
     } catch (error) {
       setFormError(
@@ -45,38 +39,6 @@ export function LoginPage() {
           ? error.message
           : "Não foi possível entrar com esse provedor.",
       );
-      setBusy(null);
-    }
-  }
-
-  async function handleAuth(event: FormEvent<HTMLFormElement>) {
-    event.preventDefault();
-    if (busy) return;
-    const submitter = (event.nativeEvent as SubmitEvent).submitter as HTMLButtonElement | null;
-    const action = submitter?.value === "register" ? "register" : "login";
-    setBusy(action);
-    setFormError(null);
-    try {
-      if (action === "register") {
-        const enrollment = await register(email.trim());
-        void navigate("/auth/totp-setup?step=scan", {
-          state: { email: email.trim(), enrollment, from: requestedPath },
-        });
-      } else {
-        await login(email.trim());
-        void navigate("/auth/totp-challenge", {
-          state: { email: email.trim(), from: requestedPath },
-        });
-      }
-    } catch (error) {
-      setFormError(
-        error instanceof ApiError
-          ? error.message
-          : action === "register"
-            ? "Não foi possível criar a conta. Tente novamente."
-            : "Não foi possível iniciar a entrada. Tente novamente.",
-      );
-    } finally {
       setBusy(null);
     }
   }
@@ -102,7 +64,7 @@ export function LoginPage() {
             <h2 className="auth-card-title">Entre na sua conta</h2>
             <CardDescription>
               {env.remoteEnabled
-                ? "Use seu e-mail e confirme a entrada pelo aplicativo autenticador. Nenhuma mensagem é enviada por e-mail."
+                ? "Entre com Google, Discord ou seu e-mail e senha."
                 : "Este aplicativo está configurado apenas para uso local."}
             </CardDescription>
           </CardHeader>
@@ -110,40 +72,6 @@ export function LoginPage() {
           {env.remoteEnabled ? (
             <>
               <CardContent>
-                <form className="space-y-4" onSubmit={handleAuth} noValidate={false}>
-                  <div className="space-y-2">
-                    <Label htmlFor="email">E-mail</Label>
-                    <Input
-                      id="email"
-                      type="email"
-                      autoComplete="username"
-                      required
-                      value={email}
-                      aria-invalid={formError ? true : undefined}
-                      aria-describedby={formError ? "loginError" : undefined}
-                      onChange={(event) => {
-                        setEmail(event.target.value);
-                        if (formError) setFormError(null);
-                      }}
-                      placeholder="mestre@exemplo.com"
-                    />
-                    {formError ? <p id="loginError" className="field-error" role="alert">{formError}</p> : null}
-                  </div>
-
-                  <div className="flex flex-col gap-2">
-                    <Button type="submit" value="login" disabled={busy !== null}>
-                      {busy === "login" ? "Entrando…" : "Entrar"}
-                    </Button>
-                    <Button type="submit" value="register" variant="outline" disabled={busy !== null}>
-                      {busy === "register" ? "Criando…" : "Criar conta"}
-                    </Button>
-                  </div>
-                </form>
-
-                <div className="login-divider" role="separator">
-                  <span>ou</span>
-                </div>
-
                 <div className="flex flex-col gap-2">
                   <Button
                     type="button"
@@ -163,7 +91,41 @@ export function LoginPage() {
                     <FaDiscord size={18} color="#5865F2" aria-hidden="true" />
                     {busy === "discord" ? "Abrindo o Discord…" : "Entrar com Discord"}
                   </Button>
+
+                  {emailOpen ? null : (
+                    <Button
+                      type="button"
+                      variant="ghost"
+                      disabled={busy !== null}
+                      onClick={() => setEmailOpen(true)}
+                    >
+                      <MdOutlineMail size={18} aria-hidden="true" />
+                      Entrar com e-mail
+                    </Button>
+                  )}
                 </div>
+
+                {formError ? (
+                  <p className="field-error" role="alert">
+                    {formError}
+                  </p>
+                ) : null}
+
+                {emailOpen ? (
+                  <>
+                    <div className="login-divider" role="separator">
+                      <span>ou com e-mail</span>
+                    </div>
+                    <EmailAuthForm
+                      requestedPath={requestedPath}
+                      onDone={() =>
+                        void navigate(requestedPath ?? "/dashboard", {
+                          replace: true,
+                        })
+                      }
+                    />
+                  </>
+                ) : null}
               </CardContent>
               <Separator />
             </>

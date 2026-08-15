@@ -39,14 +39,6 @@ type UnauthorizedHandler = () => void;
 
 let handleUnauthorized: UnauthorizedHandler = () => undefined;
 
-/**
- * Registrado pelo `AuthProvider` para reagir a uma sessao recusada.
- *
- * O cliente Supabase percebe o proprio token expirar, mas nao percebe o
- * backend recusar a sessao — por revogacao, por queda do nivel de garantia ou
- * por conta excluida em outro dispositivo. Sem isto, a pessoa ficaria numa
- * tela autenticada colecionando erros sem entender que precisa entrar de novo.
- */
 export function setApiUnauthorizedHandler(handler: UnauthorizedHandler): void {
   handleUnauthorized = handler;
 }
@@ -150,8 +142,6 @@ if (error instanceof DOMException && error.name === "AbortError") {
   const payload = await parseBody(response);
 
   if (!response.ok) {
-    // As rotas anonimas respondem 401 para credencial errada, que e uma
-    // falha de tentativa e nao uma sessao perdida.
     if (response.status === 401 && !options.anonymous) {
       handleUnauthorized();
     }

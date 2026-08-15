@@ -28,11 +28,6 @@ export function LibraryPage() {
   const tokenItems = tokens.data ?? [];
   const objectItems = objects.data ?? [];
 
-  /**
-   * As imagens vivem no Storage privado, entao a listagem so traz o id do
-   * asset. Uma unica chamada assina todas as miniaturas das duas abas de uma
-   * vez, em vez de uma requisicao por cartao.
-   */
   const loadThumbnails = useCallback(async () => {
     const ids = [
       ...tokenItems.map((item) => item.imageAssetId),

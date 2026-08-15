@@ -6,11 +6,9 @@ import { DashboardPage } from "./pages/DashboardPage";
 import { AppShell, LoadingState } from "./pages/AppShell";
 import { LibraryDetailPage } from "./pages/LibraryDetailPage";
 import { LibraryPage } from "./pages/LibraryPage";
+import { EmailSignupPage } from "./pages/EmailSignupPage";
 import { LoginPage } from "./pages/LoginPage";
-import { RecoveryPage } from "./pages/RecoveryPage";
 import { SettingsPage } from "./pages/SettingsPage";
-import { TotpChallengePage } from "./pages/TotpChallengePage";
-import { TotpSetupPage } from "./pages/TotpSetupPage";
 import { NotFoundPage } from "./pages/NotFoundPage";
 import { ProfilePage } from "./pages/ProfilePage";
 
@@ -44,9 +42,14 @@ export function AppRoutes() {
           </RedirectIfAuthenticated>
         }
       />
-      <Route path="/auth/totp-setup" element={<TotpSetupPage />} />
-      <Route path="/auth/totp-challenge" element={<TotpChallengePage />} />
-      <Route path="/auth/recovery" element={<RecoveryPage />} />
+      <Route
+        path="/auth/cadastro"
+        element={
+          <RedirectIfAuthenticated>
+            <EmailSignupPage />
+          </RedirectIfAuthenticated>
+        }
+      />
 
       <Route
         path="/guest"
