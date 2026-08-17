@@ -18,7 +18,7 @@ export class ApiError extends Error {
     this.details = details;
   }
 
-get isRevisionConflict(): boolean {
+  get isRevisionConflict(): boolean {
     return this.status === 409 && this.code === "conflict";
   }
 
@@ -27,7 +27,11 @@ get isRevisionConflict(): boolean {
   }
 }
 
-type TokenProvider = () => Promise<string | null>;
+interface TokenRequest {
+  forceRefresh?: boolean;
+}
+
+type TokenProvider = (request?: TokenRequest) => Promise<string | null>;
 
 let provideToken: TokenProvider = async () => null;
 
@@ -65,6 +69,21 @@ async function parseBody(response: Response): Promise<unknown> {
   }
 }
 
+function assertSafeApiPath(path: string): void {
+  if (
+    !path.startsWith("/") ||
+    path.startsWith("//") ||
+    path.includes("\\") ||
+    /[\u0000-\u001f\u007f]/.test(path)
+  ) {
+    throw new ApiError(
+      0,
+      "invalid_api_path",
+      "O endereço interno da requisição é inválido.",
+    );
+  }
+}
+
 function toApiError(status: number, payload: unknown): ApiError {
   if (
     typeof payload === "object" &&
@@ -99,6 +118,8 @@ export async function apiFetch<T>(
     );
   }
 
+  assertSafeApiPath(path);
+
   const headers: Record<string, string> = { Accept: "application/json" };
   const isFormData = options.body instanceof FormData;
 
@@ -108,28 +129,39 @@ export async function apiFetch<T>(
   if (options.idempotencyKey) {
     headers["Idempotency-Key"] = options.idempotencyKey;
   }
-  if (!options.anonymous) {
-    const token = await provideToken();
-    if (token) {
-      headers.Authorization = `Bearer ${token}`;
-    }
+  const initialToken = options.anonymous ? null : await provideToken();
+  if (!options.anonymous && !initialToken) {
+    throw new ApiError(
+      401,
+      "session_missing",
+      "Sua sessão não está pronta. Entre novamente ou conclua a verificação em duas etapas.",
+    );
   }
 
-  let response: Response;
-  try {
-    response = await fetch(`${env.apiBaseUrl}${path}`, {
+  async function request(token: string | null): Promise<Response> {
+    const requestHeaders = { ...headers };
+    if (token) requestHeaders.Authorization = `Bearer ${token}`;
+
+    return fetch(`${env.apiBaseUrl}${path}`, {
       method: options.method ?? "GET",
-      headers,
+      headers: requestHeaders,
       body: isFormData
         ? (options.body as FormData)
         : options.body === undefined
           ? undefined
           : JSON.stringify(options.body),
+      cache: "no-store",
+      credentials: "omit",
+      referrerPolicy: "no-referrer",
       ...(options.signal ? { signal: options.signal } : {}),
     });
-  } catch (error) {
+  }
 
-if (error instanceof DOMException && error.name === "AbortError") {
+  let response: Response;
+  try {
+    response = await request(initialToken);
+  } catch (error) {
+    if (error instanceof DOMException && error.name === "AbortError") {
       throw error;
     }
     throw new ApiError(
@@ -139,7 +171,29 @@ if (error instanceof DOMException && error.name === "AbortError") {
     );
   }
 
-  const payload = await parseBody(response);
+  let payload = await parseBody(response);
+
+  if (response.status === 401 && !options.anonymous) {
+    const refreshedToken = await provideToken({ forceRefresh: true }).catch(
+      () => null,
+    );
+
+    if (refreshedToken && refreshedToken !== initialToken) {
+      try {
+        response = await request(refreshedToken);
+        payload = await parseBody(response);
+      } catch (error) {
+        if (error instanceof DOMException && error.name === "AbortError") {
+          throw error;
+        }
+        throw new ApiError(
+          0,
+          "network_error",
+          "Nao foi possivel falar com o servidor. Verifique a conexao.",
+        );
+      }
+    }
+  }
 
   if (!response.ok) {
     if (response.status === 401 && !options.anonymous) {

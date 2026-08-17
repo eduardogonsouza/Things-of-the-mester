@@ -448,8 +448,39 @@ export async function dropRemoteCache(id: string): Promise<void> {
   clearEmergencyDocument(id);
 }
 
+export async function clearRemoteTabletopCaches(): Promise<void> {
+  const database = await openDatabase();
+  const transaction = database.transaction(
+    [
+      REMOTE_TABLETOP_STORE,
+      REMOTE_TABLETOP_META_STORE,
+      REMOTE_TABLETOP_LIBRARY_STORE,
+      REMOTE_TABLETOP_SCENE_STORE,
+    ],
+    "readwrite",
+  );
+  transaction.objectStore(REMOTE_TABLETOP_STORE).clear();
+  transaction.objectStore(REMOTE_TABLETOP_META_STORE).clear();
+  transaction.objectStore(REMOTE_TABLETOP_LIBRARY_STORE).clear();
+  transaction.objectStore(REMOTE_TABLETOP_SCENE_STORE).clear();
+  await transactionCompletion(transaction);
+  clearAllEmergencyDocuments();
+}
+
+const EMERGENCY_KEY_PREFIX = "mester-tabletop-remote-emergency:";
+
 function emergencyKey(id: string): string {
-  return `mester-tabletop-remote-emergency:${id}`;
+  return `${EMERGENCY_KEY_PREFIX}${id}`;
+}
+
+function clearAllEmergencyDocuments(): void {
+  try {
+    Object.keys(localStorage)
+      .filter((key) => key.startsWith(EMERGENCY_KEY_PREFIX))
+      .forEach((key) => localStorage.removeItem(key));
+  } catch {
+    return;
+  }
 }
 
 export function flushRemoteCacheSync(

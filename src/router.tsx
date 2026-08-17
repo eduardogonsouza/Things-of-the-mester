@@ -7,7 +7,11 @@ import { AppShell, LoadingState } from "./pages/AppShell";
 import { LibraryDetailPage } from "./pages/LibraryDetailPage";
 import { LibraryPage } from "./pages/LibraryPage";
 import { EmailSignupPage } from "./pages/EmailSignupPage";
+import { AuthCallbackPage } from "./pages/AuthCallbackPage";
 import { LoginPage } from "./pages/LoginPage";
+import { MfaChallengePage } from "./pages/MfaChallengePage";
+import { PasswordResetPage } from "./pages/PasswordResetPage";
+import { PasswordUpdatePage } from "./pages/PasswordUpdatePage";
 import { SettingsPage } from "./pages/SettingsPage";
 import { NotFoundPage } from "./pages/NotFoundPage";
 import { ProfilePage } from "./pages/ProfilePage";
@@ -50,6 +54,17 @@ export function AppRoutes() {
           </RedirectIfAuthenticated>
         }
       />
+      <Route path="/auth/callback" element={<AuthCallbackPage />} />
+      <Route path="/auth/mfa-challenge" element={<MfaChallengePage />} />
+      <Route
+        path="/auth/recover-password"
+        element={
+          <RedirectIfAuthenticated>
+            <PasswordResetPage />
+          </RedirectIfAuthenticated>
+        }
+      />
+      <Route path="/auth/update-password" element={<PasswordUpdatePage />} />
 
       <Route
         path="/guest"

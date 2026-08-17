@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useMemo, type ReactNode } from "react";
 import { useNavigate, useParams, useSearchParams } from "react-router-dom";
+import { Button } from "@/components/ui/button";
 import { EditorApp } from "../App";
 import { PlayerView } from "../PlayerView";
 import { getTabletop } from "../api/tabletops";
@@ -10,6 +11,7 @@ import {
   type TabletopStore,
 } from "../stores/tabletopStore";
 import { requestSync } from "../sync/syncEngine";
+import { ErrorState, PageShell } from "./AppShell";
 import { GuestUploadButton } from "./GuestUploadButton";
 import { SyncIndicator } from "./SyncIndicator";
 import { TabletopExitButton } from "./TabletopExitButton";
@@ -84,6 +86,21 @@ export function RemoteTabletopPage({
   useEffect(() => {
     void requestSync(id);
   }, [id]);
+
+  if (tabletop.error) {
+    return (
+      <PageShell title="Mesa indisponível">
+        <ErrorState message={tabletop.error} onRetry={tabletop.reload} />
+        <Button
+          type="button"
+          variant="outline"
+          onClick={() => void navigate("/dashboard", { replace: true })}
+        >
+          Voltar para as campanhas
+        </Button>
+      </PageShell>
+    );
+  }
 
   return (
     <TabletopSurface

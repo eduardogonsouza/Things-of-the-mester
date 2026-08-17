@@ -1,9 +1,11 @@
 import { useState, type FormEvent } from "react";
-import { Link } from "react-router-dom";
+import { Link, useNavigate } from "react-router-dom";
 import { Button, buttonVariants } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
-import { getSupabaseClient } from "../auth/supabaseClient";
+import { useAuth } from "../auth/AuthProvider";
+import { describeAuthError } from "../auth/errors";
+import { safeReturnPath } from "../auth/security";
 
 export function EmailAuthForm({
   requestedPath,
@@ -12,29 +14,38 @@ export function EmailAuthForm({
   requestedPath?: string;
   onDone: () => void;
 }) {
-  const supabase = getSupabaseClient();
+  const navigate = useNavigate();
+  const { signInWithPassword } = useAuth();
 
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
-  function handleSubmit(event: FormEvent) {
+  async function handleSubmit(event: FormEvent) {
     event.preventDefault();
-    if (busy || !supabase) return;
+    if (busy) return;
 
     setBusy(true);
     setError(null);
-    void supabase.auth
-      .signInWithPassword({ email: email.trim(), password })
-      .then(({ error: failure }) => {
-        if (failure) {
-          setError("E-mail ou senha incorretos.");
-          return;
-        }
-        onDone();
-      })
-      .finally(() => setBusy(false));
+    try {
+      const status = await signInWithPassword(email, password);
+      setPassword("");
+
+      if (status === "mfa_required") {
+        void navigate("/auth/mfa-challenge", {
+          replace: true,
+          state: { from: safeReturnPath(requestedPath) },
+        });
+        return;
+      }
+
+      onDone();
+    } catch (cause) {
+      setError(describeAuthError(cause, "Não foi possível entrar."));
+    } finally {
+      setBusy(false);
+    }
   }
 
   return (
@@ -47,6 +58,7 @@ export function EmailAuthForm({
           autoComplete="username"
           required
           value={email}
+          disabled={busy}
           aria-invalid={error ? true : undefined}
           onChange={(event) => {
             setEmail(event.target.value);
@@ -64,30 +76,40 @@ export function EmailAuthForm({
           autoComplete="current-password"
           required
           value={password}
+          disabled={busy}
           aria-invalid={error ? true : undefined}
+          aria-describedby={error ? "authPasswordError" : undefined}
           onChange={(event) => {
             setPassword(event.target.value);
             if (error) setError(null);
           }}
         />
         {error ? (
-          <p className="field-error" role="alert">
+          <p id="authPasswordError" className="field-error" role="alert">
             {error}
           </p>
         ) : null}
       </div>
 
       <Button type="submit" className="w-full" disabled={busy}>
-        {busy ? "Entrando..." : "Entrar"}
+        {busy ? "Entrando…" : "Entrar"}
       </Button>
 
-      <Link
-        to="/auth/cadastro"
-        state={{ from: requestedPath }}
-        className={buttonVariants({ variant: "ghost", size: "sm" })}
-      >
-        Criar conta com e-mail
-      </Link>
+      <div className="auth-form-links">
+        <Link
+          to="/auth/cadastro"
+          state={{ from: requestedPath }}
+          className={buttonVariants({ variant: "ghost", size: "sm" })}
+        >
+          Criar conta com e-mail
+        </Link>
+        <Link
+          to="/auth/recover-password"
+          className={buttonVariants({ variant: "ghost", size: "sm" })}
+        >
+          Esqueci minha senha
+        </Link>
+      </div>
     </form>
   );
 }

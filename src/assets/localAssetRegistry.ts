@@ -505,6 +505,22 @@ export async function findRemoteAssetId(hash: string): Promise<string | null> {
   return null;
 }
 
+export async function clearRemoteAssetIdMap(): Promise<void> {
+  memoryRemoteHashes.clear();
+
+  const database = await openDatabase();
+  if (!database) {
+    return;
+  }
+  try {
+    const transaction = database.transaction(REMOTE_HASH_STORE, "readwrite");
+    transaction.objectStore(REMOTE_HASH_STORE).clear();
+    await transactionDone(transaction);
+  } catch {
+    return;
+  }
+}
+
 async function findHashForRemoteAssetId(
   remoteAssetId: string,
 ): Promise<string | null> {

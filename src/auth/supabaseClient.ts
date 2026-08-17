@@ -1,5 +1,8 @@
 import { createClient, type SupabaseClient } from "@supabase/supabase-js";
 import { env } from "../config/env";
+import { readAssuranceLevel } from "./security";
+
+export { readAssuranceLevel } from "./security";
 
 let client: SupabaseClient | null = null;
 
@@ -12,8 +15,8 @@ export function getSupabaseClient(): SupabaseClient | null {
     auth: {
       persistSession: true,
       autoRefreshToken: true,
-
-      detectSessionInUrl: true,
+      detectSessionInUrl: false,
+      flowType: "pkce",
       storageKey: "mester-tabletop-auth",
     },
   });
@@ -21,18 +24,10 @@ export function getSupabaseClient(): SupabaseClient | null {
   return client;
 }
 
-export function readAssuranceLevel(accessToken: string): string | null {
-  const payload = accessToken.split(".")[1];
-  if (!payload) return null;
-
-  try {
-    const json = atob(payload.replace(/-/g, "+").replace(/_/g, "/"));
-    const decoded: unknown = JSON.parse(json);
-
-    if (typeof decoded !== "object" || decoded === null) return null;
-    const { aal } = decoded as { aal?: unknown };
-    return typeof aal === "string" ? aal : null;
-  } catch {
-    return null;
+export function requireSupabaseClient(): SupabaseClient {
+  const supabase = getSupabaseClient();
+  if (!supabase) {
+    throw new Error("O acesso remoto está desativado.");
   }
+  return supabase;
 }

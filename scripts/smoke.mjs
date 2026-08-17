@@ -261,7 +261,7 @@ try {
   await page.getByRole("button", { name: "Ocultar menus" }).click();
   await page.locator(".app-shell.menus-collapsed").waitFor();
   assert(
-    await page.locator(".toolbar").isHidden(),
+    await page.locator(".editor-toolbar").isHidden(),
     "A barra de ferramentas continuou visível após clicar no cubo.",
   );
   assert(
@@ -271,7 +271,7 @@ try {
   await assertStageReceivesPointer(page);
   await page.getByRole("button", { name: "Mostrar menus" }).click();
   await page.locator(".app-shell:not(.menus-collapsed)").waitFor();
-  await page.locator(".toolbar").waitFor();
+  await page.locator(".editor-toolbar").waitFor();
   await assertPanelDoesNotCoverStage(page, ".scene-tabs", "O menu de cenas");
   assert(
     (await page.locator(".scene-tabs-scroll").evaluate((element) => getComputedStyle(element).flexDirection)) === "column",

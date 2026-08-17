@@ -1,17 +1,7 @@
 import { useCallback, useEffect, useState, type FormEvent } from "react";
-import { useNavigate } from "react-router-dom";
+import { Link, useNavigate } from "react-router-dom";
 import { toast } from "sonner";
-import {
-  AlertDialog,
-  AlertDialogCancel,
-  AlertDialogContent,
-  AlertDialogDescription,
-  AlertDialogFooter,
-  AlertDialogHeader,
-  AlertDialogTitle,
-  AlertDialogTrigger,
-} from "@/components/ui/alert-dialog";
-import { Button } from "@/components/ui/button";
+import { Button, buttonVariants } from "@/components/ui/button";
 import {
   Card,
   CardContent,
@@ -22,171 +12,142 @@ import {
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { ApiError } from "../api/client";
-import { deleteAccount, getProfile, updateProfile } from "../api/profile";
+import { getProfile, updateProfile } from "../api/profile";
 import { useAuth } from "../auth/AuthProvider";
 import { useAsyncData } from "../hooks/useAsyncData";
 import { PageShell, StateMessage } from "./AppShell";
+import { DeleteAccountCard } from "./DeleteAccountCard";
+import { MfaSettingsCard } from "./MfaSettingsCard";
 
-function describe(error: unknown, fallback: string): string {
-  return error instanceof ApiError ? error.message : fallback;
-}
-
-export function SettingsPage() {
-  const navigate = useNavigate();
-  const { email, signOut } = useAuth();
-
+function ProfileCard({ email }: { email: string | null }) {
   const load = useCallback(() => getProfile(), []);
   const profile = useAsyncData(load);
 
   const [displayName, setDisplayName] = useState("");
-  const [savingName, setSavingName] = useState(false);
-  const [deleteConfirmation, setDeleteConfirmation] = useState("");
-  const [deleting, setDeleting] = useState(false);
-  const [deleteError, setDeleteError] = useState<string | null>(null);
+  const [saving, setSaving] = useState(false);
 
   useEffect(() => {
-    if (profile.data) {
-      setDisplayName(profile.data.displayName ?? "");
-    }
+    if (profile.data) setDisplayName(profile.data.displayName ?? "");
   }, [profile.data]);
 
-  async function handleSaveName(event: FormEvent) {
+  async function handleSubmit(event: FormEvent) {
     event.preventDefault();
-    if (savingName) return;
+    if (saving) return;
 
-    setSavingName(true);
+    setSaving(true);
     try {
       const trimmed = displayName.trim();
       await updateProfile(trimmed.length === 0 ? null : trimmed);
       profile.reload();
       toast.success("Perfil atualizado.");
     } catch (cause) {
-      toast.error(describe(cause, "Não foi possível salvar o perfil."));
+      toast.error(
+        cause instanceof ApiError
+          ? cause.message
+          : "Não foi possível salvar o perfil.",
+      );
     } finally {
-      setSavingName(false);
-    }
-  }
-
-  async function handleDelete() {
-    if (deleting) return;
-
-    setDeleting(true);
-    try {
-      await deleteAccount(deleteConfirmation.trim());
-      await signOut();
-      toast.success("Conta excluida.");
-      void navigate("/", { replace: true });
-    } catch (cause) {
-      setDeleteError(describe(cause, "Não foi possível excluir a conta."));
-    } finally {
-      setDeleting(false);
+      setSaving(false);
     }
   }
 
   return (
+    <Card>
+      <CardHeader>
+        <CardTitle>Perfil</CardTitle>
+        <CardDescription>
+          O e-mail identifica a conta e não pode ser alterado.
+        </CardDescription>
+      </CardHeader>
+      <CardContent>
+        <StateMessage
+          loading={profile.loading}
+          error={profile.error}
+          onRetry={profile.reload}
+        />
+
+        {profile.data ? (
+          <form className="space-y-4" onSubmit={handleSubmit}>
+            <div className="space-y-2">
+              <Label htmlFor="email">E-mail</Label>
+              <Input id="email" value={email ?? ""} disabled />
+            </div>
+
+            <div className="space-y-2">
+              <Label htmlFor="displayName">Nome de exibição</Label>
+              <Input
+                id="displayName"
+                maxLength={80}
+                value={displayName}
+                onChange={(event) => setDisplayName(event.target.value)}
+                placeholder="Como você quer ser chamado"
+              />
+            </div>
+
+            <Button type="submit" disabled={saving}>
+              {saving ? "Salvando…" : "Salvar"}
+            </Button>
+          </form>
+        ) : null}
+      </CardContent>
+    </Card>
+  );
+}
+
+function PasswordAndSessionsCard() {
+  const navigate = useNavigate();
+  const { hasPasswordIdentity, primaryProvider, signOut } = useAuth();
+
+  return (
+    <Card>
+      <CardHeader>
+        <CardTitle>Senha e sessões</CardTitle>
+        <CardDescription>
+          {hasPasswordIdentity
+            ? "Trocar a senha encerra as sessões abertas nos outros dispositivos."
+            : `Esta conta entra por ${primaryProvider ?? "provedor externo"}, então a senha é gerenciada lá.`}
+        </CardDescription>
+      </CardHeader>
+      <CardContent>
+        <div className="flex flex-wrap gap-2">
+          {hasPasswordIdentity ? (
+            <Link
+              to="/auth/update-password"
+              state={{ from: "/settings" }}
+              className={buttonVariants({ variant: "outline" })}
+            >
+              Alterar senha
+            </Link>
+          ) : null}
+          <Button
+            type="button"
+            variant="ghost"
+            onClick={() => {
+              void signOut().finally(() => navigate("/", { replace: true }));
+            }}
+          >
+            Sair desta conta
+          </Button>
+        </div>
+      </CardContent>
+    </Card>
+  );
+}
+
+export function SettingsPage() {
+  const { email } = useAuth();
+
+  return (
     <PageShell
       title="Configurações"
-      description="Dados da conta e gerenciamento do acesso."
+      description="Dados da conta, segurança do acesso e encerramento."
     >
-      <StateMessage loading={profile.loading} error={profile.error} onRetry={profile.reload} />
-
-      {profile.data ? (
-        <div className="grid gap-6 lg:grid-cols-2">
-          <Card>
-            <CardHeader>
-              <CardTitle>Perfil</CardTitle>
-              <CardDescription>
-                O e-mail identifica a conta e não pode ser alterado.
-              </CardDescription>
-            </CardHeader>
-            <CardContent>
-              <form className="space-y-4" onSubmit={handleSaveName}>
-                <div className="space-y-2">
-                  <Label htmlFor="email">E-mail</Label>
-                  <Input id="email" value={email ?? ""} disabled />
-                </div>
-
-                <div className="space-y-2">
-                  <Label htmlFor="displayName">Nome de exibicao</Label>
-                  <Input
-                    id="displayName"
-                    maxLength={80}
-                    value={displayName}
-                    onChange={(event) => setDisplayName(event.target.value)}
-                    placeholder="Como você quer ser chamado"
-                  />
-                </div>
-
-                <Button type="submit" disabled={savingName}>
-                  {savingName ? "Salvando..." : "Salvar"}
-                </Button>
-              </form>
-            </CardContent>
-          </Card>
-
-          <Card className="border-destructive/40">
-            <CardHeader>
-              <CardTitle>Excluir a conta</CardTitle>
-              <CardDescription>
-                Remove campanhas, mesas, biblioteca e imagens. Não há como
-                desfazer. Exporte o que quiser guardar antes.
-              </CardDescription>
-            </CardHeader>
-            <CardContent>
-              <AlertDialog>
-                <AlertDialogTrigger render={<Button variant="destructive" />}>
-                  Excluir minha conta
-                </AlertDialogTrigger>
-                <AlertDialogContent>
-                  <AlertDialogHeader>
-                    <AlertDialogTitle>Excluir a conta?</AlertDialogTitle>
-                    <AlertDialogDescription>
-                      Esta ação não pode ser desfeita.
-                    </AlertDialogDescription>
-                  </AlertDialogHeader>
-
-                  <div className="space-y-2">
-                    <Label htmlFor="deleteConfirmation">
-                      Digite <strong>{email}</strong> para confirmar
-                    </Label>
-                    <Input
-                      id="deleteConfirmation"
-                      autoComplete="off"
-                      value={deleteConfirmation}
-                      disabled={deleting}
-                      aria-invalid={deleteError ? true : undefined}
-                      onChange={(event) => {
-                        setDeleteConfirmation(event.target.value);
-                        if (deleteError) setDeleteError(null);
-                      }}
-                    />
-                    {deleteError ? (
-                      <p className="field-error" role="alert">
-                        {deleteError}
-                      </p>
-                    ) : null}
-                  </div>
-
-                  <AlertDialogFooter>
-                    <AlertDialogCancel>Cancelar</AlertDialogCancel>
-                    <Button
-                      variant="destructive"
-                      disabled={
-                        deleting ||
-                        deleteConfirmation.trim().toLowerCase() !==
-                          (email ?? "").toLowerCase()
-                      }
-                      onClick={() => void handleDelete()}
-                    >
-                      {deleting ? "Excluindo..." : "Excluir definitivamente"}
-                    </Button>
-                  </AlertDialogFooter>
-                </AlertDialogContent>
-              </AlertDialog>
-            </CardContent>
-          </Card>
-        </div>
-      ) : null}
+      <div className="grid gap-6 lg:grid-cols-2">
+        <ProfileCard email={email} />
+        <MfaSettingsCard />
+        <PasswordAndSessionsCard />
+        <DeleteAccountCard />
+      </div>
     </PageShell>
   );
 }

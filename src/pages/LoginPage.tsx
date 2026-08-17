@@ -13,6 +13,8 @@ import {
 } from "@/components/ui/card";
 import { Separator } from "@/components/ui/separator";
 import { useAuth, type OAuthProvider } from "../auth/AuthProvider";
+import { describeAuthError } from "../auth/errors";
+import { safeReturnPath } from "../auth/security";
 import { LogoMark } from "../components/Icons";
 import { env } from "../config/env";
 import { CenteredCard } from "./AppShell";
@@ -32,12 +34,10 @@ export function LoginPage() {
     setBusy(provider);
     setFormError(null);
     try {
-      await signInWithProvider(provider);
+      await signInWithProvider(provider, requestedPath);
     } catch (error) {
       setFormError(
-        error instanceof Error
-          ? error.message
-          : "Não foi possível entrar com esse provedor.",
+        describeAuthError(error, "Não foi possível entrar com esse provedor."),
       );
       setBusy(null);
     }
@@ -119,7 +119,7 @@ export function LoginPage() {
                     <EmailAuthForm
                       requestedPath={requestedPath}
                       onDone={() =>
-                        void navigate(requestedPath ?? "/dashboard", {
+                        void navigate(safeReturnPath(requestedPath), {
                           replace: true,
                         })
                       }

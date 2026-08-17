@@ -1,5 +1,6 @@
-import { useState, type FormEvent } from "react";
+import { useEffect, useState, type FormEvent } from "react";
 import { Link, useLocation, useNavigate } from "react-router-dom";
+import { toast } from "sonner";
 import { Button, buttonVariants } from "@/components/ui/button";
 import {
   Card,
@@ -12,60 +13,98 @@ import {
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { CloudUploadIcon } from "../components/Icons";
-import { getSupabaseClient } from "../auth/supabaseClient";
+import { useAuth } from "../auth/AuthProvider";
+import { describeAuthError } from "../auth/errors";
+import {
+  describePasswordProblem,
+  MIN_PASSWORD_LENGTH,
+  safeReturnPath,
+} from "../auth/security";
 import { CenteredCard } from "./AppShell";
 
-const MIN_PASSWORD = 8;
+const RESEND_COOLDOWN_SECONDS = 60;
 
 export function EmailSignupPage() {
   const navigate = useNavigate();
   const location = useLocation();
-  const destination =
-    (location.state as { from?: string } | null)?.from ?? "/dashboard";
-  const supabase = getSupabaseClient();
+  const requestedPath = (location.state as { from?: unknown } | null)?.from;
+  const { signUpWithPassword, resendSignUpConfirmation } = useAuth();
 
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
+  const [confirmation, setConfirmation] = useState("");
   const [sent, setSent] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [cooldown, setCooldown] = useState(0);
 
-  function createAccount(event: FormEvent) {
+  const waiting = cooldown > 0;
+
+  useEffect(() => {
+    if (!waiting) return;
+
+    const timer = window.setInterval(() => {
+      setCooldown((value) => (value <= 1 ? 0 : value - 1));
+    }, 1_000);
+
+    return () => window.clearInterval(timer);
+  }, [waiting]);
+
+  async function handleResend() {
+    if (busy || waiting) return;
+
+    setBusy(true);
+    setError(null);
+    try {
+      await resendSignUpConfirmation(email, requestedPath);
+      setCooldown(RESEND_COOLDOWN_SECONDS);
+      toast.success("Link reenviado. Confira a caixa de entrada e o spam.");
+    } catch (cause) {
+      setError(
+        describeAuthError(cause, "Não foi possível reenviar o link agora."),
+      );
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function createAccount(event: FormEvent) {
     event.preventDefault();
-    if (busy || !supabase) return;
+    if (busy) return;
 
-    if (password.length < MIN_PASSWORD) {
-      setError(`A senha precisa ter ao menos ${MIN_PASSWORD} caracteres.`);
+    const problem = describePasswordProblem(password, confirmation);
+    if (problem) {
+      setError(problem);
       return;
     }
 
     setBusy(true);
     setError(null);
+    try {
+      const result = await signUpWithPassword(email, password, requestedPath);
+      setPassword("");
+      setConfirmation("");
 
-    void supabase.auth
-      .signUp({
-        email: email.trim(),
-        password,
-        options: { emailRedirectTo: `${window.location.origin}/` },
-      })
-      .then(({ data, error: failure }) => {
-        if (failure) {
-          setError(
-            failure.message.toLowerCase().includes("email")
-              ? "O servidor não conseguiu enviar o e-mail de confirmação. Confira o SMTP do projeto."
-              : "Não foi possível criar a conta.",
-          );
-          return;
-        }
-
-        if (data.session) {
-          void navigate(destination, { replace: true });
-          return;
-        }
-
+      if (result.confirmationRequired) {
         setSent(true);
-      })
-      .finally(() => setBusy(false));
+        setCooldown(RESEND_COOLDOWN_SECONDS);
+        return;
+      }
+
+      if (result.status === "mfa_required") {
+        void navigate("/auth/mfa-challenge", {
+          replace: true,
+          state: { from: safeReturnPath(requestedPath) },
+        });
+        return;
+      }
+
+      void navigate(safeReturnPath(requestedPath), { replace: true });
+    } catch (cause) {
+      setError(describeAuthError(cause, "Não foi possível criar a conta."));
+    } finally {
+      setBusy(false);
+    }
   }
 
   if (sent) {
@@ -76,19 +115,39 @@ export function EmailSignupPage() {
             <CardTitle>Confirme seu e-mail</CardTitle>
             <CardDescription>
               Enviamos um link de confirmação para{" "}
-              <strong>{email.trim()}</strong>. Abra a mensagem e clique no link
-              para entrar.
+              <strong>{email.trim()}</strong>. Abra a mensagem neste mesmo
+              navegador para concluir a criação da conta.
             </CardDescription>
           </CardHeader>
 
           <CardContent>
             <div className="guest-upload-success" role="status">
               <CloudUploadIcon size={28} />
-              <p>Link enviado. Você já pode fechar esta aba.</p>
+              <p>
+                Link enviado — pode levar alguns minutos para chegar. Ele vale
+                por tempo limitado, só pode ser usado uma vez e precisa ser
+                aberto neste mesmo navegador.
+              </p>
             </div>
+            {error ? (
+              <p className="field-error" role="alert">
+                {error}
+              </p>
+            ) : null}
           </CardContent>
 
           <CardFooter className="flex-col items-stretch gap-2">
+            <Button
+              type="button"
+              disabled={busy || waiting}
+              onClick={() => void handleResend()}
+            >
+              {busy
+                ? "Reenviando…"
+                : waiting
+                  ? `Reenviar em ${cooldown}s`
+                  : "Reenviar o link"}
+            </Button>
             <Button
               type="button"
               variant="ghost"
@@ -96,6 +155,7 @@ export function EmailSignupPage() {
               onClick={() => {
                 setSent(false);
                 setError(null);
+                setCooldown(0);
               }}
             >
               Usar outro e-mail
@@ -118,7 +178,8 @@ export function EmailSignupPage() {
         <CardHeader>
           <CardTitle>Criar conta</CardTitle>
           <CardDescription>
-            Escolha um e-mail e uma senha de ao menos {MIN_PASSWORD} caracteres.
+            Use um e-mail válido e uma senha de ao menos {MIN_PASSWORD_LENGTH}{" "}
+            caracteres, combinando letras e números.
           </CardDescription>
         </CardHeader>
 
@@ -133,6 +194,7 @@ export function EmailSignupPage() {
                 autoFocus
                 required
                 value={email}
+                disabled={busy}
                 aria-invalid={error ? true : undefined}
                 onChange={(event) => {
                   setEmail(event.target.value);
@@ -148,24 +210,44 @@ export function EmailSignupPage() {
                 id="signupPassword"
                 type="password"
                 autoComplete="new-password"
-                minLength={MIN_PASSWORD}
+                minLength={MIN_PASSWORD_LENGTH}
                 required
                 value={password}
+                disabled={busy}
                 aria-invalid={error ? true : undefined}
                 onChange={(event) => {
                   setPassword(event.target.value);
                   if (error) setError(null);
                 }}
               />
+            </div>
+
+            <div className="space-y-2">
+              <Label htmlFor="signupPasswordConfirmation">Confirmar senha</Label>
+              <Input
+                id="signupPasswordConfirmation"
+                type="password"
+                autoComplete="new-password"
+                minLength={MIN_PASSWORD_LENGTH}
+                required
+                value={confirmation}
+                disabled={busy}
+                aria-invalid={error ? true : undefined}
+                aria-describedby={error ? "signupError" : undefined}
+                onChange={(event) => {
+                  setConfirmation(event.target.value);
+                  if (error) setError(null);
+                }}
+              />
               {error ? (
-                <p className="field-error" role="alert">
+                <p id="signupError" className="field-error" role="alert">
                   {error}
                 </p>
               ) : null}
             </div>
 
             <Button type="submit" className="w-full" disabled={busy}>
-              {busy ? "Criando..." : "Criar conta"}
+              {busy ? "Criando…" : "Criar conta"}
             </Button>
           </form>
         </CardContent>
@@ -173,6 +255,7 @@ export function EmailSignupPage() {
         <CardFooter className="flex-col items-stretch gap-2">
           <Link
             to="/"
+            state={{ from: requestedPath }}
             className={buttonVariants({ variant: "ghost", size: "sm" })}
           >
             Já tenho conta
