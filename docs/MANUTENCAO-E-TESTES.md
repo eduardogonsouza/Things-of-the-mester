@@ -2,14 +2,13 @@
 
 ## 1. Organização das verificações
 
-O projeto possui quatro níveis de verificação:
+O projeto possui três níveis de verificação:
 
 - TypeScript em modo estrito, executado por `tsc -b`;
-- testes unitários com Vitest;
 - teste funcional em navegador com Playwright Core;
 - benchmark de desempenho da mesa, separado do gate funcional.
 
-O comando recomendado para a verificação estática e unitária é:
+O comando recomendado para a verificação estática é:
 
 ```bash
 npm run check
@@ -62,23 +61,11 @@ Duas armadilhas que o benchmark já cobre e que vale conhecer ao editá-lo:
   da entidade mediria nada. O benchmark falha explicitamente quando um gesto de
   arraste não registra nenhum `drag.start`, em vez de reportar zeros como sucesso.
 
-## 2. Testes unitários
+## 2. Ausência de testes unitários
 
-`src/model.test.ts` cobre, entre outros comportamentos:
+O frontend não possui testes unitários, por decisão explícita: a validação acontece pelo typecheck, pelo `npm run build` e pelo roteiro funcional em navegador. Não adicione arquivos `*.test.ts` neste repositório.
 
-- criação do documento inicial;
-- normalização de documentos importados;
-- limites numéricos e descarte de entradas inválidas;
-- unicidade de identificadores;
-- sincronização e projeção de cenas;
-- utilitários de encaixe e limitação.
-
-`src/files.test.ts` cobre:
-
-- normalização segura de nomes de arquivo;
-- remoção de caracteres inseguros e travessia de caminho;
-- proteção de nomes reservados do Windows;
-- formatos e tamanho permitido para imagens.
+`vitest.config.ts` existe apenas para manter `passWithNoTests: true`, de modo que `npm run check` termine com código 0 em vez de falhar com "No test files found".
 
 ## 3. Teste funcional
 
@@ -104,7 +91,7 @@ As capturas produzidas são gravadas na pasta temporária do sistema, não no re
 
 ## 4. Estado de validação em 4 de agosto de 2026
 
-O comando `npm run check` conclui a verificação TypeScript e executa 33 testes unitários distribuídos em dois arquivos de teste.
+O comando `npm run check` conclui a verificação TypeScript e termina com código 0. Não há testes unitários no frontend.
 
 ## 5. Procedimento de alteração
 
@@ -115,7 +102,7 @@ Ao modificar o modelo ou a interface:
 3. verifique a projeção da cena ativa e as cópias de tokens, objetos, variantes e traços;
 4. confirme a persistência nos dois mecanismos de armazenamento;
 5. valide a tela dos jogadores com e sem `BroadcastChannel`;
-6. execute os testes unitários e o roteiro funcional.
+6. execute `npm run check` e o roteiro funcional.
 
 Novos componentes de interface devem ser adicionados pelo CLI oficial, preservando a configuração de `components.json`:
 

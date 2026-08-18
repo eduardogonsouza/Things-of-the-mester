@@ -380,7 +380,6 @@ try {
       buffer: mapPng,
     });
   await page.getByRole("heading", { name: "Fundo da mesa" }).waitFor();
-  await page.getByRole("switch", { name: "Encaixar objetos" }).click();
   await page.getByRole("button", { name: "Fechar configurações" }).click();
 
   await page.getByRole("button", { name: "Efeitos", exact: true }).click();
@@ -491,7 +490,7 @@ try {
       Math.abs(preciseTokenActual.y - preciseTokenPlacement.y) <= 1 &&
       preciseTokenActual.x % 50 !== 0 &&
       preciseTokenActual.y % 50 !== 0,
-    `O token não manteve a coordenada exata de criação com o encaixe dos objetos ativo: esperado ${preciseTokenPlacement.x},${preciseTokenPlacement.y}; recebido ${preciseTokenActual.x},${preciseTokenActual.y}.`,
+    `O token não manteve a coordenada exata de criação: esperado ${preciseTokenPlacement.x},${preciseTokenPlacement.y}; recebido ${preciseTokenActual.x},${preciseTokenActual.y}.`,
   );
   await assertPanelDoesNotCoverStage(page, ".inspector", "O inspetor");
   const selectedBounds = await tokenStage.boundingBox();

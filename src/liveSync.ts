@@ -1,4 +1,4 @@
-import type { FogStroke, Point, TabletopDocument } from "./model";
+import type { DrawStroke, FogStroke, Point, TabletopDocument } from "./model";
 
 export const LIVE_SYNC_CHANNEL = "mester-tabletop-live-v1";
 
@@ -61,6 +61,7 @@ export interface LiveOverlayMessage {
   type: "overlay";
   measurement: LiveMeasurementOverlay | null;
   fogStroke: FogStroke | null;
+  drawStroke: DrawStroke | null;
 }
 
 export interface LivePlayerPointerMessage {

@@ -18,6 +18,7 @@ import {
 } from "./liveSync";
 import {
   normalizeImportedDocument,
+  type DrawStroke,
   type FogStroke,
   type Point,
   type TabletopDocument,
@@ -208,6 +209,8 @@ export function PlayerView({ store = localTabletopStore }: PlayerViewProps = {})
   const [fogPreviewOverlay, setFogPreviewOverlay] = useState<FogStroke | null>(
     null,
   );
+  const [drawPreviewOverlay, setDrawPreviewOverlay] =
+    useState<DrawStroke | null>(null);
   const [performanceMode] = usePerformanceMode();
   const [viewport, setViewport] = useState<Viewport>({
     x: 0,
@@ -477,12 +480,14 @@ export function PlayerView({ store = localTabletopStore }: PlayerViewProps = {})
           "type" in event.data &&
           event.data.type === "overlay" &&
           "measurement" in event.data &&
-          "fogStroke" in event.data
+          "fogStroke" in event.data &&
+          "drawStroke" in event.data
         ) {
           setMeasurementOverlay(
             event.data.measurement as LiveMeasurementOverlay | null,
           );
           setFogPreviewOverlay(event.data.fogStroke as FogStroke | null);
+          setDrawPreviewOverlay(event.data.drawStroke as DrawStroke | null);
           return;
         }
 
@@ -657,9 +662,12 @@ export function PlayerView({ store = localTabletopStore }: PlayerViewProps = {})
           performanceMode={performanceMode}
           measurementOverlay={measurementOverlay}
           fogPreviewOverlay={fogPreviewOverlay}
+          drawPreviewOverlay={drawPreviewOverlay}
           onRegisterEntityMover={registerEntityMover}
           tool="pan"
           brushSize={120}
+          drawColor="#ef4444"
+          drawSize={6}
           selectedTokenId={null}
           selectedObjectId={null}
           presentation
@@ -674,6 +682,7 @@ export function PlayerView({ store = localTabletopStore }: PlayerViewProps = {})
           onUpdateToken={NOOP}
           onUpdateObject={NOOP}
           onAddFogStroke={NOOP}
+          onAddDrawStroke={NOOP}
           onPointerWorldChange={publishPlayerPointer}
         />
       ) : (

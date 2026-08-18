@@ -21,6 +21,7 @@ import {
   MeasureIcon,
   NotesIcon,
   ObjectIcon,
+  PenIcon,
   SparklesIcon,
   SwordsIcon,
   TokenIcon,
@@ -179,6 +180,16 @@ export function EditorToolbar({
           shortcut="R"
           isActive={tool === "fog-reveal"}
           onClick={() => onSelectTool("fog-reveal")}
+        />
+
+        <div className="toolbar-subdivider" />
+
+        <ToolbarButton
+          icon={<PenIcon size={20} />}
+          label="Caneta"
+          shortcut="P"
+          isActive={tool === "draw"}
+          onClick={() => onSelectTool("draw")}
         />
 
         <div className="toolbar-subdivider" />

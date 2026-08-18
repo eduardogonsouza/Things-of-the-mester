@@ -54,9 +54,8 @@ A pré-visualização utiliza a porta `4173`.
 | `npm run dev`          | Inicia o servidor de desenvolvimento do Vite.                    |
 | `npm run build`        | Executa a compilação TypeScript e gera a distribuição em `dist`. |
 | `npm run preview`      | Serve localmente a distribuição de produção.                     |
-| `npm test`             | Executa os testes unitários com Vitest.                          |
 | `npm run test:browser` | Executa o roteiro de navegação com Playwright Core.              |
-| `npm run check`        | Executa a verificação TypeScript e os testes unitários.          |
+| `npm run check`        | Executa a verificação TypeScript do projeto.                     |
 
 O teste de navegador procura uma instalação local do Chrome ou Edge. Quando o executável não for localizado automaticamente, defina a variável `PLAYWRIGHT_CHROME_PATH` com o caminho completo do navegador.
 

@@ -75,6 +75,7 @@ import {
   MeasureAreaIcon,
   MeasureIcon,
   MoreIcon,
+  PenIcon,
   PlusIcon,
   RectangleIcon,
   RedoIcon,
@@ -121,9 +122,9 @@ import {
   MAX_TOKEN_IMAGE_VARIANTS,
   normalizeImportedDocument,
   projectScene,
-  snapValue,
   syncActiveScene,
   type Point,
+  type DrawStroke,
   type FogStroke,
   type FogShape,
   type SceneEffect,
@@ -153,7 +154,9 @@ import { SceneTabs } from "./editor/SceneTabs";
 import {
   applyDocumentCommand,
   changeSetForCommand,
+  createAppendDrawStrokeCommand,
   createAppendFogStrokeCommand,
+  createReplaceDrawingsCommand,
   createPatchObjectCommand,
   createPatchTokenCommand,
   createReplaceFogCommand,
@@ -183,6 +186,17 @@ import {
 type SidePanel = PanelType;
 type SaveStatus = "loading" | "saved" | "saving" | "error";
 type ToastTone = "neutral" | "success" | "warning" | "error";
+
+const DRAW_COLORS = [
+  "#ef4444",
+  "#f97316",
+  "#facc15",
+  "#22c55e",
+  "#38bdf8",
+  "#8b5cf6",
+  "#f4f4f5",
+  "#111318",
+];
 
 const TOKEN_COLORS = [
   "#7b8bff",
@@ -503,16 +517,8 @@ function objectFromLibraryItem(
     id: createId("object"),
     libraryId: item.id,
     name: item.name || "Objeto",
-    x: clamp(
-      snapValue(rawPoint.x, document.grid.size, document.grid.snap),
-      0,
-      document.world.width,
-    ),
-    y: clamp(
-      snapValue(rawPoint.y, document.grid.size, document.grid.snap),
-      0,
-      document.world.height,
-    ),
+    x: clamp(rawPoint.x, 0, document.world.width),
+    y: clamp(rawPoint.y, 0, document.world.height),
     width: item.defaultWidth,
     height: item.defaultHeight,
     rotation: 0,
@@ -555,6 +561,11 @@ function duplicateSceneSnapshot(
         points: stroke.points.map((point) => ({ ...point })),
       })),
     },
+    drawings: scene.drawings.map((stroke) => ({
+      ...stroke,
+      id: createId("draw"),
+      points: stroke.points.map((point) => ({ ...point })),
+    })),
     effects: scene.effects.map((effect) => ({
       ...effect,
       id: createId("effect"),
@@ -1371,6 +1382,8 @@ export function EditorApp({
   );
   const [brushSize, setBrushSize] = useState(120);
   const [fogShape, setFogShape] = useState<FogShape>("brush");
+  const [drawColor, setDrawColor] = useState(DRAW_COLORS[0]);
+  const [drawSize, setDrawSize] = useState(6);
   const [viewport, setViewport] = useState<Viewport>({
     x: 0,
     y: 0,
@@ -1385,6 +1398,9 @@ export function EditorApp({
   const [liveMeasurement, setLiveMeasurement] =
     useState<LiveMeasurementOverlay | null>(null);
   const [liveFogPreview, setLiveFogPreview] = useState<FogStroke | null>(null);
+  const [liveDrawPreview, setLiveDrawPreview] = useState<DrawStroke | null>(
+    null,
+  );
   const [performanceMode, setPerformanceMode] = usePerformanceMode();
   const [moreOpen, setMoreOpen] = useState(false);
   const [shortcutsOpen, setShortcutsOpen] = useState(false);
@@ -1461,8 +1477,8 @@ export function EditorApp({
   );
   const overlayFrameRef = useRef<number | null>(null);
   const liveOverlayRef = useRef<
-    Pick<LiveOverlayMessage, "measurement" | "fogStroke">
-  >({ measurement: null, fogStroke: null });
+    Pick<LiveOverlayMessage, "measurement" | "fogStroke" | "drawStroke">
+  >({ measurement: null, fogStroke: null, drawStroke: null });
   const pendingSaveRef = useRef<{
     document: TabletopDocument;
     changes: TabletopChangeSet;
@@ -1643,7 +1659,11 @@ export function EditorApp({
   }, [queueLiveState]);
 
   const queueLiveOverlay = useCallback(
-    (patch: Partial<Pick<LiveOverlayMessage, "measurement" | "fogStroke">>) => {
+    (
+      patch: Partial<
+        Pick<LiveOverlayMessage, "measurement" | "fogStroke" | "drawStroke">
+      >,
+    ) => {
       liveOverlayRef.current = { ...liveOverlayRef.current, ...patch };
       if (overlayFrameRef.current !== null) {
         return;
@@ -1675,6 +1695,14 @@ export function EditorApp({
     (fogStroke: FogStroke | null) => {
       setLiveFogPreview(fogStroke);
       queueLiveOverlay({ fogStroke });
+    },
+    [queueLiveOverlay],
+  );
+
+  const updateLiveDrawPreview = useCallback(
+    (drawStroke: DrawStroke | null) => {
+      setLiveDrawPreview(drawStroke);
+      queueLiveOverlay({ drawStroke });
     },
     [queueLiveOverlay],
   );
@@ -2982,6 +3010,29 @@ export function EditorApp({
     [applyChange],
   );
 
+  const appendDrawStroke = useCallback(
+    (stroke: DrawStroke) => {
+      const current = tabletopRef.current;
+      const command = createAppendDrawStrokeCommand(
+        current,
+        current.activeSceneId,
+        stroke,
+      );
+      if (command) commitCommand(command);
+    },
+    [commitCommand],
+  );
+
+  const clearDrawings = useCallback(() => {
+    const current = tabletopRef.current;
+    const command = createReplaceDrawingsCommand(
+      current,
+      current.activeSceneId,
+      [],
+    );
+    if (command) commitCommand(command);
+  }, [commitCommand]);
+
   const appendFogStroke = useCallback(
     (stroke: FogStroke) => {
       const current = tabletopRef.current;
@@ -3511,6 +3562,7 @@ export function EditorApp({
         o: "object",
         f: "fog-hide",
         r: "fog-reveal",
+        p: "draw",
         m: "measure",
         a: "measure-area",
       };
@@ -3957,6 +4009,9 @@ export function EditorApp({
             tool={effectiveTool}
             brushSize={brushSize}
             fogShape={fogShape}
+            drawColor={drawColor}
+            drawSize={drawSize}
+            drawPreviewOverlay={liveDrawPreview}
             selectedTokenId={selectedTokenId}
             selectedObjectId={selectedObjectId}
             presentation={false}
@@ -3989,8 +4044,10 @@ export function EditorApp({
             onInteractionStart={handleInteractionStart}
             onInteractionEnd={handleInteractionEnd}
             onAddFogStroke={appendFogStroke}
+            onAddDrawStroke={appendDrawStroke}
             onMeasurementChange={updateLiveMeasurement}
             onFogPreviewChange={updateLiveFogPreview}
+            onDrawPreviewChange={updateLiveDrawPreview}
           />
 
           <div className="zoom-controls" aria-label="Controles de zoom">
@@ -4146,6 +4203,85 @@ export function EditorApp({
                 }}
               >
                 <EyeIcon size={16} />
+                Limpar
+              </Button>
+            </div>
+          ) : null}
+
+          {tool === "draw" ? (
+            <div className="brush-control">
+              <span className="brush-mode draw">
+                <PenIcon size={16} />
+                Desenhando
+              </span>
+              <div className="swatch-list">
+                {DRAW_COLORS.map((color) => (
+                  <Button
+                    key={color}
+                    type="button"
+                    variant="ghost"
+                    size="icon-xs"
+                    className={`color-swatch${
+                      drawColor === color ? " is-selected" : ""
+                    }`}
+                    style={{ backgroundColor: color }}
+                    aria-label={`Usar cor ${color}`}
+                    onClick={() => setDrawColor(color)}
+                  >
+                    {drawColor === color ? <CheckIcon size={13} /> : null}
+                  </Button>
+                ))}
+                <Label
+                  className="color-swatch custom-color"
+                  title="Cor personalizada"
+                >
+                  <input
+                    type="color"
+                    value={drawColor}
+                    aria-label="Cor personalizada da caneta"
+                    onChange={(event) => setDrawColor(event.target.value)}
+                  />
+                  <PlusIcon size={14} />
+                </Label>
+              </div>
+              <Label>
+                <span
+                  className="brush-preview"
+                  style={{
+                    width: clamp(drawSize * 2, 14, 42),
+                    height: clamp(drawSize * 2, 14, 42),
+                    background: drawColor,
+                  }}
+                />
+                <Slider
+                  min={2}
+                  max={40}
+                  step={1}
+                  aria-label="Espessura da caneta"
+                  value={drawSize}
+                  onValueChange={(value) =>
+                    setDrawSize(typeof value === "number" ? value : value[0])
+                  }
+                />
+                <output>{drawSize}px</output>
+              </Label>
+              <Separator orientation="vertical" className="brush-divider" />
+              <Button
+                type="button"
+                variant="ghost"
+                disabled={tabletop.drawings.length === 0}
+                onClick={() => {
+                  const count = tabletop.drawings.length;
+                  clearDrawings();
+                  showToast(
+                    count === 1
+                      ? "Traço removido."
+                      : `${count} traços removidos.`,
+                    "success",
+                  );
+                }}
+              >
+                <TrashIcon size={16} />
                 Limpar
               </Button>
             </div>
@@ -4467,6 +4603,7 @@ export function EditorApp({
           playerStatus={playerStatus}
           measurementOverlay={liveMeasurement}
           fogPreviewOverlay={liveFogPreview}
+          drawPreviewOverlay={liveDrawPreview}
           performanceMode={performanceMode}
           subscribePlayerPointer={subscribePlayerPointer}
           onClose={() => setPlayerMonitorOpen(false)}

@@ -5,6 +5,7 @@ export type Tool =
   | "object"
   | "fog-hide"
   | "fog-reveal"
+  | "draw"
   | "measure"
   | "measure-area";
 
@@ -56,7 +57,6 @@ export interface BackgroundSettings {
 
 export interface GridSettings {
   visible: boolean;
-  snap: boolean;
   size: number;
   color: string;
   opacity: number;
@@ -145,6 +145,13 @@ export interface InitiativeState {
   currentTurnIndex: number;
 }
 
+export interface DrawStroke {
+  id: string;
+  color: string;
+  size: number;
+  points: Point[];
+}
+
 export interface TabletopScene {
   id: string;
   name: string;
@@ -160,6 +167,7 @@ export interface TabletopScene {
     baseHidden: boolean;
     strokes: FogStroke[];
   };
+  drawings: DrawStroke[];
   effects: SceneEffect[];
   notes?: string;
 }
@@ -204,6 +212,7 @@ export interface TabletopDocument {
     baseHidden: boolean;
     strokes: FogStroke[];
   };
+  drawings: DrawStroke[];
   effects: SceneEffect[];
   scenes: TabletopScene[];
   activeSceneId: string;
@@ -383,7 +392,6 @@ const DEFAULT_BACKGROUND: BackgroundSettings = {
 
 const DEFAULT_GRID: GridSettings = {
   visible: true,
-  snap: false,
   size: 50,
   color: "#ffffff",
   opacity: 0.18,
@@ -395,10 +403,13 @@ const MAX_OBJECTS = 2_000;
 const MAX_SCENES = 200;
 const MAX_LIBRARY_ITEMS = 1_000;
 const MAX_FOG_STROKES = 5_000;
+const MAX_DRAWING_STROKES = 5_000;
 const MAX_POINTS_PER_STROKE = 20_000;
 const MAX_TEXT_LENGTH = 160;
 const MIN_STACK_ORDER = -1_000_000_000;
 const MAX_STACK_ORDER = 1_000_000_000;
+const DEFAULT_DRAW_COLOR = "#ef4444";
+const DEFAULT_DRAW_SIZE = 6;
 
 type UnknownRecord = Record<string, unknown>;
 
@@ -452,6 +463,7 @@ export function createBlankScene(name = "Nova cena"): TabletopScene {
       baseHidden: false,
       strokes: [],
     },
+    drawings: [],
     effects: [],
   };
 }
@@ -460,7 +472,14 @@ function shareDocumentProjection(
   document: TabletopDocument,
 ): Pick<
   TabletopScene,
-  "world" | "background" | "grid" | "objects" | "tokens" | "fog" | "effects"
+  | "world"
+  | "background"
+  | "grid"
+  | "objects"
+  | "tokens"
+  | "fog"
+  | "drawings"
+  | "effects"
 > {
   return {
     world: document.world,
@@ -469,6 +488,7 @@ function shareDocumentProjection(
     objects: document.objects,
     tokens: document.tokens,
     fog: document.fog,
+    drawings: document.drawings,
     effects: document.effects,
   };
 }
@@ -484,6 +504,7 @@ function projectionAlreadyShared(
     scene.objects === document.objects &&
     scene.tokens === document.tokens &&
     scene.fog === document.fog &&
+    scene.drawings === document.drawings &&
     scene.effects === document.effects
   );
 }
@@ -498,6 +519,7 @@ function freezeProjectionInDevelopment(document: TabletopDocument): void {
   Object.freeze(document.effects);
   Object.freeze(document.fog);
   Object.freeze(document.fog.strokes);
+  Object.freeze(document.drawings);
   Object.freeze(document.scenes);
 }
 
@@ -731,11 +753,25 @@ function normalizeProjection(
   input: UnknownRecord,
   fallback: Pick<
     TabletopScene,
-    "world" | "background" | "grid" | "objects" | "tokens" | "fog" | "effects"
+    | "world"
+    | "background"
+    | "grid"
+    | "objects"
+    | "tokens"
+    | "fog"
+    | "drawings"
+    | "effects"
   >,
 ): Pick<
   TabletopScene,
-  "world" | "background" | "grid" | "objects" | "tokens" | "fog" | "effects"
+  | "world"
+  | "background"
+  | "grid"
+  | "objects"
+  | "tokens"
+  | "fog"
+  | "drawings"
+  | "effects"
 > {
   return {
     world: {
@@ -747,6 +783,7 @@ function normalizeProjection(
     objects: normalizeObjects(input.objects, fallback.objects),
     tokens: normalizeTokens(input.tokens, fallback.tokens),
     fog: normalizeFog(input.fog, fallback.fog),
+    drawings: normalizeDrawings(input.drawings, fallback.drawings),
     effects: normalizeEffects(input.effects, fallback.effects),
   };
 }
@@ -823,7 +860,6 @@ function normalizeGrid(input: unknown, fallback: GridSettings): GridSettings {
 
   return {
     visible: readBoolean(input.visible, fallback.visible),
-    snap: readBoolean(input.snap, fallback.snap),
     size: readBoundedNumber(input.size, fallback.size, 8, 400),
     color: readColor(input.color, fallback.color),
     opacity: readBoundedNumber(input.opacity, fallback.opacity, 0, 1),
@@ -1157,6 +1193,45 @@ function normalizeFogStroke(
   };
 }
 
+function normalizeDrawings(
+  input: unknown,
+  fallback: DrawStroke[],
+): DrawStroke[] {
+  const usedIds = new Set<string>();
+  return Array.isArray(input)
+    ? input
+        .slice(0, MAX_DRAWING_STROKES)
+        .map((stroke, index) => normalizeDrawStroke(stroke, index, usedIds))
+        .filter((stroke): stroke is DrawStroke => stroke !== null)
+    : fallback.map(cloneDrawStroke);
+}
+
+function normalizeDrawStroke(
+  input: unknown,
+  index: number,
+  usedIds: Set<string>,
+): DrawStroke | null {
+  if (!isRecord(input) || !Array.isArray(input.points)) {
+    return null;
+  }
+
+  const points = input.points
+    .slice(0, MAX_POINTS_PER_STROKE)
+    .map(normalizePoint)
+    .filter((point): point is Point => point !== null);
+
+  if (points.length < 1) {
+    return null;
+  }
+
+  return {
+    id: readUniqueId(input.id, `draw-${index + 1}`, usedIds),
+    color: readColor(input.color, DEFAULT_DRAW_COLOR),
+    size: readBoundedNumber(input.size, DEFAULT_DRAW_SIZE, 1, 60),
+    points,
+  };
+}
+
 function normalizePoint(input: unknown): Point | null {
   if (!isRecord(input)) {
     return null;
@@ -1190,7 +1265,14 @@ function cloneDocumentProjection(
   document: TabletopDocument,
 ): Pick<
   TabletopScene,
-  "world" | "background" | "grid" | "objects" | "tokens" | "fog" | "effects"
+  | "world"
+  | "background"
+  | "grid"
+  | "objects"
+  | "tokens"
+  | "fog"
+  | "drawings"
+  | "effects"
 > {
   return {
     world: { ...document.world },
@@ -1199,6 +1281,7 @@ function cloneDocumentProjection(
     objects: document.objects.map(cloneObject),
     tokens: document.tokens.map(cloneToken),
     fog: cloneFog(document.fog),
+    drawings: document.drawings.map(cloneDrawStroke),
     effects: document.effects.map(cloneEffect),
   };
 }
@@ -1207,7 +1290,14 @@ function cloneSceneProjection(
   scene: TabletopScene,
 ): Pick<
   TabletopScene,
-  "world" | "background" | "grid" | "objects" | "tokens" | "fog" | "effects"
+  | "world"
+  | "background"
+  | "grid"
+  | "objects"
+  | "tokens"
+  | "fog"
+  | "drawings"
+  | "effects"
 > {
   return {
     world: { ...scene.world },
@@ -1216,6 +1306,7 @@ function cloneSceneProjection(
     objects: scene.objects.map(cloneObject),
     tokens: scene.tokens.map(cloneToken),
     fog: cloneFog(scene.fog),
+    drawings: scene.drawings.map(cloneDrawStroke),
     effects: scene.effects.map(cloneEffect),
   };
 }
@@ -1251,6 +1342,13 @@ function cloneFog(fog: TabletopScene["fog"]): TabletopScene["fog"] {
 }
 
 function cloneFogStroke(stroke: FogStroke): FogStroke {
+  return {
+    ...stroke,
+    points: stroke.points.map((point) => ({ ...point })),
+  };
+}
+
+function cloneDrawStroke(stroke: DrawStroke): DrawStroke {
   return {
     ...stroke,
     points: stroke.points.map((point) => ({ ...point })),

@@ -258,6 +258,15 @@ export function BrushIcon(props: IconProps) {
   );
 }
 
+export function PenIcon(props: IconProps) {
+  return (
+    <IconBase {...props}>
+      <path d="m14.1 3.9 6 6-11 11H3.1v-6l11-11Z" />
+      <path d="m12.3 5.7 6 6" />
+    </IconBase>
+  );
+}
+
 export function RectangleIcon(props: IconProps) {
   return (
     <IconBase {...props}>

@@ -242,19 +242,6 @@ export function BackgroundInspector({
               }
             />
           </Label>
-
-          <label className="flex items-center justify-between p-2 rounded-lg bg-surface-sunken border border-border/30 cursor-pointer mt-2">
-            <div className="flex flex-col">
-              <span className="text-xs font-semibold text-foreground">Encaixar objetos (Snap)</span>
-              <span className="text-[10px] text-muted-foreground">Alinha objetos automaticamente à grade.</span>
-            </div>
-            <input
-              type="checkbox"
-              checked={tabletop.grid.snap}
-              className="w-4 h-4 rounded border-border text-brand focus:ring-brand"
-              onChange={(e) => onPatchGrid({ snap: e.target.checked }, true)}
-            />
-          </label>
         </section>
       </ScrollArea>
     </aside>

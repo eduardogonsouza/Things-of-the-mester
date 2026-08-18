@@ -32,6 +32,7 @@ import {
   createId,
   getTabletopStackEntries,
   snapValue,
+  type DrawStroke,
   type FogStroke,
   type FogShape,
   type ObjectEntity,
@@ -88,8 +89,11 @@ interface TabletopStageProps {
   performanceMode?: boolean;
   measurementOverlay?: LiveMeasurementOverlay | null;
   fogPreviewOverlay?: FogStroke | null;
+  drawPreviewOverlay?: DrawStroke | null;
   tool: Tool;
   brushSize: number;
+  drawColor: string;
+  drawSize: number;
   selectedTokenId: string | null;
   selectedObjectId: string | null;
   presentation: boolean;
@@ -117,8 +121,10 @@ interface TabletopStageProps {
     final?: boolean,
   ) => void;
   onAddFogStroke: (stroke: FogStroke) => void;
+  onAddDrawStroke: (stroke: DrawStroke) => void;
   onMeasurementChange?: (measurement: LiveMeasurementOverlay | null) => void;
   onFogPreviewChange?: (stroke: FogStroke | null) => void;
+  onDrawPreviewChange?: (stroke: DrawStroke | null) => void;
   onPointerWorldChange?: (point: Point | null) => void;
   onPlaceEffect?: (point: Point) => void;
   onInteractionStart?: () => void;
@@ -160,8 +166,6 @@ interface ObjectNodeProps {
   tool: Tool;
   worldWidth: number;
   worldHeight: number;
-  gridSize: number;
-  snapToGrid: boolean;
   lowDetail: boolean;
   interactionLayerRef: RefObject<Konva.Layer | null>;
   onSelect: (objectId: string) => void;
@@ -877,8 +881,6 @@ function ObjectNode({
   tool,
   worldWidth,
   worldHeight,
-  gridSize,
-  snapToGrid,
   lowDetail,
   interactionLayerRef,
   onSelect,
@@ -958,16 +960,8 @@ function ObjectNode({
         });
       }}
       onDragEnd={(event) => {
-        const x = clamp(
-          snapValue(event.target.x(), gridSize, snapToGrid),
-          0,
-          worldWidth,
-        );
-        const y = clamp(
-          snapValue(event.target.y(), gridSize, snapToGrid),
-          0,
-          worldHeight,
-        );
+        const x = clamp(event.target.x(), 0, worldWidth);
+        const y = clamp(event.target.y(), 0, worldHeight);
         event.target.position({ x, y });
         onPreview(objectId, { x, y }, true);
         draggingRef.current = false;
@@ -1115,8 +1109,6 @@ function objectNodePropsEqual(
     previous.tool === next.tool &&
     previous.worldWidth === next.worldWidth &&
     previous.worldHeight === next.worldHeight &&
-    previous.gridSize === next.gridSize &&
-    previous.snapToGrid === next.snapToGrid &&
     previous.lowDetail === next.lowDetail
   );
 }
@@ -1129,8 +1121,11 @@ export function TabletopStage({
   performanceMode = false,
   measurementOverlay = null,
   fogPreviewOverlay = null,
+  drawPreviewOverlay = null,
   tool,
   brushSize,
+  drawColor,
+  drawSize,
   selectedTokenId,
   selectedObjectId,
   presentation,
@@ -1150,8 +1145,10 @@ export function TabletopStage({
   onPreviewToken,
   onPreviewObject,
   onAddFogStroke,
+  onAddDrawStroke,
   onMeasurementChange,
   onFogPreviewChange,
+  onDrawPreviewChange,
   onPointerWorldChange,
   onPlaceEffect,
   onInteractionStart,
@@ -1236,6 +1233,8 @@ export function TabletopStage({
   const fogPreviewLineRef = useRef<Konva.Line | null>(null);
   const fogPreviewRectRef = useRef<Konva.Rect | null>(null);
   const fogPreviewEllipseRef = useRef<Konva.Ellipse | null>(null);
+  const drawingsLayerRef = useRef<Konva.Layer | null>(null);
+  const drawPreviewLineRef = useRef<Konva.Line | null>(null);
   const measurementLayerRef = useRef<Konva.Layer | null>(null);
   const measurementArrowRef = useRef<Konva.Arrow | null>(null);
   const measurementStartRef = useRef<Konva.Circle | null>(null);
@@ -1402,6 +1401,7 @@ export function TabletopStage({
     [],
   );
   const drawingRef = useRef(false);
+  const penDrawingRef = useRef(false);
   const measuringRef = useRef(false);
   const measurementRef = useRef<LiveMeasurementOverlay | null>(null);
   const rightPanRef = useRef<{
@@ -1414,6 +1414,8 @@ export function TabletopStage({
   } | null>(null);
   const draftStrokeRef = useRef<FogStroke | null>(null);
   const draftFlatPointsRef = useRef<number[]>([]);
+  const draftPenStrokeRef = useRef<DrawStroke | null>(null);
+  const draftPenFlatPointsRef = useRef<number[]>([]);
   const lastFitRequestRef = useRef<number | null>(null);
   const [size, setSize] = useState<StageSize>({ width: 0, height: 0 });
   const [rightPanning, setRightPanning] = useState(false);
@@ -1532,6 +1534,26 @@ export function TabletopStage({
         hostRef.current.dataset.fogPreview = stroke?.shape ?? "";
       }
       fogLayerRef.current?.batchDraw();
+    },
+    [],
+  );
+  const applyDrawPreview = useCallback(
+    (stroke: DrawStroke | null, flatPoints?: number[]) => {
+      const line = drawPreviewLineRef.current;
+      if (!line) {
+        return;
+      }
+      if (stroke) {
+        line.setAttrs({
+          points: flatPoints ?? pointsToFlat(stroke.points),
+          stroke: stroke.color,
+          strokeWidth: stroke.size,
+          visible: true,
+        });
+      } else {
+        line.visible(false);
+      }
+      drawingsLayerRef.current?.batchDraw();
     },
     [],
   );
@@ -1726,6 +1748,21 @@ export function TabletopStage({
       endGesture();
     }
   }, [applyFogPreview, endGesture, onFogPreviewChange, tool]);
+  useEffect(() => {
+    if (tool !== "draw") {
+      penDrawingRef.current = false;
+      draftPenStrokeRef.current = null;
+      draftPenFlatPointsRef.current = [];
+      applyDrawPreview(null);
+      onDrawPreviewChange?.(null);
+      endGesture();
+    }
+  }, [applyDrawPreview, endGesture, onDrawPreviewChange, tool]);
+  useEffect(() => {
+    if (!penDrawingRef.current) {
+      applyDrawPreview(drawPreviewOverlay);
+    }
+  }, [applyDrawPreview, drawPreviewOverlay, size.height, size.width]);
   useEffect(() => {
     const transformer = transformerRef.current;
     if (!transformer) {
@@ -2097,6 +2134,22 @@ export function TabletopStage({
         onFogPreviewChange?.(nextStroke);
         return;
       }
+      if (tool === "draw" && !presentation) {
+        event.evt.preventDefault();
+        beginGesture();
+        penDrawingRef.current = true;
+        const nextStroke: DrawStroke = {
+          id: createId("draw"),
+          color: drawColor,
+          size: drawSize,
+          points: [point],
+        };
+        draftPenStrokeRef.current = nextStroke;
+        draftPenFlatPointsRef.current = [point.x, point.y];
+        applyDrawPreview(nextStroke, draftPenFlatPointsRef.current);
+        onDrawPreviewChange?.(nextStroke);
+        return;
+      }
       const selectedBackground =
         event.target === event.currentTarget ||
         event.target.name() === "stage-background";
@@ -2113,7 +2166,12 @@ export function TabletopStage({
       onAddObject,
       onPlaceEffect,
       applyFogPreview,
+      applyDrawPreview,
       applyMeasurementPreview,
+      beginGesture,
+      drawColor,
+      drawSize,
+      onDrawPreviewChange,
       onFogPreviewChange,
       onMeasurementChange,
       onPointerWorldChange,
@@ -2154,6 +2212,37 @@ export function TabletopStage({
         measurementRef.current = nextMeasurement;
         applyMeasurementPreview(nextMeasurement);
         onMeasurementChange?.(nextMeasurement);
+        return;
+      }
+      if (penDrawingRef.current) {
+        if ("touches" in event.evt && event.evt.touches.length > 1) {
+          penDrawingRef.current = false;
+          draftPenStrokeRef.current = null;
+          draftPenFlatPointsRef.current = [];
+          applyDrawPreview(null);
+          onDrawPreviewChange?.(null);
+          return;
+        }
+        const penPoint = pointerInWorld();
+        const currentPen = draftPenStrokeRef.current;
+        if (!penPoint || !currentPen) {
+          return;
+        }
+        event.evt.preventDefault();
+        const flat = draftPenFlatPointsRef.current;
+        const previousX = flat[flat.length - 2];
+        const previousY = flat[flat.length - 1];
+        if (Math.hypot(penPoint.x - previousX, penPoint.y - previousY) < 2) {
+          return;
+        }
+        flat.push(penPoint.x, penPoint.y);
+        const nextPen = {
+          ...currentPen,
+          points: [...currentPen.points, penPoint],
+        };
+        draftPenStrokeRef.current = nextPen;
+        applyDrawPreview(nextPen, flat);
+        onDrawPreviewChange?.(nextPen);
         return;
       }
       if (!drawingRef.current) {
@@ -2216,7 +2305,9 @@ export function TabletopStage({
       document.world.height,
       document.world.width,
       applyFogPreview,
+      applyDrawPreview,
       applyMeasurementPreview,
+      onDrawPreviewChange,
       onFogPreviewChange,
       onMeasurementChange,
       onPointerWorldChange,
@@ -2233,6 +2324,37 @@ export function TabletopStage({
     if (measuringRef.current) {
       measuringRef.current = false;
       endGesture();
+      return;
+    }
+    if (penDrawingRef.current) {
+      penDrawingRef.current = false;
+      endGesture();
+      const currentPen = draftPenStrokeRef.current;
+      draftPenStrokeRef.current = null;
+      draftPenFlatPointsRef.current = [];
+      applyDrawPreview(null);
+      onDrawPreviewChange?.(null);
+      if (currentPen) {
+        const points =
+          currentPen.points.length === 1
+            ? [
+                currentPen.points[0],
+                {
+                  x: clamp(
+                    currentPen.points[0].x + 0.01,
+                    0,
+                    document.world.width,
+                  ),
+                  y: clamp(
+                    currentPen.points[0].y + 0.01,
+                    0,
+                    document.world.height,
+                  ),
+                },
+              ]
+            : currentPen.points;
+        onAddDrawStroke({ ...currentPen, points: [...points] });
+      }
       return;
     }
     if (!drawingRef.current) {
@@ -2274,8 +2396,11 @@ export function TabletopStage({
     document.world.height,
     document.world.width,
     applyFogPreview,
+    applyDrawPreview,
     endGesture,
+    onAddDrawStroke,
     onAddFogStroke,
+    onDrawPreviewChange,
     onFogPreviewChange,
   ]);
   const handleWheel = useCallback(
@@ -2321,11 +2446,16 @@ export function TabletopStage({
       draftStrokeRef.current = null;
       draftFlatPointsRef.current = [];
       applyFogPreview(null);
+      penDrawingRef.current = false;
+      draftPenStrokeRef.current = null;
+      draftPenFlatPointsRef.current = [];
+      applyDrawPreview(null);
       measuringRef.current = false;
       measurementRef.current = null;
       applyMeasurementPreview(null);
       onMeasurementChange?.(null);
       onFogPreviewChange?.(null);
+      onDrawPreviewChange?.(null);
       stage.stopDrag();
       const bounds = stage.container().getBoundingClientRect();
       const first = {
@@ -2368,9 +2498,11 @@ export function TabletopStage({
     [
       applyViewportPreview,
       applyFogPreview,
+      applyDrawPreview,
       applyMeasurementPreview,
       beginViewportInteraction,
       continueDrawing,
+      onDrawPreviewChange,
       onFogPreviewChange,
       onMeasurementChange,
       scheduleViewportCommit,
@@ -2386,6 +2518,7 @@ export function TabletopStage({
           ? "copy"
           : tool === "fog-hide" ||
               tool === "fog-reveal" ||
+              tool === "draw" ||
               tool === "measure" ||
               tool === "measure-area"
             ? "crosshair"
@@ -2551,8 +2684,6 @@ export function TabletopStage({
         tool={tool}
         worldWidth={document.world.width}
         worldHeight={document.world.height}
-        gridSize={document.grid.size}
-        snapToGrid={document.grid.snap}
         lowDetail={lowDetailEntities}
         interactionLayerRef={interactionLayerRef}
         onInteractionStart={beginGesture}
@@ -2593,6 +2724,7 @@ export function TabletopStage({
       data-animated-token-count={diagnostics?.animatedTokenCount}
       data-fog-stroke-count={document.fog.strokes.length}
       data-fog-preview={fogPreviewOverlay?.shape ?? ""}
+      data-drawing-count={document.drawings.length}
       data-effect-count={activeEffects.length}
       data-performance-mode={performanceMode ? "low" : "full"}
       data-effect-placement={effectPlacementId ?? ""}
@@ -2777,6 +2909,36 @@ export function TabletopStage({
                 />
               </>
             ) : null}
+          </Layer>
+
+          <Layer
+            ref={drawingsLayerRef}
+            name="drawings-layer"
+            listening={false}
+          >
+            {document.drawings.map((stroke) => (
+              <Line
+                key={stroke.id}
+                points={pointsToFlat(stroke.points)}
+                stroke={stroke.color}
+                strokeWidth={stroke.size}
+                lineCap="round"
+                lineJoin="round"
+                tension={0.25}
+                perfectDrawEnabled={false}
+                listening={false}
+              />
+            ))}
+            <Line
+              ref={drawPreviewLineRef}
+              points={[]}
+              visible={false}
+              lineCap="round"
+              lineJoin="round"
+              tension={0.25}
+              perfectDrawEnabled={false}
+              listening={false}
+            />
           </Layer>
 
           <Layer

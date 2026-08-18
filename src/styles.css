@@ -2678,6 +2678,23 @@ svg {
   color: #9ed2b6;
 }
 
+.brush-mode.draw {
+  color: #f0abfc;
+}
+
+.brush-control .swatch-list {
+  min-width: auto;
+  padding: 0;
+}
+
+.brush-control .color-swatch {
+  width: 34px;
+  height: 34px;
+  min-width: 34px;
+  min-height: 34px;
+  padding: 0;
+}
+
 .brush-control label {
   display: flex;
   min-width: 205px;

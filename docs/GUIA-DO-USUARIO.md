@@ -30,19 +30,20 @@ O painel **Fundo** oferece:
 - cores predefinidas e cor personalizada;
 - exibição ou ocultação da grade;
 - tamanho das células entre 16 e 160 unidades na interface;
-- escala em metros por célula;
-- encaixe opcional do centro dos objetos na grade, desligado por padrão; tokens usam posicionamento livre.
+- escala em metros por célula.
+
+A grade é apenas uma referência visual: tokens e objetos são sempre posicionados livremente, exatamente onde forem soltos.
 
 ## 3. Cenas
 
-Cada cena possui fundo, grade, tokens, objetos e névoa próprios. As bibliotecas e o título pertencem à mesa inteira.
+Cada cena possui fundo, grade, tokens, objetos, névoa e desenhos próprios. As bibliotecas e o título pertencem à mesa inteira.
 
 Na barra de cenas é possível:
 
 - selecionar uma cena;
 - renomear a cena ativa;
 - adicionar uma cena vazia;
-- duplicar a cena ativa, incluindo mapa, grade, tokens, objetos e névoa;
+- duplicar a cena ativa, incluindo mapa, grade, tokens, objetos, névoa e desenhos;
 - fechar uma cena após confirmação.
 
 Confirmações rotineiras são refletidas diretamente na interface; mensagens temporárias ficam reservadas para erros e impedimentos que exigem atenção.
@@ -53,7 +54,7 @@ A mesa deve conservar pelo menos uma cena. Ao excluir a cena ativa, o aplicativo
 
 ### 4.1 Criação e seleção
 
-Selecione **Token** e clique em um ponto da mesa. O novo token recebe nome, cor e tamanho padrão e mantém exatamente a posição escolhida, independentemente do encaixe de objetos.
+Selecione **Token** e clique em um ponto da mesa. O novo token recebe nome, cor e tamanho padrão e mantém exatamente a posição escolhida.
 
 No modo **Selecionar**, clique em um token para abrir suas propriedades. Arrastar diretamente um token que não está selecionado apenas muda sua posição, sem abrir o painel; um clique continua selecionando-o para edição. Tokens bloqueados podem ser selecionados, mas não podem ser arrastados ou redimensionados diretamente na mesa.
 
@@ -107,13 +108,25 @@ Ao desenhar retângulos ou elipses, mantenha `Shift` pressionado para criar, res
 
 **Ocultar tudo** substitui a névoa atual por uma base totalmente oculta. **Limpar** remove toda a névoa e deixa o mapa revelado. Ambas as operações descartam os traços anteriores e podem ser revertidas pelo histórico enquanto permanecerem entre as 60 operações mantidas.
 
-## 7. Medições
+## 7. Caneta
+
+Selecione **Caneta** ou pressione `P` e arraste sobre a mesa para riscar um traço livre. O traço aparece imediatamente para os jogadores, inclusive enquanto ainda está sendo desenhado.
+
+O painel flutuante da caneta oferece:
+
+- uma paleta de cores predefinidas e um seletor de cor personalizada;
+- espessura ajustável entre 2 e 40 pixels na interface;
+- **Limpar**, que remove todos os traços da cena atual.
+
+Um traço desenhado sobre uma área ainda oculta pela névoa permanece invisível aos jogadores até a área ser revelada, assim como tokens e objetos.
+
+## 8. Medições
 
 **Trena** mede a distância entre dois pontos. **Medir área** calcula a área do retângulo delimitado pelo arraste. Os resultados usam a configuração **Metros por célula** e o tamanho atual da grade.
 
 A medição é visual e temporária: não integra o documento salvo e é substituída pela próxima medição.
 
-## 8. Navegação na mesa
+## 9. Navegação na mesa
 
 - Use **Mover** e arraste para deslocar a visualização.
 - Mantenha a barra de espaço pressionada para mover temporariamente, independentemente da ferramenta selecionada.
@@ -124,13 +137,13 @@ A medição é visual e temporária: não integra o documento salvo e é substit
 
 O intervalo de zoom interno é de 15% a 400%.
 
-## 9. Tela dos jogadores
+## 10. Tela dos jogadores
 
 O botão **Jogadores** abre uma janela com o parâmetro `?view=players`. Essa janela:
 
 - mostra apenas a cena ativa;
 - omite tokens e objetos marcados como não visíveis;
-- aplica a névoa de guerra;
+- aplica a névoa de guerra e mostra os traços da caneta;
 - não oferece os controles do mestre;
 - pode ser colocada em tela cheia;
 - acompanha alterações da mesa e movimentos de tokens ou objetos.
@@ -141,7 +154,7 @@ Ative **Sincronizar Visão** para enviar também o enquadramento e o zoom do mes
 
 Por padrão a tela dos jogadores acompanha a cena que o mestre está editando. O botão de olho em cada aba da barra de cenas fixa os jogadores naquela cena: a partir daí você pode preparar outra cena à vontade sem que eles vejam. Clicar no olho da cena fixada volta a seguir o mestre. Movimentos feitos em cenas que não estão sendo exibidas não chegam aos jogadores.
 
-## 10. Salvamento, importação e exportação
+## 11. Salvamento, importação e exportação
 
 O cabeçalho informa os estados **Abrindo**, **Salvando**, **Salvo neste navegador** ou **Não salvo**. O salvamento é local e automático.
 
@@ -153,7 +166,7 @@ No menu de opções:
 
 A criação de uma mesa vazia entra no histórico e pode ser desfeita na sessão atual. Ainda assim, a exportação é a proteção adequada contra limpeza de dados do navegador ou perda da sessão.
 
-## 11. Atalhos de teclado
+## 12. Atalhos de teclado
 
 | Atalho | Ação |
 | --- | --- |
@@ -163,6 +176,7 @@ A criação de uma mesa vazia entra no histórico e pode ser desfeita na sessão
 | `O` | Criar objeto. |
 | `F` | Ocultar com névoa. |
 | `R` | Revelar névoa. |
+| `P` | Caneta. |
 | `M` | Medir distância. |
 | `A` | Medir área. |
 | `G` | Exibir ou ocultar a grade. |
@@ -179,7 +193,7 @@ A criação de uma mesa vazia entra no histórico e pode ser desfeita na sessão
 
 Os atalhos de ferramenta e de variantes não são executados enquanto o foco está em um campo de texto.
 
-## 12. Limitações operacionais
+## 13. Limitações operacionais
 
 - A sincronização não conecta navegadores, dispositivos ou origens diferentes.
 - Não há contas, permissões por usuário ou sessões remotas.

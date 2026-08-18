@@ -76,12 +76,15 @@ O histórico mantém até 60 documentos anteriores. Um orçamento adicional de m
 - fundo e imagem do mapa;
 - linhas da grade;
 - pilha compartilhada de tokens e objetos, ordenada por `stackOrder`, e transformadores da seleção;
+- traços da caneta de anotação;
 - névoa de guerra;
 - indicação temporária de medição.
 
 As coordenadas do documento pertencem ao mundo fixo de 1.600 por 1.000 unidades. O viewport converte essas coordenadas em posição e escala do Canvas. O ajuste inicial pode conter ou cobrir a área disponível; a tela dos jogadores usa cobertura.
 
 A névoa revelada usa composição `destination-out`, enquanto a névoa adicionada usa `source-over`. Retângulos e elipses são calculados a partir de dois pontos; o pincel conserva uma sequência de pontos.
+
+A ferramenta **Caneta** grava traços livres (`DrawStroke`) com cor e espessura próprias em `drawings`, projetados e sincronizados da mesma forma que a névoa. A camada de desenhos fica abaixo da névoa, então marcações sobre áreas ocultas continuam invisíveis aos jogadores até a área ser revelada. O traço em andamento é replicado aos jogadores em tempo real pelo mesmo canal de overlay usado pela névoa e pela medição.
 
 Cada instância de objeto referencia uma definição em `objectLibrary`. A definição mantém a imagem uma única vez; a instância conserva posição, dimensões, rotação, opacidade, espelhamento, visibilidade, bloqueio e ordem visual. Essa separação evita duplicar a mesma Data URL quando o mestre espalha várias cópias de um elemento pela cena.
 

@@ -1,4 +1,5 @@
 import type {
+  DrawStroke,
   FogStroke,
   ObjectEntity,
   TabletopDocument,
@@ -43,6 +44,20 @@ interface ReplaceFogCommand {
   after: TabletopScene["fog"];
 }
 
+interface AppendDrawStrokeCommand {
+  kind: "append-draw-stroke";
+  sceneId: string;
+  stroke: DrawStroke;
+  index: number;
+}
+
+interface ReplaceDrawingsCommand {
+  kind: "replace-drawings";
+  sceneId: string;
+  before: DrawStroke[];
+  after: DrawStroke[];
+}
+
 interface StructuralSceneChange {
   sceneId: string;
   before: TabletopScene | null;
@@ -72,6 +87,8 @@ export type ReversibleDocumentCommand =
   | PatchObjectCommand
   | AppendFogStrokeCommand
   | ReplaceFogCommand
+  | AppendDrawStrokeCommand
+  | ReplaceDrawingsCommand
   | StructuralCommand;
 
 const POSITION_KEYS = ["x", "y"];
@@ -118,6 +135,7 @@ function projectCanonicalActiveScene(
     document.objects === scene.objects &&
     document.tokens === scene.tokens &&
     document.fog === scene.fog &&
+    document.drawings === scene.drawings &&
     document.effects === scene.effects
   ) {
     return document;
@@ -131,6 +149,7 @@ function projectCanonicalActiveScene(
     objects: scene.objects,
     tokens: scene.tokens,
     fog: scene.fog,
+    drawings: scene.drawings,
     effects: scene.effects,
   };
 }
@@ -230,6 +249,38 @@ export function createReplaceFogCommand(
   const scene = document.scenes.find((candidate) => candidate.id === sceneId);
   if (!scene || scene.fog === fog) return null;
   return { kind: "replace-fog", sceneId, before: scene.fog, after: fog };
+}
+
+export function createAppendDrawStrokeCommand(
+  document: TabletopDocument,
+  sceneId: string,
+  stroke: DrawStroke,
+): ReversibleDocumentCommand | null {
+  const scene = document.scenes.find((candidate) => candidate.id === sceneId);
+  if (!scene || scene.drawings.some((item) => item.id === stroke.id)) {
+    return null;
+  }
+  return {
+    kind: "append-draw-stroke",
+    sceneId,
+    stroke,
+    index: scene.drawings.length,
+  };
+}
+
+export function createReplaceDrawingsCommand(
+  document: TabletopDocument,
+  sceneId: string,
+  drawings: DrawStroke[],
+): ReversibleDocumentCommand | null {
+  const scene = document.scenes.find((candidate) => candidate.id === sceneId);
+  if (!scene || scene.drawings === drawings) return null;
+  return {
+    kind: "replace-drawings",
+    sceneId,
+    before: scene.drawings,
+    after: drawings,
+  };
 }
 
 export function createStructuralCommand(
@@ -366,6 +417,39 @@ export function applyDocumentCommand(
     );
   }
 
+  if (command.kind === "replace-drawings") {
+    const drawings = direction === "forward" ? command.after : command.before;
+    return replaceScene(document, command.sceneId, (scene) =>
+      scene.drawings === drawings ? scene : { ...scene, drawings },
+    );
+  }
+
+  if (command.kind === "append-draw-stroke") {
+    return replaceScene(document, command.sceneId, (scene) => {
+      const currentIndex = scene.drawings.findIndex(
+        (stroke) => stroke.id === command.stroke.id,
+      );
+      if (direction === "backward") {
+        if (currentIndex < 0) return scene;
+        return {
+          ...scene,
+          drawings: scene.drawings.filter(
+            (stroke) => stroke.id !== command.stroke.id,
+          ),
+        };
+      }
+      if (currentIndex >= 0) return scene;
+
+      const drawings = scene.drawings.slice();
+      drawings.splice(
+        Math.min(command.index, drawings.length),
+        0,
+        command.stroke,
+      );
+      return { ...scene, drawings };
+    });
+  }
+
   return replaceScene(document, command.sceneId, (scene) => {
     const currentIndex = scene.fog.strokes.findIndex(
       (stroke) => stroke.id === command.stroke.id,
@@ -427,7 +511,10 @@ function metadataStructuralCost(metadata: Partial<DocumentMetadata>): number {
 }
 
 export function documentCommandCost(command: ReversibleDocumentCommand): number {
-  if (command.kind === "append-fog-stroke") {
+  if (
+    command.kind === "append-fog-stroke" ||
+    command.kind === "append-draw-stroke"
+  ) {
     return 1 + command.stroke.points.length;
   }
   if (command.kind === "structural") {

@@ -14,6 +14,7 @@ O arquivo exportado representa `TabletopDocument` e usa `version: 2`.
   "objects": [],
   "tokens": [],
   "fog": { "baseHidden": false, "strokes": [] },
+  "drawings": [],
   "effects": [],
   "scenes": [],
   "activeSceneId": "scene-...",
@@ -25,7 +26,7 @@ O arquivo exportado representa `TabletopDocument` e usa `version: 2`.
 }
 ```
 
-Os campos `background`, `grid`, `objects`, `tokens`, `fog` e `effects` na raiz são a projeção da cena ativa. Eles coexistem com `scenes` para facilitar a edição. O aplicativo mantém a projeção e a cena ativa sincronizadas antes de salvar alterações.
+Os campos `background`, `grid`, `objects`, `tokens`, `fog`, `drawings` e `effects` na raiz são a projeção da cena ativa. Eles coexistem com `scenes` para facilitar a edição. O aplicativo mantém a projeção e a cena ativa sincronizadas antes de salvar alterações.
 
 O campo `initiative` pertence ao documento, não à cena: a ordem de combate é uma só para a mesa inteira e não muda ao trocar de cena.
 
@@ -45,7 +46,6 @@ O campo `initiative` pertence ao documento, não à cena: a ordem de combate é 
 | Campo | Tipo | Faixa normalizada | Descrição |
 | --- | --- | --- | --- |
 | `visible` | boolean | — | Controla a renderização. |
-| `snap` | boolean | — | Alinha objetos durante o movimento; tokens usam posicionamento livre. |
 | `size` | number | 8 a 400 | Tamanho lógico da célula. |
 | `color` | string | `#rrggbb` | Cor das linhas. |
 | `opacity` | number | 0 a 1 | Opacidade das linhas. |
@@ -119,7 +119,20 @@ Cada `FogStroke` contém:
 | `points` | `{x, y}[]` | Trajeto do pincel ou dois extremos da forma. |
 | `size` | number | Espessura do pincel, normalizada entre 1 e 800. |
 
-## 9. Efeitos visuais
+## 9. Desenhos
+
+`drawings` é uma lista ordenada de traços livres feitos com a ferramenta **Caneta**, usada para anotações visuais mostradas aos jogadores (não afeta a névoa nem a ocultação). Cada `DrawStroke` contém:
+
+| Campo | Tipo | Descrição |
+| --- | --- | --- |
+| `id` | string | Identificador único. |
+| `color` | string | Cor hexadecimal do traço. |
+| `size` | number | Espessura do traço, normalizada entre 1 e 60. |
+| `points` | `{x, y}[]` | Trajeto livre percorrido pela caneta. |
+
+A camada de desenhos fica abaixo da névoa: um traço feito sobre uma área ainda oculta permanece invisível aos jogadores até a área ser revelada.
+
+## 10. Efeitos visuais
 
 Cada cena aceita até 20 registros em `effects`. O formato de `SceneEffect` é:
 
@@ -138,11 +151,11 @@ Tipos aceitos: `fire`, `rain`, `snow`, `smoke`, `sparkle`, `light`, `embers`, `f
 
 Fogo e brasas sem posição nascem ao longo da borda inferior; luz e portal sem posição usam o centro da cena. Chuva, neve, poeira, folhas, bolhas, relâmpagos e aurora cobrem o mundo. Fogo, luz, brasas, vagalumes, portal, ondulações e morcegos podem ser posicionados pelo próximo clique na mesa após acionar **Posicionar** no painel.
 
-## 10. Cena
+## 11. Cena
 
-Cada `TabletopScene` contém `id`, `name`, `world`, `background`, `grid`, `objects`, `tokens`, `fog` e `effects`. O campo `activeSceneId` do documento identifica a cena projetada na raiz.
+Cada `TabletopScene` contém `id`, `name`, `world`, `background`, `grid`, `objects`, `tokens`, `fog`, `drawings` e `effects`. O campo `activeSceneId` do documento identifica a cena projetada na raiz.
 
-## 11. Ordem de combate
+## 12. Ordem de combate
 
 `initiative` guarda a ordem de combate da mesa.
 
@@ -164,7 +177,7 @@ Cada item de `combatants`:
 | `conditions` | array | até 20 | Condições exibidas como etiquetas. |
 | `color` | string | `#rrggbb` | Cor herdada do token na importação. |
 
-## 12. Limites de normalização
+## 13. Limites de normalização
 
 | Recurso | Limite |
 | --- | ---: |
@@ -173,6 +186,7 @@ Cada item de `combatants`:
 | Objetos | 2.000 por cena |
 | Itens da biblioteca | 1.000 por documento |
 | Traços de névoa | 5.000 por cena |
+| Traços de caneta | 5.000 por cena |
 | Efeitos visuais | 20 por cena |
 | Pontos por traço | 20.000 |
 | Variantes por token | 9 |
@@ -182,7 +196,7 @@ Cada item de `combatants`:
 
 Os controles da interface podem impor limites menores, como 48 caracteres para nomes de cenas, tokens e objetos e 64 para o título da mesa.
 
-## 13. Compatibilidade e migração
+## 14. Compatibilidade e migração
 
 A importação aceita versões 1 e 2. Documentos versão 1 são migrados automaticamente para a versão 2 com `objects` e `objectLibrary` vazios. Campos desconhecidos são ignorados e campos ausentes ou inválidos recebem valores padrão quando possível.
 

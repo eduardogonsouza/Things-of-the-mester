@@ -19,13 +19,14 @@ import type {
   LiveMeasurementOverlay,
   LivePlayerStatusMessage,
 } from "../liveSync";
-import type { FogStroke, Point, TabletopDocument } from "../model";
+import type { DrawStroke, FogStroke, Point, TabletopDocument } from "../model";
 
 interface PlayerMonitorProps {
   document: TabletopDocument;
   playerStatus: LivePlayerStatusMessage | null;
   measurementOverlay: LiveMeasurementOverlay | null;
   fogPreviewOverlay: FogStroke | null;
+  drawPreviewOverlay: DrawStroke | null;
   performanceMode: boolean;
   subscribePlayerPointer: (
     listener: (point: Point | null) => void,
@@ -86,6 +87,7 @@ export function PlayerMonitor({
   playerStatus,
   measurementOverlay,
   fogPreviewOverlay,
+  drawPreviewOverlay,
   performanceMode,
   subscribePlayerPointer,
   onClose,
@@ -104,12 +106,14 @@ export function PlayerMonitor({
   const latestDocumentRef = useRef(document);
   const latestMeasurementRef = useRef(measurementOverlay);
   const latestFogPreviewRef = useRef(fogPreviewOverlay);
+  const latestDrawPreviewRef = useRef(drawPreviewOverlay);
   const latestPlayerStatusRef = useRef(playerStatus);
   const previewTimerRef = useRef<number | null>(null);
   const [position, setPosition] = useState<Position | null>(null);
   const [previewDocument, setPreviewDocument] = useState(document);
   const [previewMeasurement, setPreviewMeasurement] = useState(measurementOverlay);
   const [previewFog, setPreviewFog] = useState(fogPreviewOverlay);
+  const [previewDraw, setPreviewDraw] = useState(drawPreviewOverlay);
   const [previewPlayerStatus, setPreviewPlayerStatus] = useState(playerStatus);
   const [previewSize, setPreviewSize] = useState<PreviewSize>({
     width: 400,
@@ -122,6 +126,7 @@ export function PlayerMonitor({
   latestDocumentRef.current = document;
   latestMeasurementRef.current = measurementOverlay;
   latestFogPreviewRef.current = fogPreviewOverlay;
+  latestDrawPreviewRef.current = drawPreviewOverlay;
   latestPlayerStatusRef.current = playerStatus;
 
   useEffect(() => {
@@ -141,10 +146,12 @@ export function PlayerMonitor({
       setPreviewDocument(latestDocumentRef.current);
       setPreviewMeasurement(latestMeasurementRef.current);
       setPreviewFog(latestFogPreviewRef.current);
+      setPreviewDraw(latestDrawPreviewRef.current);
       setPreviewPlayerStatus(latestPlayerStatusRef.current);
     }, 1000 / fps);
   }, [
     document,
+    drawPreviewOverlay,
     fogPreviewOverlay,
     fullQuality,
     measurementOverlay,
@@ -445,8 +452,11 @@ export function PlayerMonitor({
             performanceMode={performanceMode || !fullQuality}
             measurementOverlay={previewMeasurement}
             fogPreviewOverlay={previewFog}
+            drawPreviewOverlay={previewDraw}
             tool="pan"
             brushSize={120}
+            drawColor="#ef4444"
+            drawSize={6}
             selectedTokenId={null}
             selectedObjectId={null}
             presentation
@@ -461,6 +471,7 @@ export function PlayerMonitor({
             onUpdateToken={NOOP}
             onUpdateObject={NOOP}
             onAddFogStroke={NOOP}
+            onAddDrawStroke={NOOP}
           />
           <span
             ref={cursorRef}
