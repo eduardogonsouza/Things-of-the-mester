@@ -1382,6 +1382,8 @@ export function EditorApp({
   );
   const [brushSize, setBrushSize] = useState(120);
   const [fogShape, setFogShape] = useState<FogShape>("brush");
+  const [multiTokenIds, setMultiTokenIds] = useState<string[]>([]);
+  const [multiObjectIds, setMultiObjectIds] = useState<string[]>([]);
   const [drawColor, setDrawColor] = useState(DRAW_COLORS[0]);
   const [drawSize, setDrawSize] = useState(6);
   const [viewport, setViewport] = useState<Viewport>({
@@ -2129,6 +2131,8 @@ export function EditorApp({
     if (nextTool !== "select") {
       setSelectedTokenId(null);
       setSelectedObjectId(null);
+      setMultiTokenIds([]);
+      setMultiObjectIds([]);
     }
     if (nextTool !== "select") {
       setPanel(null);
@@ -2571,6 +2575,8 @@ export function EditorApp({
       applyChange((document) => projectScene(document, sceneId), false);
       setSelectedTokenId(null);
       setSelectedObjectId(null);
+      setMultiTokenIds([]);
+      setMultiObjectIds([]);
       setPanel(null);
       setTool("select");
       setFitRequest((value) => value + 1);
@@ -3009,6 +3015,81 @@ export function EditorApp({
     },
     [applyChange],
   );
+
+  const clearMultiSelection = useCallback(() => {
+    setMultiTokenIds((current) => (current.length ? [] : current));
+    setMultiObjectIds((current) => (current.length ? [] : current));
+  }, []);
+
+  const selectMarquee = useCallback(
+    (tokenIds: string[], objectIds: string[]) => {
+      setMultiTokenIds(tokenIds);
+      setMultiObjectIds(objectIds);
+      if (tokenIds.length + objectIds.length > 0) {
+        setSelectedTokenId(null);
+        setSelectedObjectId(null);
+      }
+    },
+    [],
+  );
+
+  const moveSelection = useCallback(
+    (
+      moves: Array<{
+        kind: "token" | "object";
+        id: string;
+        x: number;
+        y: number;
+      }>,
+    ) => {
+      if (moves.length === 0) return;
+      const tokenMoves = new Map(
+        moves.filter((m) => m.kind === "token").map((m) => [m.id, m]),
+      );
+      const objectMoves = new Map(
+        moves.filter((m) => m.kind === "object").map((m) => [m.id, m]),
+      );
+
+      applyChange((current) => {
+        const tokens = current.tokens.map((token) => {
+          const move = tokenMoves.get(token.id);
+          return move && (token.x !== move.x || token.y !== move.y)
+            ? { ...token, x: move.x, y: move.y }
+            : token;
+        });
+        const objects = current.objects.map((object) => {
+          const move = objectMoves.get(object.id);
+          return move && (object.x !== move.x || object.y !== move.y)
+            ? { ...object, x: move.x, y: move.y }
+            : object;
+        });
+        if (tokens === current.tokens && objects === current.objects) {
+          return current;
+        }
+        return { ...current, tokens, objects };
+      });
+    },
+    [applyChange],
+  );
+
+  const deleteSelection = useCallback(() => {
+    const tokenSet = new Set(multiTokenIds);
+    const objectSet = new Set(multiObjectIds);
+    const total = tokenSet.size + objectSet.size;
+    if (total === 0) return;
+
+    applyChange((current) => ({
+      ...current,
+      tokens: current.tokens.filter((token) => !tokenSet.has(token.id)),
+      objects: current.objects.filter((object) => !objectSet.has(object.id)),
+    }));
+    setMultiTokenIds([]);
+    setMultiObjectIds([]);
+    showToast(
+      total === 1 ? "1 item excluído." : `${total} itens excluídos.`,
+      "success",
+    );
+  }, [applyChange, multiObjectIds, multiTokenIds, showToast]);
 
   const appendDrawStroke = useCallback(
     (stroke: DrawStroke) => {
@@ -3534,6 +3615,15 @@ export function EditorApp({
 
       if (
         (event.key === "Delete" || event.key === "Backspace") &&
+        multiTokenIds.length + multiObjectIds.length > 0
+      ) {
+        event.preventDefault();
+        deleteSelection();
+        return;
+      }
+
+      if (
+        (event.key === "Delete" || event.key === "Backspace") &&
         (selectedTokenId || selectedObjectId)
       ) {
         event.preventDefault();
@@ -3548,6 +3638,8 @@ export function EditorApp({
       if (event.key === "Escape") {
         setSelectedTokenId(null);
         setSelectedObjectId(null);
+        setMultiTokenIds([]);
+        setMultiObjectIds([]);
         setPanel(null);
         setMoreOpen(false);
         setTool("select");
@@ -3619,9 +3711,12 @@ export function EditorApp({
   }, [
     deleteSelectedObject,
     deleteSelectedToken,
+    deleteSelection,
     duplicateSelectedObject,
     duplicateSelectedToken,
     exportTabletop,
+    multiObjectIds,
+    multiTokenIds,
     patchGrid,
     patchObject,
     patchToken,
@@ -4020,16 +4115,26 @@ export function EditorApp({
             effectPlacementId={positioningEffectId}
             onViewportChange={setViewport}
             onPreviewViewport={previewViewportMove}
+            multiTokenIds={multiTokenIds}
+            multiObjectIds={multiObjectIds}
+            onMarqueeSelect={selectMarquee}
+            onMoveSelection={moveSelection}
             onSelectToken={(tokenId) => {
               setSelectedTokenId(tokenId);
               if (tokenId) {
                 setSelectedObjectId(null);
+                if (!multiTokenIds.includes(tokenId)) {
+                  clearMultiSelection();
+                }
               }
             }}
             onSelectObject={(objectId) => {
               setSelectedObjectId(objectId);
               if (objectId) {
                 setSelectedTokenId(null);
+                if (!multiObjectIds.includes(objectId)) {
+                  clearMultiSelection();
+                }
               }
             }}
             onAddToken={addToken}

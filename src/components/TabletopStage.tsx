@@ -130,6 +130,12 @@ interface TabletopStageProps {
   onInteractionStart?: () => void;
   onInteractionEnd?: () => void;
   onRegisterEntityMover?: (mover: EntityMover | null) => void;
+  multiTokenIds?: string[];
+  multiObjectIds?: string[];
+  onMarqueeSelect?: (tokenIds: string[], objectIds: string[]) => void;
+  onMoveSelection?: (
+    moves: Array<{ kind: "token" | "object"; id: string; x: number; y: number }>,
+  ) => void;
 }
 interface StageSize {
   width: number;
@@ -179,6 +185,7 @@ interface ObjectNodeProps {
   onInteractionStart: () => void;
   onInteractionEnd: () => void;
 }
+const EMPTY_IDS: string[] = [];
 const MIN_ZOOM = 0.15;
 const MAX_ZOOM = 4;
 const MIN_TOKEN_SIZE = 24;
@@ -1154,6 +1161,10 @@ export function TabletopStage({
   onInteractionStart,
   onInteractionEnd,
   onRegisterEntityMover,
+  multiTokenIds = EMPTY_IDS,
+  multiObjectIds = EMPTY_IDS,
+  onMarqueeSelect,
+  onMoveSelection,
 }: TabletopStageProps) {
   const hostRef = useRef<HTMLDivElement | null>(null);
   const pixiInteractionRef = useRef<((active: boolean) => void) | null>(null);
@@ -1224,6 +1235,14 @@ export function TabletopStage({
   const onPreviewObjectRef = useRef(onPreviewObject);
   onPreviewTokenRef.current = onPreviewToken;
   onPreviewObjectRef.current = onPreviewObject;
+  const documentRef = useRef(document);
+  const multiTokenIdsRef = useRef(multiTokenIds);
+  const multiObjectIdsRef = useRef(multiObjectIds);
+  const onMoveSelectionRef = useRef(onMoveSelection);
+  documentRef.current = document;
+  multiTokenIdsRef.current = multiTokenIds;
+  multiObjectIdsRef.current = multiObjectIds;
+  onMoveSelectionRef.current = onMoveSelection;
   const backgroundLayerRef = useRef<Konva.Layer | null>(null);
   const gridLayerRef = useRef<Konva.Layer | null>(null);
   const entitiesLayerRef = useRef<Konva.Layer | null>(null);
@@ -1233,6 +1252,9 @@ export function TabletopStage({
   const fogPreviewLineRef = useRef<Konva.Line | null>(null);
   const fogPreviewRectRef = useRef<Konva.Rect | null>(null);
   const fogPreviewEllipseRef = useRef<Konva.Ellipse | null>(null);
+  const marqueeRectRef = useRef<Konva.Rect | null>(null);
+  const marqueeRef = useRef<{ start: Point; end: Point } | null>(null);
+  const groupBoxRef = useRef<Konva.Rect | null>(null);
   const drawingsLayerRef = useRef<Konva.Layer | null>(null);
   const drawPreviewLineRef = useRef<Konva.Line | null>(null);
   const measurementLayerRef = useRef<Konva.Layer | null>(null);
@@ -1537,6 +1559,48 @@ export function TabletopStage({
     },
     [],
   );
+  const applyMarqueePreview = useCallback(
+    (box: { start: Point; end: Point } | null) => {
+      const rect = marqueeRectRef.current;
+      if (!rect) return;
+      if (!box) {
+        rect.visible(false);
+      } else {
+        const bounds = boundsFromPoints([box.start, box.end]);
+        rect.setAttrs({ ...bounds, visible: true });
+      }
+      selectionLayerRef.current?.batchDraw();
+    },
+    [],
+  );
+
+  const selectionBounds = useMemo(() => {
+    const tokenSet = new Set(multiTokenIds);
+    const objectSet = new Set(multiObjectIds);
+    let minX = Infinity;
+    let minY = Infinity;
+    let maxX = -Infinity;
+    let maxY = -Infinity;
+
+    for (const token of document.tokens) {
+      if (!tokenSet.has(token.id)) continue;
+      const half = token.size / 2;
+      minX = Math.min(minX, token.x - half);
+      minY = Math.min(minY, token.y - half);
+      maxX = Math.max(maxX, token.x + half);
+      maxY = Math.max(maxY, token.y + half);
+    }
+    for (const object of document.objects) {
+      if (!objectSet.has(object.id)) continue;
+      minX = Math.min(minX, object.x - object.width / 2);
+      minY = Math.min(minY, object.y - object.height / 2);
+      maxX = Math.max(maxX, object.x + object.width / 2);
+      maxY = Math.max(maxY, object.y + object.height / 2);
+    }
+    if (minX === Infinity) return null;
+    return { x: minX, y: minY, width: maxX - minX, height: maxY - minY };
+  }, [document.objects, document.tokens, multiObjectIds, multiTokenIds]);
+
   const applyDrawPreview = useCallback(
     (stroke: DrawStroke | null, flatPoints?: number[]) => {
       const line = drawPreviewLineRef.current;
@@ -2156,6 +2220,11 @@ export function TabletopStage({
       if (tool === "select" && !presentation && selectedBackground) {
         onSelectToken(null);
         onSelectObject(null);
+        if (!event.evt.shiftKey) {
+          onMarqueeSelect?.([], []);
+        }
+        marqueeRef.current = { start: point, end: point };
+        applyMarqueePreview(marqueeRef.current);
       }
     },
     [
@@ -2167,10 +2236,12 @@ export function TabletopStage({
       onPlaceEffect,
       applyFogPreview,
       applyDrawPreview,
+      applyMarqueePreview,
       applyMeasurementPreview,
       beginGesture,
       drawColor,
       drawSize,
+      onMarqueeSelect,
       onDrawPreviewChange,
       onFogPreviewChange,
       onMeasurementChange,
@@ -2212,6 +2283,16 @@ export function TabletopStage({
         measurementRef.current = nextMeasurement;
         applyMeasurementPreview(nextMeasurement);
         onMeasurementChange?.(nextMeasurement);
+        return;
+      }
+      if (marqueeRef.current) {
+        const marqueePoint = pointerInWorld();
+        if (!marqueePoint) {
+          return;
+        }
+        event.evt.preventDefault();
+        marqueeRef.current = { ...marqueeRef.current, end: marqueePoint };
+        applyMarqueePreview(marqueeRef.current);
         return;
       }
       if (penDrawingRef.current) {
@@ -2306,6 +2387,7 @@ export function TabletopStage({
       document.world.width,
       applyFogPreview,
       applyDrawPreview,
+      applyMarqueePreview,
       applyMeasurementPreview,
       onDrawPreviewChange,
       onFogPreviewChange,
@@ -2319,6 +2401,49 @@ export function TabletopStage({
       rightPanRef.current = null;
       setRightPanning(false);
       commitViewport();
+      return;
+    }
+    if (marqueeRef.current) {
+      const box = marqueeRef.current;
+      marqueeRef.current = null;
+      applyMarqueePreview(null);
+      const bounds = boundsFromPoints([box.start, box.end]);
+      if (bounds.width >= 4 && bounds.height >= 4) {
+        const right = bounds.x + bounds.width;
+        const bottom = bounds.y + bounds.height;
+        const overlaps = (
+          cx: number,
+          cy: number,
+          halfW: number,
+          halfH: number,
+        ) =>
+          cx + halfW >= bounds.x &&
+          cx - halfW <= right &&
+          cy + halfH >= bounds.y &&
+          cy - halfH <= bottom;
+
+        const tokenIds = document.tokens
+          .filter(
+            (token) =>
+              !token.locked &&
+              overlaps(token.x, token.y, token.size / 2, token.size / 2),
+          )
+          .map((token) => token.id);
+        const objectIds = document.objects
+          .filter(
+            (object) =>
+              !object.locked &&
+              overlaps(
+                object.x,
+                object.y,
+                object.width / 2,
+                object.height / 2,
+              ),
+          )
+          .map((object) => object.id);
+        onMarqueeSelect?.(tokenIds, objectIds);
+      }
+      endGesture();
       return;
     }
     if (measuringRef.current) {
@@ -2397,7 +2522,11 @@ export function TabletopStage({
     document.world.width,
     applyFogPreview,
     applyDrawPreview,
+    applyMarqueePreview,
+    document.objects,
+    document.tokens,
     endGesture,
+    onMarqueeSelect,
     onAddDrawStroke,
     onAddFogStroke,
     onDrawPreviewChange,
@@ -2627,15 +2756,95 @@ export function TabletopStage({
     },
     [],
   );
+  // Durante o arraste o documento nao muda -- o branch adia o commit --, entao a
+  // posicao em document.* continua sendo a de antes do gesto. O deslocamento do
+  // grupo e sempre medido contra ela, sem precisar guardar origens em ref.
+  const dragSelectionWith = useCallback(
+    (
+      anchorKind: "token" | "object",
+      anchorId: string,
+      position: Pick<TokenEntity, "x" | "y">,
+      final: boolean,
+    ): boolean => {
+      const tokenSet = new Set(multiTokenIdsRef.current);
+      const objectSet = new Set(multiObjectIdsRef.current);
+      const inSelection =
+        anchorKind === "token" ? tokenSet.has(anchorId) : objectSet.has(anchorId);
+      if (!inSelection || tokenSet.size + objectSet.size < 2) {
+        return false;
+      }
+
+      const current = documentRef.current;
+      const anchor =
+        anchorKind === "token"
+          ? current.tokens.find((token) => token.id === anchorId)
+          : current.objects.find((object) => object.id === anchorId);
+      if (!anchor) return false;
+
+      const deltaX = position.x - anchor.x;
+      const deltaY = position.y - anchor.y;
+      const moves: Array<{
+        kind: "token" | "object";
+        id: string;
+        x: number;
+        y: number;
+      }> = [];
+
+      for (const token of current.tokens) {
+        if (!tokenSet.has(token.id) || token.locked) continue;
+        const half = token.size / 2;
+        const x =
+          token.id === anchorId
+            ? position.x
+            : clamp(token.x + deltaX, half, current.world.width - half);
+        const y =
+          token.id === anchorId
+            ? position.y
+            : clamp(token.y + deltaY, half, current.world.height - half);
+        if (token.id !== anchorId) {
+          tokenNodesRef.current.get(token.id)?.position({ x, y });
+        }
+        moves.push({ kind: "token", id: token.id, x, y });
+        onPreviewTokenRef.current?.(token.id, { x, y }, final);
+      }
+      for (const object of current.objects) {
+        if (!objectSet.has(object.id) || object.locked) continue;
+        const x =
+          object.id === anchorId
+            ? position.x
+            : clamp(object.x + deltaX, 0, current.world.width);
+        const y =
+          object.id === anchorId
+            ? position.y
+            : clamp(object.y + deltaY, 0, current.world.height);
+        if (object.id !== anchorId) {
+          objectNodesRef.current.get(object.id)?.position({ x, y });
+        }
+        moves.push({ kind: "object", id: object.id, x, y });
+        onPreviewObjectRef.current?.(object.id, { x, y }, final);
+      }
+
+      entitiesLayerRef.current?.batchDraw();
+      interactionLayerRef.current?.batchDraw();
+      if (final) {
+        onMoveSelectionRef.current?.(moves);
+      }
+      return true;
+    },
+    [],
+  );
   const handleTokenPreview = useCallback(
     (
       tokenId: string,
       position: Pick<TokenEntity, "x" | "y">,
       final?: boolean,
     ) => {
+      if (dragSelectionWith("token", tokenId, position, final === true)) {
+        return;
+      }
       onPreviewTokenRef.current?.(tokenId, position, final);
     },
-    [],
+    [dragSelectionWith],
   );
   const handleObjectPreview = useCallback(
     (
@@ -2643,9 +2852,12 @@ export function TabletopStage({
       position: Pick<ObjectEntity, "x" | "y">,
       final?: boolean,
     ) => {
+      if (dragSelectionWith("object", objectId, position, final === true)) {
+        return;
+      }
       onPreviewObjectRef.current?.(objectId, position, final);
     },
-    [],
+    [dragSelectionWith],
   );
   const renderStackEntry = (entry: (typeof renderedStackEntries)[number]) => {
     if (entry.kind === "token") {
@@ -2876,6 +3088,30 @@ export function TabletopStage({
             listening={!presentation}
             hitGraphEnabled={!presentation}
           >
+            <Rect
+              ref={groupBoxRef}
+              x={selectionBounds ? selectionBounds.x - 6 : 0}
+              y={selectionBounds ? selectionBounds.y - 6 : 0}
+              width={selectionBounds ? selectionBounds.width + 12 : 0}
+              height={selectionBounds ? selectionBounds.height + 12 : 0}
+              visible={Boolean(selectionBounds) && !presentation}
+              stroke="#93a0f5"
+              strokeWidth={2 / viewport.scale}
+              dash={[8 / viewport.scale, 5 / viewport.scale]}
+              fill="rgba(147, 160, 245, 0.07)"
+              listening={false}
+              perfectDrawEnabled={false}
+            />
+            <Rect
+              ref={marqueeRectRef}
+              visible={false}
+              stroke="#93a0f5"
+              strokeWidth={1.5 / viewport.scale}
+              dash={[6 / viewport.scale, 4 / viewport.scale]}
+              fill="rgba(147, 160, 245, 0.13)"
+              listening={false}
+              perfectDrawEnabled={false}
+            />
             {!presentation ? (
               <>
                 <Transformer
