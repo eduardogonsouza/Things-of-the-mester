@@ -2789,6 +2789,16 @@ export function TabletopStage({
         x: number;
         y: number;
       }> = [];
+      let minX = Infinity;
+      let minY = Infinity;
+      let maxX = -Infinity;
+      let maxY = -Infinity;
+      const grow = (cx: number, cy: number, halfW: number, halfH: number) => {
+        minX = Math.min(minX, cx - halfW);
+        minY = Math.min(minY, cy - halfH);
+        maxX = Math.max(maxX, cx + halfW);
+        maxY = Math.max(maxY, cy + halfH);
+      };
 
       for (const token of current.tokens) {
         if (!tokenSet.has(token.id) || token.locked) continue;
@@ -2804,6 +2814,7 @@ export function TabletopStage({
         if (token.id !== anchorId) {
           tokenNodesRef.current.get(token.id)?.position({ x, y });
         }
+        grow(x, y, half, half);
         moves.push({ kind: "token", id: token.id, x, y });
         onPreviewTokenRef.current?.(token.id, { x, y }, final);
       }
@@ -2820,12 +2831,24 @@ export function TabletopStage({
         if (object.id !== anchorId) {
           objectNodesRef.current.get(object.id)?.position({ x, y });
         }
+        grow(x, y, object.width / 2, object.height / 2);
         moves.push({ kind: "object", id: object.id, x, y });
         onPreviewObjectRef.current?.(object.id, { x, y }, final);
       }
 
+      const box = groupBoxRef.current;
+      if (box && minX !== Infinity) {
+        box.setAttrs({
+          x: minX - 6,
+          y: minY - 6,
+          width: maxX - minX + 12,
+          height: maxY - minY + 12,
+        });
+      }
+
       entitiesLayerRef.current?.batchDraw();
       interactionLayerRef.current?.batchDraw();
+      selectionLayerRef.current?.batchDraw();
       if (final) {
         onMoveSelectionRef.current?.(moves);
       }

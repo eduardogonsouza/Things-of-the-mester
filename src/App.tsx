@@ -1468,9 +1468,13 @@ export function EditorApp({
   const liveStateSentAtRef = useRef(0);
   const liveStateDeltaCoveredRef = useRef(false);
   const tokenMoveFrameRef = useRef<number | null>(null);
-  const pendingTokenMoveRef = useRef<LiveTokenMoveMessage | null>(null);
+  const pendingTokenMovesRef = useRef<Map<string, LiveTokenMoveMessage>>(
+    new Map(),
+  );
   const objectMoveFrameRef = useRef<number | null>(null);
-  const pendingObjectMoveRef = useRef<LiveObjectMoveMessage | null>(null);
+  const pendingObjectMovesRef = useRef<Map<string, LiveObjectMoveMessage>>(
+    new Map(),
+  );
   const viewportMoveFrameRef = useRef<number | null>(null);
   const pendingViewportMoveRef = useRef<LiveViewportMessage | null>(null);
   const playerPointerRef = useRef<Point | null>(null);
@@ -1606,8 +1610,8 @@ export function EditorApp({
         window.clearTimeout(liveStateTimerRef.current);
         liveStateTimerRef.current = null;
       }
-      pendingTokenMoveRef.current = null;
-      pendingObjectMoveRef.current = null;
+      pendingTokenMovesRef.current.clear();
+      pendingObjectMovesRef.current.clear();
       pendingViewportMoveRef.current = null;
       pendingSaveRef.current = null;
       editorActiveRef.current = false;
@@ -2206,7 +2210,7 @@ export function EditorApp({
       }
 
       liveSequenceRef.current += 1;
-      pendingTokenMoveRef.current = {
+      const message: LiveTokenMoveMessage = {
         type: "token-move",
         tokenId,
         x: position.x,
@@ -2220,12 +2224,13 @@ export function EditorApp({
         if (tokenMoveFrameRef.current !== null) {
           window.cancelAnimationFrame(tokenMoveFrameRef.current);
           tokenMoveFrameRef.current = null;
+          pendingTokenMovesRef.current.clear();
         }
-        const message = pendingTokenMoveRef.current;
-        pendingTokenMoveRef.current = null;
         liveChannelRef.current?.postMessage(message);
         return;
       }
+
+      pendingTokenMovesRef.current.set(tokenId, message);
 
       if (tokenMoveFrameRef.current !== null) {
         return;
@@ -2233,11 +2238,14 @@ export function EditorApp({
 
       tokenMoveFrameRef.current = window.requestAnimationFrame(() => {
         tokenMoveFrameRef.current = null;
-        const message = pendingTokenMoveRef.current;
-        pendingTokenMoveRef.current = null;
-        if (message && liveChannelRef.current) {
-          liveChannelRef.current.postMessage(message);
+        const channel = liveChannelRef.current;
+        const pending = pendingTokenMovesRef.current;
+        if (channel) {
+          for (const pendingMessage of pending.values()) {
+            channel.postMessage(pendingMessage);
+          }
         }
+        pending.clear();
       });
     },
     [hasLiveConsumer],
@@ -2296,7 +2304,7 @@ export function EditorApp({
       }
 
       liveSequenceRef.current += 1;
-      pendingObjectMoveRef.current = {
+      const message: LiveObjectMoveMessage = {
         type: "object-move",
         objectId,
         x: position.x,
@@ -2310,12 +2318,13 @@ export function EditorApp({
         if (objectMoveFrameRef.current !== null) {
           window.cancelAnimationFrame(objectMoveFrameRef.current);
           objectMoveFrameRef.current = null;
+          pendingObjectMovesRef.current.clear();
         }
-        const message = pendingObjectMoveRef.current;
-        pendingObjectMoveRef.current = null;
         liveChannelRef.current?.postMessage(message);
         return;
       }
+
+      pendingObjectMovesRef.current.set(objectId, message);
 
       if (objectMoveFrameRef.current !== null) {
         return;
@@ -2323,11 +2332,14 @@ export function EditorApp({
 
       objectMoveFrameRef.current = window.requestAnimationFrame(() => {
         objectMoveFrameRef.current = null;
-        const message = pendingObjectMoveRef.current;
-        pendingObjectMoveRef.current = null;
-        if (message && liveChannelRef.current) {
-          liveChannelRef.current.postMessage(message);
+        const channel = liveChannelRef.current;
+        const pending = pendingObjectMovesRef.current;
+        if (channel) {
+          for (const pendingMessage of pending.values()) {
+            channel.postMessage(pendingMessage);
+          }
         }
+        pending.clear();
       });
     },
     [hasLiveConsumer],
