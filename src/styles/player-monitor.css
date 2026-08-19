@@ -224,7 +224,3 @@
   -webkit-backdrop-filter: none;
   transition: none;
 }
-
-.stage-host.is-interacting .pixi-effects-overlay canvas {
-  image-rendering: auto;
-}

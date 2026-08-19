@@ -2,7 +2,7 @@
 
 ## 1. Visão técnica
 
-O projeto é uma aplicação de página única escrita em React 19 e TypeScript. Vite fornece o servidor de desenvolvimento e a compilação. A interface reutilizável utiliza shadcn/ui sobre Base UI e Tailwind CSS. A mesa interativa é desenhada em Canvas por Konva e `react-konva`; um segundo Canvas transparente, gerenciado por PixiJS, desenha os efeitos visuais. O catálogo extenso da biblioteca usa `@tanstack/react-virtual`.
+O projeto é uma aplicação de página única escrita em React 19 e TypeScript. Vite fornece o servidor de desenvolvimento e a compilação. A interface reutilizável utiliza shadcn/ui sobre Base UI e Tailwind CSS. A mesa interativa é desenhada em Canvas por Konva e `react-konva`. O catálogo extenso da biblioteca usa `@tanstack/react-virtual`.
 
 Não existe camada de servidor. Modelo, interface, persistência e sincronização local são executados no navegador.
 
@@ -36,10 +36,6 @@ O componente `EditorApp` concentra o estado da mesa e aplica alterações imutá
 | `src/App.tsx` | Estado do editor, histórico, comandos, painéis, arquivos, cenas, tokens e objetos. |
 | `src/PlayerView.tsx` | Visualização restrita dos jogadores e recepção das atualizações locais. |
 | `src/components/TabletopStage.tsx` | Renderização Canvas, transformação do viewport, tokens, objetos, grade, névoa e medições. |
-| `src/components/PixiEffectsOverlay.tsx` | Canvas PixiJS transparente, sincronização do viewport e ciclo dos renderizadores de efeitos. |
-| `src/components/EffectsPanel.tsx` | Inclusão, configuração, posicionamento e remoção dos efeitos da cena ativa. |
-| `src/effects/*` | Fábrica e renderizadores animados dos 16 tipos de efeito visual. |
-| `src/hooks/usePixiApp.ts` | Inicialização, redimensionamento e descarte seguro da aplicação PixiJS. |
 | `src/components/TokenLibraryPanel.tsx` | Catálogo virtualizado, pesquisa e edição dos modelos reutilizáveis de token. |
 | `src/components/ObjectLibraryPanel.tsx` | Catálogo, pesquisa, edição e colocação das definições reutilizáveis de objeto. |
 | `src/components/ObjectInspector.tsx` | Aparência, dimensões, posição, ordem compartilhada e visibilidade da instância selecionada. |
@@ -88,38 +84,9 @@ A ferramenta **Caneta** grava traços livres (`DrawStroke`) com cor e espessura 
 
 Cada instância de objeto referencia uma definição em `objectLibrary`. A definição mantém a imagem uma única vez; a instância conserva posição, dimensões, rotação, opacidade, espelhamento, visibilidade, bloqueio e ordem visual. Essa separação evita duplicar a mesma Data URL quando o mestre espalha várias cópias de um elemento pela cena.
 
-### 5.1 Camada de efeitos PixiJS
-
-`TabletopStage` mantém o Canvas Konva no nível visual 1 e monta `PixiEffectsOverlay` no nível 2. O overlay cobre a mesma área, tem fundo transparente e usa `pointer-events: none`; clique, arraste, roda, toque e pinça continuam sendo processados exclusivamente pelo Konva.
-
 `useLoadedImage` mantém um cache com contagem de referências, de modo que mapa, objetos e tokens com a mesma fonte compartilhem a imagem decodificada enquanto estiverem montados. Para GIFs, `useRenderableImage` mantém uma única reprodução por fonte: usa a decodificação incremental nativa por WebCodecs quando disponível e um fallback compartilhado com orçamento de memória nos demais navegadores. Os quadros deixam de ser descomprimidos integralmente e repetidos dentro do heap JavaScript para cada instância ou prévia.
 
-O overlay contém um `Container` de mundo. A posição e a escala desse container recebem os mesmos valores `{x, y, scale}` do viewport Konva, de modo que efeitos localizados permanecem presos às coordenadas da cena durante pan e zoom. O próprio elemento do overlay recorta o conteúdo que sair da área visível.
-
-Cada efeito habilitado cria um container especializado:
-
-- `rain`: linhas inclinadas que caem e são recicladas;
-- `snow`: círculos com queda lenta e oscilação senoidal;
-- `fire`: brasas ascendentes locais ou distribuídas na base;
-- `smoke`: círculos grandes com blur e deriva orgânica;
-- `sparkle`: pontos pulsantes com composição aditiva;
-- `light`: círculos concêntricos com composição aditiva e flicker.
-- `embers`: faíscas leves que sobem e deixam pequenos rastros;
-- `fireflies`: luzes errantes com movimento orgânico e pulso irregular;
-- `dust`: partículas suspensas com deriva lenta;
-- `leaves`: folhas geométricas que caem, giram e oscilam;
-- `bubbles`: círculos ascendentes com reflexo interno;
-- `lightning`: descargas ramificadas, intermitentes e aleatórias;
-- `aurora`: faixas celestes ondulantes com composição aditiva;
-- `portal`: anéis segmentados, núcleo pulsante e partículas orbitais;
-- `ripple`: ondas circulares que se expandem e desaparecem;
-- `bats`: silhuetas com asas animadas em movimento de enxame.
-
-O ticker da aplicação chama `updateEffects` a cada quadro. Cada renderizador mantém partículas em estruturas simples e redesenha um único `Graphics`, reduzindo o número de objetos Pixi. A densidade cai automaticamente em telas estreitas, ponteiro por toque ou CPUs com poucos núcleos.
-
-`usePixiApp` inicializa o renderer WebGL de forma assíncrona, limita a densidade a 2×, redimensiona sem recriar a aplicação e destrói Canvas, stage e recursos ao desmontar. Se a inicialização falhar, a mesa Konva permanece funcional sem o overlay.
-
-### 5.2 Virtualização da biblioteca
+### 5.1 Virtualização da biblioteca
 
 A biblioteca aceita até 1.000 itens. O catálogo divide os itens filtrados em linhas responsivas e entrega essas linhas ao TanStack Virtual. Somente as linhas visíveis e três linhas de `overscan` em cada direção são montadas no DOM. Cada linha usa uma chave derivada do identificador persistente do primeiro item e é medida após a renderização, permitindo que mudanças responsivas de altura permaneçam corretas.
 
@@ -168,6 +135,6 @@ Essa validação protege o funcionamento do editor, mas não substitui controle 
 
 ## 9. Compilação
 
-O TypeScript usa modo estrito, alvo ES2022, resolução de módulos para bundlers e emissão desativada. O Vite produz blocos manuais separados para React, para o Canvas interativo (`konva` e `react-konva`) e para a camada de efeitos (`pixi.js` e pacotes `@pixi`).
+O TypeScript usa modo estrito, alvo ES2022, resolução de módulos para bundlers e emissão desativada. O Vite produz blocos manuais separados para React e para o Canvas interativo (`konva` e `react-konva`).
 
 O servidor de desenvolvimento usa a porta 5173; a pré-visualização usa a porta 4173. Ambos escutam em `0.0.0.0`.

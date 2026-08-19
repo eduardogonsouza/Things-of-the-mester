@@ -491,15 +491,6 @@ export function SwordsIcon(props: IconProps) {
   );
 }
 
-export function NotesIcon(props: IconProps) {
-  return (
-    <IconBase {...props}>
-      <path d="M4 19.5v-15A2.5 2.5 0 0 1 6.5 2H19a1 1 0 0 1 1 1v18a1 1 0 0 1-1 1H6.5a2.5 2.5 0 0 1-2.5-2.5Z" />
-      <path d="M8 7h8M8 11h8M8 15h5" />
-    </IconBase>
-  );
-}
-
 export function CommandIcon(props: IconProps) {
   return (
     <IconBase {...props}>

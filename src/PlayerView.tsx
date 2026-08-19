@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { Button } from "@/components/ui/button";
+import { ConditionBadgesList } from "./components/ConditionBadges";
 import { CloseIcon, ExpandIcon } from "./components/Icons";
 import {
   TabletopStage,
@@ -8,6 +9,7 @@ import {
 } from "./components/TabletopStage";
 import {
   createLiveSyncChannel,
+  type LiveDiceRollMessage,
   type LiveMeasurementOverlay,
   type LiveObjectMoveMessage,
   type LivePlayerPointerMessage,
@@ -167,6 +169,40 @@ function readViewportMessage(message: unknown): LiveViewportMessage | null {
   };
 }
 
+function readDiceRollMessage(message: unknown): LiveDiceRollMessage | null {
+  if (
+    typeof message !== "object" ||
+    message === null ||
+    !("type" in message) ||
+    message.type !== "dice-roll" ||
+    !("id" in message) ||
+    typeof message.id !== "string" ||
+    !("die" in message) ||
+    typeof message.die !== "string" ||
+    !("count" in message) ||
+    typeof message.count !== "number" ||
+    !("modifier" in message) ||
+    typeof message.modifier !== "number" ||
+    !("rolls" in message) ||
+    !Array.isArray(message.rolls) ||
+    !message.rolls.every((value) => typeof value === "number") ||
+    !("total" in message) ||
+    typeof message.total !== "number"
+  ) {
+    return null;
+  }
+
+  return {
+    type: "dice-roll",
+    id: message.id,
+    die: message.die,
+    count: message.count,
+    modifier: message.modifier,
+    rolls: message.rolls as number[],
+    total: message.total,
+  };
+}
+
 function newerDocument(
   current: TabletopDocument | null,
   candidate: TabletopDocument,
@@ -211,6 +247,7 @@ export function PlayerView({ store = localTabletopStore }: PlayerViewProps = {})
   );
   const [drawPreviewOverlay, setDrawPreviewOverlay] =
     useState<DrawStroke | null>(null);
+  const [diceRolls, setDiceRolls] = useState<LiveDiceRollMessage[]>([]);
   const [performanceMode] = usePerformanceMode();
   const [viewport, setViewport] = useState<Viewport>({
     x: 0,
@@ -393,6 +430,35 @@ export function PlayerView({ store = localTabletopStore }: PlayerViewProps = {})
     lastSequenceRef.current = 0;
   }, []);
 
+  const diceRollTimersRef = useRef(new Map<string, number>());
+
+  const dismissDiceRoll = useCallback((id: string) => {
+    setDiceRolls((prev) => prev.filter((roll) => roll.id !== id));
+    const timer = diceRollTimersRef.current.get(id);
+    if (timer !== undefined) {
+      window.clearTimeout(timer);
+      diceRollTimersRef.current.delete(id);
+    }
+  }, []);
+
+  const pushDiceRoll = useCallback((roll: LiveDiceRollMessage) => {
+    setDiceRolls((prev) => [roll, ...prev].slice(0, 4));
+    const timer = window.setTimeout(() => {
+      diceRollTimersRef.current.delete(roll.id);
+      setDiceRolls((prev) => prev.filter((item) => item.id !== roll.id));
+    }, 6_000);
+    diceRollTimersRef.current.set(roll.id, timer);
+  }, []);
+
+  useEffect(
+    () => () => {
+      for (const timer of diceRollTimersRef.current.values()) {
+        window.clearTimeout(timer);
+      }
+    },
+    [],
+  );
+
   const publishPlayerPointer = useCallback((point: Point | null) => {
     pendingPointerRef.current = point;
     if (pointerFrameRef.current !== null) {
@@ -491,6 +557,12 @@ export function PlayerView({ store = localTabletopStore }: PlayerViewProps = {})
           return;
         }
 
+        const diceRoll = readDiceRollMessage(event.data);
+        if (diceRoll !== null) {
+          pushDiceRoll(diceRoll);
+          return;
+        }
+
         const rawDocument = readStateDocument(event.data);
         if (!active) {
           return;
@@ -562,7 +634,7 @@ export function PlayerView({ store = localTabletopStore }: PlayerViewProps = {})
       }
       channelRef.current = null;
     };
-  }, [store]);
+  }, [store, pushDiceRoll]);
 
   useEffect(() => {
     const channel = channelRef.current;
@@ -654,10 +726,73 @@ export function PlayerView({ store = localTabletopStore }: PlayerViewProps = {})
         </Button>
       </div>
 
+      {tabletop && tabletop.initiative.combatants.length > 0 ? (
+        <div className="player-initiative" role="status">
+          <div className="player-initiative-header">
+            <span>ORDEM DE COMBATE</span>
+            <span className="player-initiative-round">
+              Rodada {tabletop.initiative.round}
+            </span>
+          </div>
+          <ol className="player-initiative-list">
+            {tabletop.initiative.combatants.map((combatant, index) => {
+              const isCurrentTurn =
+                index === tabletop.initiative.currentTurnIndex;
+              return (
+                <li
+                  key={combatant.id}
+                  className={`player-initiative-item${
+                    isCurrentTurn ? " is-active-turn" : ""
+                  }`}
+                >
+                  <span
+                    className="player-initiative-dot"
+                    style={{ backgroundColor: combatant.color ?? "#7a8698" }}
+                  />
+                  <span className="player-initiative-name">
+                    {combatant.name}
+                  </span>
+                  {combatant.hp && (
+                    <span className="player-initiative-hp">
+                      {combatant.hp.current}/{combatant.hp.max}
+                    </span>
+                  )}
+                  {combatant.conditions && combatant.conditions.length > 0 && (
+                    <ConditionBadgesList conditions={combatant.conditions} />
+                  )}
+                </li>
+              );
+            })}
+          </ol>
+        </div>
+      ) : null}
+
+      {diceRolls.length > 0 && (
+        <div className="player-dice-rolls">
+          {diceRolls.map((roll) => (
+            <button
+              key={roll.id}
+              type="button"
+              className="player-dice-roll"
+              onClick={() => dismissDiceRoll(roll.id)}
+              title="Dispensar"
+            >
+              <span className="player-dice-roll-label">
+                {roll.count > 1 ? roll.count : ""}
+                {roll.die.toUpperCase()}
+                {roll.modifier !== 0
+                  ? ` ${roll.modifier > 0 ? "+" : ""}${roll.modifier}`
+                  : ""}
+              </span>
+              <span className="player-dice-roll-total">{roll.total}</span>
+            </button>
+          ))}
+        </div>
+      )}
+
       {tabletop ? (
         <TabletopStage
           document={tabletop}
-          effects={tabletop.effects}
           animationFps={performanceMode ? 24 : 60}
           performanceMode={performanceMode}
           measurementOverlay={measurementOverlay}

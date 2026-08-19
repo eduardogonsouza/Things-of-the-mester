@@ -177,18 +177,6 @@ export function CommandPalette({
         },
       },
       {
-        id: "panel-effects",
-        category: "Painéis",
-        label: "Abrir Efeitos Climáticos",
-        sublabel: "Chuva, neve, fogo, névoa e partículas",
-        icon: "✨",
-        shortcut: "E",
-        perform: () => {
-          onTogglePanel("effects");
-          onClose();
-        },
-      },
-      {
         id: "panel-layers",
         category: "Painéis",
         label: "Abrir Camadas (Layers)",
@@ -221,18 +209,6 @@ export function CommandPalette({
         shortcut: "I",
         perform: () => {
           onTogglePanel("initiative");
-          onClose();
-        },
-      },
-      {
-        id: "panel-notes",
-        category: "Painéis",
-        label: "Abrir Anotações do Mestre",
-        sublabel: "Segredos e notas da cena",
-        icon: "📝",
-        shortcut: "N",
-        perform: () => {
-          onTogglePanel("notes");
           onClose();
         },
       },

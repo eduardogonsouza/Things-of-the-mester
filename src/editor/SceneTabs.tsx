@@ -6,6 +6,7 @@ import {
   CloseIcon,
   DuplicateIcon,
   EyeIcon,
+  PencilIcon,
   PlusIcon,
 } from "../components/Icons";
 
@@ -115,10 +116,27 @@ export function SceneTabs({
                   }}
                 />
               ) : (
-                <span className="scene-tab-name">
+                <span
+                  className="scene-tab-name"
+                  onClick={() => onSwitch(scene.id)}
+                  onDoubleClick={() => setEditingId(scene.id)}
+                >
                   {scene.name || fallbackName}
                 </span>
               )}
+              {!editing ? (
+                <Button
+                  type="button"
+                  variant="ghost"
+                  size="icon-xs"
+                  className="scene-tab-button"
+                  aria-label={`Renomear ${scene.name || fallbackName}`}
+                  title="Renomear cena"
+                  onClick={() => setEditingId(scene.id)}
+                >
+                  <PencilIcon size={13} />
+                </Button>
+              ) : null}
               <Button
                 type="button"
                 variant="ghost"

@@ -46,7 +46,7 @@ export function InitiativeTracker({
           id: `c-token-${t.id}`,
           tokenId: t.id,
           name: t.name || "Token",
-          score: Math.floor(Math.random() * 20) + 1,
+          score: 10,
           conditions: t.conditions || [],
           hp: t.hp,
           color: t.color,
@@ -60,19 +60,6 @@ export function InitiativeTracker({
         currentTurnIndex: 0,
       };
     });
-  };
-
-  const rollAllInitiative = () => {
-    onStateChange((prev) => ({
-      ...prev,
-      combatants: prev.combatants
-        .map((c) => ({
-          ...c,
-          score: Math.floor(Math.random() * 20) + 1,
-        }))
-        .sort((a, b) => b.score - a.score),
-      currentTurnIndex: 0,
-    }));
   };
 
   const nextTurn = () => {
@@ -205,17 +192,6 @@ export function InitiativeTracker({
         >
           <TokenIcon size={14} />
           Importar Tokens
-        </Button>
-        <Button
-          type="button"
-          variant="outline"
-          size="xs"
-          onClick={rollAllInitiative}
-          disabled={combatants.length === 0}
-          className="text-[11px]"
-          title="Rolar d20 de iniciativa para todos"
-        >
-          🎲 Rolar Todos
         </Button>
         {combatants.length > 0 && (
           <Button

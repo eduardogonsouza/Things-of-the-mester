@@ -120,25 +120,6 @@ const TARGETS = {
 const ANIMATED_GIF_DATA_URL =
   "data:image/gif;base64,R0lGODlhAQABAIAAAAAAAP///yH/C05FVFNDQVBFMi4wAwEAAAAh+QQACgAAACwAAAAAAQABAAACAkQBACH5BAAKAAAALAAAAAABAAEAAAICTAEAOw==";
 
-const EFFECT_TYPES = [
-  "fire",
-  "rain",
-  "snow",
-  "smoke",
-  "sparkle",
-  "light",
-  "embers",
-  "fireflies",
-  "dust",
-  "leaves",
-  "bubbles",
-  "lightning",
-  "aurora",
-  "portal",
-  "ripple",
-  "bats",
-];
-
 const rasterFixtureCache = new Map();
 let crcTable;
 
@@ -242,20 +223,6 @@ const fixtures = [
     extended: true,
     gestures: ["drag-selected-token", "wheel-burst"],
     apply: (document) => withGifTokens(document, 20),
-  },
-  {
-    name: "effects-1",
-    description: "1 efeito Pixi ativo",
-    extended: true,
-    gestures: ["drag-selected-token", "wheel-burst"],
-    apply: (document) => withEffects(withTokens(document, 1), 1),
-  },
-  {
-    name: "effects-20",
-    description: "20 efeitos Pixi ativos — limite do modelo",
-    extended: true,
-    gestures: ["drag-selected-token", "wheel-burst"],
-    apply: (document) => withEffects(withTokens(document, 1), 20),
   },
   {
     name: "map-4k",
@@ -404,7 +371,6 @@ function withScenes(document, sceneCount) {
     objects: document.objects,
     tokens: document.tokens,
     fog: document.fog,
-    effects: document.effects,
   };
   const extras = Array.from({ length: sceneCount - 1 }, (_, index) => ({
     ...activeScene,
@@ -426,23 +392,6 @@ function withGifTokens(document, count) {
     frame: "none",
   }));
   return withProjection(seeded, { tokens });
-}
-
-function withEffects(document, count) {
-  const effects = Array.from({ length: count }, (_, index) => ({
-    id: `perf-effect-${index}`,
-    type: EFFECT_TYPES[index % EFFECT_TYPES.length],
-    enabled: true,
-    intensity: 1,
-    opacity: 0.85,
-    color: index % 2 === 0 ? "#a8c8e8" : "#ff6b35",
-    position:
-      index % 3 === 0
-        ? { x: 200 + ((index * 71) % 1_200), y: 150 + ((index * 43) % 700) }
-        : null,
-    radius: 180,
-  }));
-  return withProjection(document, { effects });
 }
 
 function withRasterBackground(document, dimension) {

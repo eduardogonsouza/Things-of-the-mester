@@ -15,9 +15,7 @@ import {
 import Konva from "konva";
 import type { KonvaEventObject } from "konva/lib/Node";
 import {
-  lazy,
   memo,
-  Suspense,
   useCallback,
   useEffect,
   useLayoutEffect,
@@ -37,7 +35,6 @@ import {
   type FogShape,
   type ObjectEntity,
   type Point,
-  type SceneEffect,
   type TabletopDocument,
   type TokenEntity,
   type Tool,
@@ -67,11 +64,6 @@ const interactionCssEnabled = queryFlag("interactionCss", true);
 const VIEWPORT_SETTLE_MS = 320;
 const ENTITY_CULLING_THRESHOLD = 300;
 const FOG_MASK_MAX_PIXELS = 8000000;
-const PixiEffectsOverlay = lazy(() =>
-  import("./PixiEffectsOverlay").then((module) => ({
-    default: module.PixiEffectsOverlay,
-  })),
-);
 export interface Viewport {
   x: number;
   y: number;
@@ -83,7 +75,6 @@ export interface EntityMover {
 }
 interface TabletopStageProps {
   document: TabletopDocument;
-  effects?: SceneEffect[];
   animationFps?: number;
   autoFit?: boolean;
   performanceMode?: boolean;
@@ -101,7 +92,6 @@ interface TabletopStageProps {
   fitRequest: number;
   fitMode?: "contain" | "cover";
   fogShape?: FogShape;
-  effectPlacementId?: string | null;
   onViewportChange: (viewport: Viewport) => void;
   onPreviewViewport?: (viewport: Viewport) => void;
   onSelectToken: (tokenId: string | null) => void;
@@ -126,7 +116,6 @@ interface TabletopStageProps {
   onFogPreviewChange?: (stroke: FogStroke | null) => void;
   onDrawPreviewChange?: (stroke: DrawStroke | null) => void;
   onPointerWorldChange?: (point: Point | null) => void;
-  onPlaceEffect?: (point: Point) => void;
   onInteractionStart?: () => void;
   onInteractionEnd?: () => void;
   onRegisterEntityMover?: (mover: EntityMover | null) => void;
@@ -134,7 +123,12 @@ interface TabletopStageProps {
   multiObjectIds?: string[];
   onMarqueeSelect?: (tokenIds: string[], objectIds: string[]) => void;
   onMoveSelection?: (
-    moves: Array<{ kind: "token" | "object"; id: string; x: number; y: number }>,
+    moves: Array<{
+      kind: "token" | "object";
+      id: string;
+      x: number;
+      y: number;
+    }>,
   ) => void;
 }
 interface StageSize {
@@ -1122,7 +1116,6 @@ function objectNodePropsEqual(
 const MemoObjectNode = memo(ObjectNode, objectNodePropsEqual);
 export function TabletopStage({
   document,
-  effects,
   animationFps = 60,
   autoFit = true,
   performanceMode = false,
@@ -1140,7 +1133,6 @@ export function TabletopStage({
   fitRequest,
   fitMode = "contain",
   fogShape = "brush",
-  effectPlacementId = null,
   onViewportChange,
   onPreviewViewport,
   onSelectToken,
@@ -1157,7 +1149,6 @@ export function TabletopStage({
   onFogPreviewChange,
   onDrawPreviewChange,
   onPointerWorldChange,
-  onPlaceEffect,
   onInteractionStart,
   onInteractionEnd,
   onRegisterEntityMover,
@@ -1167,7 +1158,6 @@ export function TabletopStage({
   onMoveSelection,
 }: TabletopStageProps) {
   const hostRef = useRef<HTMLDivElement | null>(null);
-  const pixiInteractionRef = useRef<((active: boolean) => void) | null>(null);
   const interactionClassTargetsRef = useRef<HTMLElement[]>([]);
   const gestureOpenRef = useRef(false);
   const animationDrawDeferredRef = useRef(false);
@@ -1176,7 +1166,6 @@ export function TabletopStage({
       return;
     }
     gestureOpenRef.current = true;
-    pixiInteractionRef.current?.(true);
     if (interactionCssEnabled) {
       const host = hostRef.current;
       const targets = [
@@ -1198,7 +1187,6 @@ export function TabletopStage({
       if (gestureOpenRef.current) {
         return;
       }
-      pixiInteractionRef.current?.(false);
       if (animationDrawDeferredRef.current) {
         animationDrawDeferredRef.current = false;
         for (const layer of [
@@ -1265,7 +1253,6 @@ export function TabletopStage({
   const measurementLabelBoxRef = useRef<Konva.Rect | null>(null);
   const measurementTextRef = useRef<Konva.Text | null>(null);
   const viewportRef = useRef<Viewport>(viewport);
-  const pixiViewportRef = useRef<((next: Viewport) => void) | null>(null);
   const viewportFrameRef = useRef<number | null>(null);
   const pendingViewportRef = useRef<Viewport | null>(null);
   const interactingRef = useRef(false);
@@ -1331,7 +1318,6 @@ export function TabletopStage({
           stage.scale({ x: pending.scale, y: pending.scale });
           stage.batchDraw();
         }
-        pixiViewportRef.current?.(pending);
         onPreviewViewport?.(pending);
       });
     },
@@ -1359,7 +1345,6 @@ export function TabletopStage({
         const stage = stageRef.current;
         stage?.position({ x: pending.x, y: pending.y });
         stage?.scale({ x: pending.scale, y: pending.scale });
-        pixiViewportRef.current?.(pending);
         onPreviewViewport?.(pending);
       }
     }
@@ -1390,7 +1375,6 @@ export function TabletopStage({
       return;
     }
     viewportRef.current = viewport;
-    pixiViewportRef.current?.(viewport);
   }, [viewport]);
   useEffect(() => {
     if (!interactingRef.current) {
@@ -2154,11 +2138,6 @@ export function TabletopStage({
         }
         return;
       }
-      if (effectPlacementId && !presentation && onPlaceEffect) {
-        event.evt.preventDefault();
-        onPlaceEffect(point);
-        return;
-      }
       if (tool === "token" && !presentation) {
         onAddToken(point);
         return;
@@ -2229,11 +2208,9 @@ export function TabletopStage({
     },
     [
       brushSize,
-      effectPlacementId,
       fogShape,
       onAddToken,
       onAddObject,
-      onPlaceEffect,
       applyFogPreview,
       applyDrawPreview,
       applyMarqueePreview,
@@ -2433,12 +2410,7 @@ export function TabletopStage({
           .filter(
             (object) =>
               !object.locked &&
-              overlaps(
-                object.x,
-                object.y,
-                object.width / 2,
-                object.height / 2,
-              ),
+              overlaps(object.x, object.y, object.width / 2, object.height / 2),
           )
           .map((object) => object.id);
         onMarqueeSelect?.(tokenIds, objectIds);
@@ -2639,19 +2611,17 @@ export function TabletopStage({
   );
   const cursor = rightPanning
     ? "grabbing"
-    : effectPlacementId && !presentation
-      ? "crosshair"
-      : tool === "pan" || presentation
-        ? "grab"
-        : tool === "token" || tool === "object"
-          ? "copy"
-          : tool === "fog-hide" ||
-              tool === "fog-reveal" ||
-              tool === "draw" ||
-              tool === "measure" ||
-              tool === "measure-area"
-            ? "crosshair"
-            : "default";
+    : tool === "pan" || presentation
+      ? "grab"
+      : tool === "token" || tool === "object"
+        ? "copy"
+        : tool === "fog-hide" ||
+            tool === "fog-reveal" ||
+            tool === "draw" ||
+            tool === "measure" ||
+            tool === "measure-area"
+          ? "crosshair"
+          : "default";
   const diagnostics = useMemo(() => {
     if (!import.meta.env.DEV) {
       return null;
@@ -2665,11 +2635,6 @@ export function TabletopStage({
       ).length,
     };
   }, [document.tokens, stackEntries]);
-  const activeEffects = effects ?? document.effects;
-  const hasEnabledEffect = useMemo(
-    () => activeEffects.some((effect) => effect.enabled),
-    [activeEffects],
-  );
   const moverFrameRef = useRef<number | null>(null);
   const moverDirtyLayersRef = useRef(new Set<Konva.Layer>());
   useEffect(() => {
@@ -2722,20 +2687,6 @@ export function TabletopStage({
       onRegisterEntityMover(null);
     };
   }, [onRegisterEntityMover]);
-  const registerPixiViewport = useCallback(
-    (apply: ((next: Viewport) => void) | null) => {
-      pixiViewportRef.current = apply;
-      apply?.(viewportRef.current);
-    },
-    [],
-  );
-  const registerPixiInteraction = useCallback(
-    (apply: ((active: boolean) => void) | null) => {
-      pixiInteractionRef.current = apply;
-      apply?.(gestureOpenRef.current);
-    },
-    [],
-  );
   const handleTokenNodeReady = useCallback(
     (tokenId: string, node: Konva.Group | null) => {
       if (node) {
@@ -2756,9 +2707,6 @@ export function TabletopStage({
     },
     [],
   );
-  // Durante o arraste o documento nao muda -- o branch adia o commit --, entao a
-  // posicao em document.* continua sendo a de antes do gesto. O deslocamento do
-  // grupo e sempre medido contra ela, sem precisar guardar origens em ref.
   const dragSelectionWith = useCallback(
     (
       anchorKind: "token" | "object",
@@ -2769,7 +2717,9 @@ export function TabletopStage({
       const tokenSet = new Set(multiTokenIdsRef.current);
       const objectSet = new Set(multiObjectIdsRef.current);
       const inSelection =
-        anchorKind === "token" ? tokenSet.has(anchorId) : objectSet.has(anchorId);
+        anchorKind === "token"
+          ? tokenSet.has(anchorId)
+          : objectSet.has(anchorId);
       if (!inSelection || tokenSet.size + objectSet.size < 2) {
         return false;
       }
@@ -2960,9 +2910,7 @@ export function TabletopStage({
       data-fog-stroke-count={document.fog.strokes.length}
       data-fog-preview={fogPreviewOverlay?.shape ?? ""}
       data-drawing-count={document.drawings.length}
-      data-effect-count={activeEffects.length}
       data-performance-mode={performanceMode ? "low" : "full"}
-      data-effect-placement={effectPlacementId ?? ""}
       data-viewport-x={viewport.x.toFixed(2)}
       data-viewport-y={viewport.y.toFixed(2)}
       data-viewport-scale={viewport.scale.toFixed(4)}
@@ -3170,11 +3118,7 @@ export function TabletopStage({
             ) : null}
           </Layer>
 
-          <Layer
-            ref={drawingsLayerRef}
-            name="drawings-layer"
-            listening={false}
-          >
+          <Layer ref={drawingsLayerRef} name="drawings-layer" listening={false}>
             {document.drawings.map((stroke) => (
               <Line
                 key={stroke.id}
@@ -3349,21 +3293,6 @@ export function TabletopStage({
             </Group>
           </Layer>
         </Stage>
-      ) : null}
-      {size.width > 0 && size.height > 0 && hasEnabledEffect ? (
-        <Suspense fallback={null}>
-          <PixiEffectsOverlay
-            width={size.width}
-            height={size.height}
-            viewport={viewport}
-            onRegisterViewport={registerPixiViewport}
-            onRegisterInteraction={registerPixiInteraction}
-            effects={activeEffects}
-            worldWidth={document.world.width}
-            worldHeight={document.world.height}
-            performanceMode={performanceMode}
-          />
-        </Suspense>
       ) : null}
       <span className="sr-only" aria-live="polite" aria-atomic="true">
         {keyboardAnnouncement}

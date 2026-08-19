@@ -382,94 +382,6 @@ try {
   await page.getByRole("heading", { name: "Fundo da mesa" }).waitFor();
   await page.getByRole("button", { name: "Fechar configurações" }).click();
 
-  await page.getByRole("button", { name: "Efeitos", exact: true }).click();
-  await page.getByRole("heading", { name: "Efeitos visuais" }).waitFor();
-  await assertPanelDoesNotCoverStage(
-    page,
-    ".effects-panel",
-    "O painel de efeitos",
-  );
-  await page.getByRole("button", { name: "Adicionar efeito" }).click();
-  await page.getByRole("menuitem", { name: /Chuva/ }).click();
-  await page.locator('.stage-host[data-effect-count="1"]').waitFor();
-  await page.locator(".pixi-effects-overlay canvas").waitFor();
-  assert(
-    (await page
-      .locator(".pixi-effects-overlay")
-      .evaluate((overlay) => getComputedStyle(overlay).pointerEvents)) ===
-      "none",
-    "O overlay Pixi está interceptando eventos de ponteiro.",
-  );
-  await page.getByRole("switch", { name: "Desativar Chuva" }).click();
-  await page.waitForTimeout(250);
-  if (browserErrors.length > 0) {
-    throw new Error(`Erros ao desativar efeito:\n${browserErrors.join("\n")}`);
-  }
-  await page.getByRole("switch", { name: "Ativar Chuva" }).click();
-  await page.waitForTimeout(250);
-
-  const rainColor = page.getByLabel("Cor de Chuva");
-  await rainColor.evaluate((input) => {
-    const colors = ["#8dbfff", "#75aeef", "#639bdd", "#4f87c9"];
-    for (const color of colors) {
-      input.value = color;
-      input.dispatchEvent(new Event("input", { bubbles: true }));
-    }
-  });
-  await page.getByText("#4F87C9", { exact: true }).waitFor();
-  await rainColor.evaluate((input) => {
-    input.dispatchEvent(new Event("change", { bubbles: true }));
-  });
-  await page.waitForTimeout(100);
-  assert(
-    browserErrors.length === 0,
-    `Erros ao alterar a cor do efeito:\n${browserErrors.join("\n")}`,
-  );
-
-  await page.getByRole("button", { name: "Adicionar efeito" }).click();
-  await page.getByRole("menuitem", { name: /Fogo/ }).click();
-  await page.locator('.stage-host[data-effect-count="2"]').waitFor();
-  await page.getByRole("button", { name: "Posicionar", exact: true }).click();
-  const effectStageBounds = await page.locator(".stage-host").boundingBox();
-  assert(
-    effectStageBounds,
-    "A mesa não foi encontrada para posicionar o efeito.",
-  );
-  await page.mouse.click(
-    effectStageBounds.x + effectStageBounds.width * 0.32,
-    effectStageBounds.y + effectStageBounds.height * 0.34,
-  );
-  await page.getByText(/^Posição:/).waitFor();
-  await assertStageReceivesPointer(page);
-
-  const additionalEffects = [
-    ["embers", "Brasas"],
-    ["fireflies", "Vagalumes"],
-    ["dust", "Poeira"],
-    ["leaves", "Folhas"],
-    ["bubbles", "Bolhas"],
-    ["lightning", "Relâmpagos"],
-    ["aurora", "Aurora"],
-    ["portal", "Portal arcano"],
-    ["ripple", "Ondulações"],
-    ["bats", "Morcegos"],
-  ];
-  for (const [index, [, label]] of additionalEffects.entries()) {
-    await page.getByRole("button", { name: "Adicionar efeito" }).click();
-    await page.getByRole("menuitem", { name: new RegExp(label) }).click();
-    await page
-      .locator(`.stage-host[data-effect-count="${index + 3}"]`)
-      .waitFor();
-    await page.waitForTimeout(100);
-    if (browserErrors.length > 0) {
-      throw new Error(
-        `Erro ao renderizar ${label}:\n${browserErrors.join("\n")}`,
-      );
-    }
-    await page.getByRole("switch", { name: `Desativar ${label}` }).click();
-  }
-  await page.getByRole("button", { name: "Fechar efeitos visuais" }).click();
-
   await page.getByRole("button", { name: "Token (T)" }).click();
   const tokenStage = page.locator(".konvajs-content");
   const tokenBounds = await tokenStage.boundingBox();
@@ -702,8 +614,6 @@ try {
     .click();
   await playerMonitor.waitFor({ state: "hidden" });
   await playerPage.locator('.stage-host[data-fit-mode="cover"]').waitFor();
-  await playerPage.locator('.stage-host[data-effect-count="12"]').waitFor();
-  await playerPage.locator(".pixi-effects-overlay canvas").waitFor();
   assert(
     (await playerPage.locator(".editor-toolbar").count()) === 0,
     "A visão dos jogadores expôs controles do mestre.",
@@ -1202,22 +1112,6 @@ try {
   assert(
     saved?.grid?.metersPerCell === 1.5,
     "A escala métrica da cena não foi persistida.",
-  );
-  assert(
-    saved?.effects?.length === 12 &&
-      saved.effects.some(
-        (effect) => effect.type === "rain" && effect.color === "#4f87c9",
-      ) &&
-      saved.effects.some(
-        (effect) =>
-          effect.type === "fire" &&
-          Number.isFinite(effect.position?.x) &&
-          Number.isFinite(effect.position?.y),
-      ) &&
-      additionalEffects.every(([type]) =>
-        saved.effects.some((effect) => effect.type === type),
-      ),
-    "Os efeitos visuais não foram persistidos ou posicionados.",
   );
   assert(
     saved?.tokens?.[0]?.name === "Investigador",

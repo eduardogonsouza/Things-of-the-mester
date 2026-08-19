@@ -78,28 +78,6 @@
   }
 }
 
-@keyframes diceCritFlash {
-  0%, 100% {
-    filter: drop-shadow(0 0 10px rgba(78, 205, 196, 0.4));
-    transform: scale(1);
-  }
-  50% {
-    filter: drop-shadow(0 0 30px rgba(78, 205, 196, 0.9));
-    transform: scale(1.12);
-  }
-}
-
-@keyframes diceFailFlash {
-  0%, 100% {
-    filter: drop-shadow(0 0 10px rgba(255, 107, 107, 0.4));
-    transform: scale(1);
-  }
-  50% {
-    filter: drop-shadow(0 0 30px rgba(255, 107, 107, 0.9));
-    transform: scale(1.12);
-  }
-}
-
 @keyframes activeTokenHalo {
   0%, 100% {
     box-shadow: 0 0 12px rgba(123, 139, 255, 0.4), inset 0 0 8px rgba(123, 139, 255, 0.2);
@@ -150,14 +128,6 @@
 
 .animate-dice-roll {
   animation: diceRoll3D 0.45s cubic-bezier(0.2, 0.8, 0.2, 1) forwards;
-}
-
-.animate-dice-crit {
-  animation: diceCritFlash 0.6s ease-in-out infinite;
-}
-
-.animate-dice-fail {
-  animation: diceFailFlash 0.6s ease-in-out infinite;
 }
 
 .animate-halo {

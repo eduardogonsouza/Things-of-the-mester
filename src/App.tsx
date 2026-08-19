@@ -39,37 +39,22 @@ import {
 } from "@/components/ui/dropdown-menu";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
-import { ScrollArea } from "@/components/ui/scroll-area";
 import { Separator } from "@/components/ui/separator";
 import { Slider } from "@/components/ui/slider";
-import { Switch } from "@/components/ui/switch";
 import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group";
-import {
-  Tooltip,
-  TooltipContent,
-  TooltipTrigger,
-} from "@/components/ui/tooltip";
 import { toast as notify } from "sonner";
 import {
   CheckIcon,
   BrushIcon,
-  CloseIcon,
-  CursorIcon,
   DownloadIcon,
-  DuplicateIcon,
   EraserIcon,
   EyeClosedIcon,
   EyeIcon,
   EyeOffIcon,
   EllipseIcon,
-  ExpandIcon,
   FocusIcon,
   FolderOpenIcon,
   GridIcon,
-  HandIcon,
-  ImageIcon,
-  LibraryIcon,
-  LayersIcon,
   LogoMark,
   MinusIcon,
   MeasureAreaIcon,
@@ -80,16 +65,11 @@ import {
   RectangleIcon,
   RedoIcon,
   SparklesIcon,
-  TokenIcon,
   TrashIcon,
   UndoIcon,
   UploadIcon,
-  DiceIcon,
-  SwordsIcon,
-  NotesIcon,
   CommandIcon,
 } from "./components/Icons";
-import { EffectsPanel } from "./components/EffectsPanel";
 import { PlayerMonitor } from "./components/PlayerMonitor";
 import { ObjectInspector } from "./components/ObjectInspector";
 import { ObjectLibraryPanel } from "./components/ObjectLibraryPanel";
@@ -102,7 +82,6 @@ import {
 } from "./components/QuickDice";
 import { CommandPalette } from "./components/CommandPalette";
 import { InitiativeTracker } from "./components/InitiativeTracker";
-import { NotesPanel } from "./components/NotesPanel";
 import { OnboardingOverlay } from "./components/OnboardingOverlay";
 import { EditorToolbar, type PanelType } from "./components/EditorToolbar";
 import { TokenInspector } from "./components/TokenInspector";
@@ -116,9 +95,7 @@ import {
   createBlankScene,
   createId,
   createInitialDocument,
-  EFFECT_DEFAULTS,
   getTabletopStackEntries,
-  MAX_EFFECTS_PER_SCENE,
   MAX_TOKEN_IMAGE_VARIANTS,
   normalizeImportedDocument,
   projectScene,
@@ -127,8 +104,6 @@ import {
   type DrawStroke,
   type FogStroke,
   type FogShape,
-  type SceneEffect,
-  type SceneEffectType,
   type ObjectEntity,
   type ObjectLibraryItem,
   projectSceneForPlayers,
@@ -173,6 +148,7 @@ import {
 } from "./stores/persistenceChange";
 import {
   createLiveSyncChannel,
+  type LiveDiceRollMessage,
   type LiveMeasurementOverlay,
   type LiveObjectMoveMessage,
   type LiveOverlayMessage,
@@ -209,66 +185,30 @@ const TOKEN_COLORS = [
   "#1dd1a1",
 ];
 
-const BACKGROUND_PRESETS = [
-  { name: "Carvão", color: "#080e1a" },
-  { name: "Pergaminho", color: "#6b5a3e" },
-  { name: "Floresta", color: "#1f3a32" },
-  { name: "Oceano", color: "#17364a" },
-  { name: "Vinho", color: "#44212a" },
-];
+const SEEN_CONTENT_SCENES_KEY = "mester_seen_content_scenes";
 
-function Toggle({
-  checked,
-  label,
-  description,
-  onChange,
-}: {
-  checked: boolean;
-  label: string;
-  description?: string;
-  onChange: (checked: boolean) => void;
-}) {
-  return (
-    <div className="toggle-row">
-      <span>
-        <strong>{label}</strong>
-        {description ? <small>{description}</small> : null}
-      </span>
-      <Switch checked={checked} onCheckedChange={onChange} aria-label={label} />
-    </div>
-  );
+function readSeenContentScenes(): Set<string> {
+  try {
+    const raw = localStorage.getItem(SEEN_CONTENT_SCENES_KEY);
+    if (!raw) return new Set();
+    const parsed = JSON.parse(raw);
+    return Array.isArray(parsed)
+      ? new Set(
+          parsed.filter((value): value is string => typeof value === "string"),
+        )
+      : new Set();
+  } catch {
+    return new Set();
+  }
 }
 
-interface InspectorProps {
-  tabletop: TabletopDocument;
-  selectedToken: TokenEntity | null;
-  panel: SidePanel;
-  onClose: () => void;
-  onPatchToken: (
-    tokenId: string,
-    patch: Partial<TokenEntity>,
-    recordHistory?: boolean,
-  ) => void;
-  onDuplicateToken: () => void;
-  onMoveTokenBackward: () => void;
-  onMoveTokenForward: () => void;
-  onDeleteToken: () => void;
-  onSaveToken: () => void;
-  onStashToken: () => void;
-  onChooseTokenImage: () => void;
-  onAddTokenVariant: () => void;
-  onRemoveTokenVariant: (index: number) => void;
-  onApplyTokenVariant: (index: number) => void;
-  onRemoveTokenImage: () => void;
-  onChooseBackground: () => void;
-  onPatchBackground: (
-    patch: Partial<TabletopDocument["background"]>,
-    recordHistory?: boolean,
-  ) => void;
-  onPatchGrid: (
-    patch: Partial<TabletopDocument["grid"]>,
-    recordHistory?: boolean,
-  ) => void;
+function persistSeenContentScene(sceneId: string, scenes: Set<string>): void {
+  try {
+    localStorage.setItem(
+      SEEN_CONTENT_SCENES_KEY,
+      JSON.stringify([...scenes, sceneId]),
+    );
+  } catch {}
 }
 
 const MAX_HISTORY = 60;
@@ -323,7 +263,10 @@ function tallyDocumentContent(document: TabletopDocument): ContentTally {
   };
 }
 
-function describeImportLosses(before: ContentTally, after: ContentTally): string | null {
+function describeImportLosses(
+  before: ContentTally,
+  after: ContentTally,
+): string | null {
   const losses: string[] = [];
   const lostScenes = before.scenes - after.scenes;
   const lostTokens = before.tokens - after.tokens;
@@ -566,773 +509,7 @@ function duplicateSceneSnapshot(
       id: createId("draw"),
       points: stroke.points.map((point) => ({ ...point })),
     })),
-    effects: scene.effects.map((effect) => ({
-      ...effect,
-      id: createId("effect"),
-      position: effect.position ? { ...effect.position } : null,
-    })),
   };
-}
-
-interface ConfirmationState {
-  title: string;
-  description: string;
-  actionLabel: string;
-  action: () => void;
-}
-
-interface PendingImageDrop {
-  file: File;
-  point: Point;
-}
-
-function Inspector({
-  tabletop,
-  selectedToken,
-  panel,
-  onClose,
-  onPatchToken,
-  onDuplicateToken,
-  onMoveTokenBackward,
-  onMoveTokenForward,
-  onDeleteToken,
-  onSaveToken,
-  onStashToken,
-  onChooseTokenImage,
-  onAddTokenVariant,
-  onRemoveTokenVariant,
-  onApplyTokenVariant,
-  onRemoveTokenImage,
-  onChooseBackground,
-  onPatchBackground,
-  onPatchGrid,
-}: InspectorProps) {
-  if (!selectedToken && panel !== "background") {
-    return null;
-  }
-
-  if (selectedToken) {
-    return (
-      <aside className="inspector" aria-label="Propriedades do token">
-        <div className="inspector-header">
-          <div>
-            <span className="eyebrow">TOKEN SELECIONADO</span>
-            <h2>{selectedToken.name}</h2>
-          </div>
-          <Button
-            type="button"
-            variant="ghost"
-            size="icon"
-            className="icon-button subtle"
-            aria-label="Fechar propriedades"
-            onClick={onClose}
-          >
-            <CloseIcon size={18} />
-          </Button>
-        </div>
-
-        <ScrollArea className="inspector-scroll">
-          <section className="inspector-section token-visual-row">
-            <Button
-              type="button"
-              variant="ghost"
-              className="token-preview"
-              style={{ backgroundColor: selectedToken.color }}
-              onClick={onChooseTokenImage}
-              aria-label="Alterar imagem do token"
-            >
-              {selectedToken.imageDataUrl ? (
-                <img src={selectedToken.imageDataUrl} alt="" />
-              ) : (
-                <span>
-                  {selectedToken.name
-                    .split(/\s+/)
-                    .slice(0, 2)
-                    .map((part) => part[0] ?? "")
-                    .join("")
-                    .toUpperCase() || "T"}
-                </span>
-              )}
-              <i>
-                <UploadIcon size={14} />
-              </i>
-            </Button>
-            <div>
-              <strong>Aparência</strong>
-              <p>
-                PNG, JPEG, WebP ou GIF animado · até {MAX_IMAGE_FILE_SIZE_MB}
-                {" MB."}
-              </p>
-              {selectedToken.imageDataUrl ? (
-                <Button
-                  type="button"
-                  variant="link"
-                  className="text-button danger"
-                  onClick={onRemoveTokenImage}
-                >
-                  Remover imagem
-                </Button>
-              ) : (
-                <Button
-                  type="button"
-                  variant="link"
-                  className="text-button"
-                  onClick={onChooseTokenImage}
-                >
-                  Escolher imagem
-                </Button>
-              )}
-            </div>
-          </section>
-
-          <section className="inspector-section">
-            <div className="field">
-              <div className="field-heading">
-                <span>Variantes de imagem</span>
-                <small>
-                  {selectedToken.variants.length}/{MAX_TOKEN_IMAGE_VARIANTS}
-                </small>
-              </div>
-              <div className="token-variants">
-                {selectedToken.variants.map((variantUrl, index) => (
-                  <div key={index} className="token-variant">
-                    <Button
-                      type="button"
-                      variant="ghost"
-                      className="token-variant-preview"
-                      onClick={() => onApplyTokenVariant(index)}
-                      aria-label={`Aplicar variante ${index + 1}`}
-                      title={`Aplicar variante ${index + 1}`}
-                    >
-                      <img src={variantUrl} alt="" />
-                      <kbd>{index + 1}</kbd>
-                    </Button>
-                    <Button
-                      type="button"
-                      variant="destructive"
-                      size="icon-xs"
-                      className="token-variant-remove"
-                      onClick={() => onRemoveTokenVariant(index)}
-                      aria-label={`Remover variante ${index + 1}`}
-                      title={`Remover variante ${index + 1}`}
-                    >
-                      <CloseIcon size={12} />
-                    </Button>
-                  </div>
-                ))}
-                {selectedToken.variants.length < MAX_TOKEN_IMAGE_VARIANTS && (
-                  <Button
-                    type="button"
-                    variant="ghost"
-                    className="token-variant-add"
-                    onClick={onAddTokenVariant}
-                    aria-label="Adicionar variante de imagem"
-                  >
-                    <PlusIcon size={18} />
-                    <span>Adicionar</span>
-                  </Button>
-                )}
-              </div>
-              <small className="field-hint variant-hint">
-                Use as teclas de 1 a 9 para aplicar uma variante rapidamente.
-              </small>
-            </div>
-          </section>
-
-          <section className="inspector-section">
-            <Label className="field">
-              <span>Nome</span>
-              <Input
-                type="text"
-                value={selectedToken.name}
-                maxLength={48}
-                onChange={(event) =>
-                  onPatchToken(
-                    selectedToken.id,
-                    { name: event.target.value || "Token" },
-                    false,
-                  )
-                }
-              />
-            </Label>
-
-            <div className="field">
-              <span>Cor</span>
-              <div className="swatch-list">
-                {TOKEN_COLORS.map((color) => (
-                  <Button
-                    key={color}
-                    type="button"
-                    variant="ghost"
-                    size="icon-xs"
-                    className={`color-swatch${
-                      selectedToken.color === color ? " is-selected" : ""
-                    }`}
-                    style={{ backgroundColor: color }}
-                    aria-label={`Usar cor ${color}`}
-                    onClick={() =>
-                      onPatchToken(selectedToken.id, { color }, true)
-                    }
-                  >
-                    {selectedToken.color === color ? (
-                      <CheckIcon size={13} />
-                    ) : null}
-                  </Button>
-                ))}
-                <Label
-                  className="color-swatch custom-color"
-                  title="Cor personalizada"
-                >
-                  <input
-                    type="color"
-                    value={selectedToken.color}
-                    aria-label="Cor personalizada"
-                    onChange={(event) =>
-                      onPatchToken(
-                        selectedToken.id,
-                        { color: event.target.value },
-                        false,
-                      )
-                    }
-                  />
-                  <PlusIcon size={14} />
-                </Label>
-              </div>
-            </div>
-
-            <div className="field">
-              <span>Recorte e fundo</span>
-              <ToggleGroup
-                className="token-frame-options"
-                value={[selectedToken.frame]}
-                onValueChange={(value) => {
-                  const frame = value[0];
-                  if (
-                    frame === "circle" ||
-                    frame === "square" ||
-                    frame === "none"
-                  ) {
-                    onPatchToken(selectedToken.id, { frame }, true);
-                  }
-                }}
-                variant="outline"
-                spacing={0}
-              >
-                {(
-                  [
-                    ["circle", "Circular"],
-                    ["square", "Quadrado"],
-                    ["none", "Transparente"],
-                  ] as const
-                ).map(([frame, label]) => (
-                  <ToggleGroupItem
-                    key={frame}
-                    value={frame}
-                    className={`token-frame-option${
-                      selectedToken.frame === frame ? " is-active" : ""
-                    }`}
-                  >
-                    <i
-                      className={`frame-preview ${frame}`}
-                      aria-hidden="true"
-                    />
-                    {label}
-                  </ToggleGroupItem>
-                ))}
-              </ToggleGroup>
-              {selectedToken.frame === "none" && !selectedToken.imageDataUrl ? (
-                <small className="field-hint">
-                  Adicione uma imagem PNG ou WebP para usar o fundo
-                  transparente.
-                </small>
-              ) : null}
-            </div>
-          </section>
-
-          <section className="inspector-section">
-            <Label className="range-field">
-              <span>
-                <b>Opacidade</b>
-                <output>{Math.round(selectedToken.opacity * 100)}%</output>
-              </span>
-              <Slider
-                min={0.1}
-                max={1}
-                step={0.05}
-                value={selectedToken.opacity}
-                onValueChange={(value) =>
-                  onPatchToken(
-                    selectedToken.id,
-                    {
-                      opacity: typeof value === "number" ? value : value[0],
-                    },
-                    false,
-                  )
-                }
-              />
-            </Label>
-            <Label className="range-field">
-              <span>
-                <b>Tamanho</b>
-                <output>{Math.round(selectedToken.size)} px</output>
-              </span>
-              <Slider
-                min={24}
-                max={240}
-                step={2}
-                value={selectedToken.size}
-                onValueChange={(value) =>
-                  onPatchToken(
-                    selectedToken.id,
-                    {
-                      size: typeof value === "number" ? value : value[0],
-                    },
-                    false,
-                  )
-                }
-              />
-            </Label>
-            <Label className="range-field">
-              <span>
-                <b>Rotação</b>
-                <output>{Math.round(selectedToken.rotation)}°</output>
-              </span>
-              <Slider
-                min={0}
-                max={359}
-                value={selectedToken.rotation}
-                onValueChange={(value) =>
-                  onPatchToken(
-                    selectedToken.id,
-                    {
-                      rotation: typeof value === "number" ? value : value[0],
-                    },
-                    false,
-                  )
-                }
-              />
-            </Label>
-            <div className="field">
-              <span>Espelhamento</span>
-              <div className="mirror-actions">
-                <Button
-                  type="button"
-                  variant="outline"
-                  className={`property-button${
-                    selectedToken.mirrorX ? " is-active" : ""
-                  }`}
-                  aria-pressed={selectedToken.mirrorX}
-                  onClick={() =>
-                    onPatchToken(
-                      selectedToken.id,
-                      { mirrorX: !selectedToken.mirrorX },
-                      true,
-                    )
-                  }
-                >
-                  <b aria-hidden="true">↔</b>
-                  Horizontal
-                </Button>
-                <Button
-                  type="button"
-                  variant="outline"
-                  className={`property-button${
-                    selectedToken.mirrorY ? " is-active" : ""
-                  }`}
-                  aria-pressed={selectedToken.mirrorY}
-                  onClick={() =>
-                    onPatchToken(
-                      selectedToken.id,
-                      { mirrorY: !selectedToken.mirrorY },
-                      true,
-                    )
-                  }
-                >
-                  <b aria-hidden="true">↕</b>
-                  Vertical
-                </Button>
-              </div>
-            </div>
-            <div className="coordinate-row">
-              <Label className="field">
-                <span>X</span>
-                <Input
-                  type="number"
-                  min="0"
-                  max={tabletop.world.width}
-                  value={Math.round(selectedToken.x)}
-                  onChange={(event) =>
-                    onPatchToken(
-                      selectedToken.id,
-                      {
-                        x: clamp(
-                          Number(event.target.value),
-                          0,
-                          tabletop.world.width,
-                        ),
-                      },
-                      false,
-                    )
-                  }
-                />
-              </Label>
-              <Label className="field">
-                <span>Y</span>
-                <Input
-                  type="number"
-                  min="0"
-                  max={tabletop.world.height}
-                  value={Math.round(selectedToken.y)}
-                  onChange={(event) =>
-                    onPatchToken(
-                      selectedToken.id,
-                      {
-                        y: clamp(
-                          Number(event.target.value),
-                          0,
-                          tabletop.world.height,
-                        ),
-                      },
-                      false,
-                    )
-                  }
-                />
-              </Label>
-            </div>
-          </section>
-
-          <section className="inspector-section">
-            <div className="section-heading">
-              <div>
-                <strong>Ordem na mesa</strong>
-                <p>Posicione entre outros tokens e objetos.</p>
-              </div>
-            </div>
-            <div className="mirror-actions">
-              <Button
-                type="button"
-                variant="outline"
-                className="property-button"
-                onClick={onMoveTokenBackward}
-              >
-                Enviar para trás
-              </Button>
-              <Button
-                type="button"
-                variant="outline"
-                className="property-button"
-                onClick={onMoveTokenForward}
-              >
-                Trazer para frente
-              </Button>
-            </div>
-          </section>
-
-          <section className="inspector-section compact">
-            <Toggle
-              checked={selectedToken.visible}
-              label="Visível na apresentação"
-              description="O mestre ainda vê tokens ocultos."
-              onChange={(visible) =>
-                onPatchToken(selectedToken.id, { visible }, true)
-              }
-            />
-            <Toggle
-              checked={selectedToken.locked}
-              label="Travar posição"
-              description="Evita movimentos acidentais."
-              onChange={(locked) =>
-                onPatchToken(selectedToken.id, { locked }, true)
-              }
-            />
-            <Toggle
-              checked={selectedToken.showLabel}
-              label="Mostrar nome"
-              description="Exibe a legenda abaixo do token."
-              onChange={(showLabel) =>
-                onPatchToken(selectedToken.id, { showLabel }, true)
-              }
-            />
-          </section>
-        </ScrollArea>
-
-        <div className="inspector-footer token-inspector-actions">
-          <Button
-            type="button"
-            variant="outline"
-            className="secondary-button"
-            onClick={onSaveToken}
-          >
-            <LibraryIcon size={17} />
-            Guardar
-          </Button>
-          <Button
-            type="button"
-            variant="outline"
-            className="secondary-button"
-            onClick={onStashToken}
-          >
-            <EyeOffIcon size={17} />
-            Retirar da tela
-          </Button>
-          <Button
-            type="button"
-            variant="outline"
-            className="secondary-button"
-            onClick={onDuplicateToken}
-          >
-            <DuplicateIcon size={17} />
-            Duplicar
-          </Button>
-          <Button
-            type="button"
-            variant="destructive"
-            className="secondary-button danger"
-            onClick={onDeleteToken}
-          >
-            <TrashIcon size={17} />
-            Excluir
-          </Button>
-        </div>
-      </aside>
-    );
-  }
-
-  return (
-    <aside className="inspector" aria-label="Configurações do fundo">
-      <div className="inspector-header">
-        <div>
-          <span className="eyebrow">CENÁRIO</span>
-          <h2>Fundo da mesa</h2>
-        </div>
-        <Button
-          type="button"
-          variant="ghost"
-          size="icon"
-          className="icon-button subtle"
-          aria-label="Fechar configurações"
-          onClick={onClose}
-        >
-          <CloseIcon size={18} />
-        </Button>
-      </div>
-
-      <ScrollArea className="inspector-scroll">
-        <section className="inspector-section">
-          <Button
-            type="button"
-            variant="outline"
-            className="upload-card"
-            onClick={onChooseBackground}
-          >
-            {tabletop.background.imageDataUrl ? (
-              <img src={tabletop.background.imageDataUrl} alt="" />
-            ) : (
-              <span className="upload-card-icon">
-                <ImageIcon size={25} />
-              </span>
-            )}
-            <span>
-              <strong>
-                {tabletop.background.imageName ?? "Escolher mapa ou imagem"}
-              </strong>
-              <small>
-                PNG, JPG, WebP ou GIF · até {MAX_IMAGE_FILE_SIZE_MB} MB
-              </small>
-            </span>
-            <UploadIcon size={18} />
-          </Button>
-
-          {tabletop.background.imageDataUrl ? (
-            <>
-              <div className="field">
-                <span>Ajuste da imagem</span>
-                <ToggleGroup
-                  className="segmented"
-                  value={[tabletop.background.fit]}
-                  onValueChange={(value) => {
-                    const fit = value[0];
-                    if (
-                      fit === "cover" ||
-                      fit === "contain" ||
-                      fit === "stretch"
-                    ) {
-                      onPatchBackground({ fit }, true);
-                    }
-                  }}
-                  variant="outline"
-                  spacing={0}
-                >
-                  {(
-                    [
-                      ["cover", "Preencher"],
-                      ["contain", "Encaixar"],
-                      ["stretch", "Esticar"],
-                    ] as const
-                  ).map(([fit, label]) => (
-                    <ToggleGroupItem
-                      key={fit}
-                      value={fit}
-                      className={
-                        tabletop.background.fit === fit ? "is-active" : ""
-                      }
-                    >
-                      {label}
-                    </ToggleGroupItem>
-                  ))}
-                </ToggleGroup>
-              </div>
-              <Button
-                type="button"
-                variant="link"
-                className="text-button danger"
-                onClick={() =>
-                  onPatchBackground(
-                    { imageDataUrl: null, imageName: null },
-                    true,
-                  )
-                }
-              >
-                Remover imagem do fundo
-              </Button>
-            </>
-          ) : null}
-        </section>
-
-        <section className="inspector-section">
-          <div className="field">
-            <span>Cor base</span>
-            <div className="background-presets">
-              {BACKGROUND_PRESETS.map((preset) => (
-                <Button
-                  key={preset.color}
-                  type="button"
-                  variant="ghost"
-                  size="icon"
-                  style={{ backgroundColor: preset.color }}
-                  className={
-                    tabletop.background.color === preset.color
-                      ? "is-selected"
-                      : ""
-                  }
-                  aria-label={preset.name}
-                  title={preset.name}
-                  onClick={() =>
-                    onPatchBackground({ color: preset.color }, true)
-                  }
-                >
-                  {tabletop.background.color === preset.color ? (
-                    <CheckIcon size={14} />
-                  ) : null}
-                </Button>
-              ))}
-              <Label
-                className="custom-background-color"
-                title="Cor personalizada"
-              >
-                <input
-                  type="color"
-                  value={tabletop.background.color}
-                  aria-label="Cor de fundo personalizada"
-                  onChange={(event) =>
-                    onPatchBackground({ color: event.target.value }, false)
-                  }
-                />
-                <PlusIcon size={15} />
-              </Label>
-            </div>
-          </div>
-        </section>
-
-        <section className="inspector-section">
-          <div className="section-heading">
-            <div>
-              <strong>Grade</strong>
-              <p>Referência visual e encaixe opcional dos objetos.</p>
-            </div>
-            <Button
-              type="button"
-              variant="ghost"
-              size="icon"
-              className={`mini-toggle${tabletop.grid.visible ? " is-on" : ""}`}
-              aria-label={
-                tabletop.grid.visible ? "Ocultar grade" : "Mostrar grade"
-              }
-              aria-pressed={tabletop.grid.visible}
-              onClick={() =>
-                onPatchGrid({ visible: !tabletop.grid.visible }, true)
-              }
-            >
-              <GridIcon size={17} />
-            </Button>
-          </div>
-          <Label className="range-field">
-            <span>
-              <b>Tamanho</b>
-              <output>{tabletop.grid.size} px</output>
-            </span>
-            <Slider
-              min={20}
-              max={120}
-              step={5}
-              value={tabletop.grid.size}
-              onValueChange={(value) =>
-                onPatchGrid(
-                  { size: typeof value === "number" ? value : value[0] },
-                  false,
-                )
-              }
-            />
-          </Label>
-          <Label className="field metric-scale-field">
-            <span>Metros por célula</span>
-            <div className="input-with-suffix">
-              <Input
-                type="number"
-                min="0.1"
-                max="100"
-                step="0.1"
-                value={tabletop.grid.metersPerCell}
-                onChange={(event) => {
-                  const value = Number(event.target.value);
-                  if (Number.isFinite(value) && value > 0) {
-                    onPatchGrid(
-                      { metersPerCell: clamp(value, 0.1, 100) },
-                      false,
-                    );
-                  }
-                }}
-              />
-              <span>m</span>
-            </div>
-            <small className="field-hint">
-              Define a escala usada pela trena e pela medição de área.
-            </small>
-          </Label>
-          <Label className="range-field">
-            <span>
-              <b>Opacidade</b>
-              <output>{Math.round(tabletop.grid.opacity * 100)}%</output>
-            </span>
-            <Slider
-              min={0.04}
-              max={0.7}
-              step={0.02}
-              value={tabletop.grid.opacity}
-              onValueChange={(value) =>
-                onPatchGrid(
-                  {
-                    opacity: typeof value === "number" ? value : value[0],
-                  },
-                  false,
-                )
-              }
-            />
-          </Label>
-        </section>
-      </ScrollArea>
-    </aside>
-  );
 }
 
 interface ConfirmationState {
@@ -1377,9 +554,6 @@ export function EditorApp({
     string | null
   >(null);
   const [panel, setPanel] = useState<SidePanel>(null);
-  const [positioningEffectId, setPositioningEffectId] = useState<string | null>(
-    null,
-  );
   const [brushSize, setBrushSize] = useState(120);
   const [fogShape, setFogShape] = useState<FogShape>("brush");
   const [multiTokenIds, setMultiTokenIds] = useState<string[]>([]);
@@ -1406,6 +580,9 @@ export function EditorApp({
   const [performanceMode, setPerformanceMode] = usePerformanceMode();
   const [moreOpen, setMoreOpen] = useState(false);
   const [shortcutsOpen, setShortcutsOpen] = useState(false);
+  const [seenContentScenes, setSeenContentScenes] = useState<Set<string>>(() =>
+    readSeenContentScenes(),
+  );
   const [dockPercent, setDockPercent] = useState(52);
   const [railWidth, setRailWidth] = useState(DEFAULT_RAIL_WIDTH);
   const [quickDiceState, setQuickDiceState] = useState<QuickDiceState>(
@@ -1989,6 +1166,35 @@ export function EditorApp({
     queueLiveStateForCommit();
   }, [hydrated, queueLiveStateForCommit, tabletop]);
 
+  const commitDocument = useCallback(
+    (
+      next: TabletopDocument,
+      historyEntry: ReversibleDocumentCommand | null,
+      recordHistory: boolean,
+      changeSet: TabletopChangeSet,
+      liveStateDeltaCovered: boolean,
+    ) => {
+      if (recordHistory && historyEntry) {
+        pastRef.current = trimDocumentCommandHistory(
+          [...pastRef.current, historyEntry],
+          MAX_HISTORY,
+          MAX_HISTORY_STRUCTURAL_COST,
+        );
+        futureRef.current = [];
+      }
+
+      liveStateDeltaCoveredRef.current = liveStateDeltaCovered;
+      pendingChangeSetRef.current = mergeTabletopChangeSets(
+        pendingChangeSetRef.current,
+        changeSet,
+      );
+      tabletopRef.current = next;
+      setTabletop(next);
+      setHistoryRevision((value) => value + 1);
+    },
+    [],
+  );
+
   const commitCommand = useCallback(
     (command: ReversibleDocumentCommand, recordHistory = true) => {
       const current = tabletopRef.current;
@@ -1996,25 +1202,15 @@ export function EditorApp({
       if (candidate === current) return;
 
       const next = { ...candidate, updatedAt: new Date().toISOString() };
-      if (recordHistory) {
-        pastRef.current = trimDocumentCommandHistory(
-          [...pastRef.current, command],
-          MAX_HISTORY,
-          MAX_HISTORY_STRUCTURAL_COST,
-        );
-        futureRef.current = [];
-      }
-
-      liveStateDeltaCoveredRef.current = isPositionOnlyCommand(command);
-      pendingChangeSetRef.current = mergeTabletopChangeSets(
-        pendingChangeSetRef.current,
+      commitDocument(
+        next,
+        command,
+        recordHistory,
         changeSetForCommand(current, next, command),
+        isPositionOnlyCommand(command),
       );
-      tabletopRef.current = next;
-      setTabletop(next);
-      setHistoryRevision((value) => value + 1);
     },
-    [],
+    [commitDocument],
   );
 
   const applyChange = useCallback(
@@ -2033,26 +1229,13 @@ export function EditorApp({
         updatedAt: new Date().toISOString(),
       });
 
-      if (recordHistory) {
-        const command = createStructuralCommand(current, next);
-        if (command) {
-          pastRef.current = trimDocumentCommandHistory(
-            [...pastRef.current, command],
-            MAX_HISTORY,
-            MAX_HISTORY_STRUCTURAL_COST,
-          );
-          futureRef.current = [];
-        }
-      }
-
-      liveStateDeltaCoveredRef.current = false;
-      pendingChangeSetRef.current = mergeTabletopChangeSets(
-        pendingChangeSetRef.current,
+      commitDocument(
+        next,
+        recordHistory ? createStructuralCommand(current, next) : null,
+        recordHistory,
         diffTabletopChangeSet(current, next),
+        false,
       );
-      tabletopRef.current = next;
-      setTabletop(next);
-      setHistoryRevision((value) => value + 1);
     },
     [],
   );
@@ -2432,11 +1615,7 @@ export function EditorApp({
       tokens: document.tokens.filter((token) => token.id !== selectedTokenId),
     }));
     setSelectedTokenId(null);
-    notify("Token removido.", {
-      action: { label: "Desfazer", onClick: undo },
-      duration: 5_000,
-    });
-  }, [applyChange, selectedTokenId, undo]);
+  }, [applyChange, selectedTokenId]);
 
   const duplicateSelectedObject = useCallback(() => {
     const selected = tabletopRef.current.objects.find(
@@ -2475,11 +1654,7 @@ export function EditorApp({
       ),
     }));
     setSelectedObjectId(null);
-    notify("Objeto removido.", {
-      action: { label: "Desfazer", onClick: undo },
-      duration: 5_000,
-    });
-  }, [applyChange, selectedObjectId, undo]);
+  }, [applyChange, selectedObjectId]);
 
   const moveSelectedEntity = useCallback(
     (
@@ -3152,80 +2327,6 @@ export function EditorApp({
     [commitCommand],
   );
 
-  const addEffect = useCallback(
-    (type: SceneEffectType) => {
-      const defaults = EFFECT_DEFAULTS[type];
-      const effect: SceneEffect = {
-        ...defaults,
-        id: createId("effect"),
-        position: defaults.position ? { ...defaults.position } : null,
-      };
-
-      applyChange((document) => {
-        if (document.effects.length >= MAX_EFFECTS_PER_SCENE) {
-          return document;
-        }
-        return { ...document, effects: [...document.effects, effect] };
-      });
-    },
-    [applyChange],
-  );
-
-  const patchEffect = useCallback(
-    (effectId: string, patch: Partial<SceneEffect>, recordHistory = true) => {
-      applyChange(
-        (document) => ({
-          ...document,
-          effects: document.effects.map((effect) =>
-            effect.id === effectId ? { ...effect, ...patch } : effect,
-          ),
-        }),
-        recordHistory,
-      );
-    },
-    [applyChange],
-  );
-
-  const removeEffect = useCallback(
-    (effectId: string) => {
-      applyChange((document) => ({
-        ...document,
-        effects: document.effects.filter((effect) => effect.id !== effectId),
-      }));
-      setPositioningEffectId((current) =>
-        current === effectId ? null : current,
-      );
-    },
-    [applyChange],
-  );
-
-  const toggleEffectPositioning = useCallback((effectId: string) => {
-    setPositioningEffectId((current) =>
-      current === effectId ? null : effectId,
-    );
-    setSelectedTokenId(null);
-    setSelectedObjectId(null);
-    setTool("select");
-  }, []);
-
-  const placeEffect = useCallback(
-    (point: Point) => {
-      const effectId = positioningEffectId;
-      if (!effectId) {
-        return;
-      }
-      patchEffect(effectId, { position: point }, true);
-      setPositioningEffectId(null);
-    },
-    [patchEffect, positioningEffectId],
-  );
-
-  useEffect(() => {
-    if (panel !== "effects") {
-      setPositioningEffectId(null);
-    }
-  }, [panel]);
-
   const handleBackgroundFile = useCallback(
     async (file: File) => {
       try {
@@ -3761,9 +2862,29 @@ export function EditorApp({
   }, []);
 
   const effectiveTool: Tool = spacePanning ? "pan" : tool;
+  const hasContent =
+    Boolean(tabletop.background.imageDataUrl) ||
+    tabletop.objects.length > 0 ||
+    tabletop.tokens.length > 0 ||
+    tabletop.fog.baseHidden ||
+    tabletop.fog.strokes.length > 0 ||
+    tabletop.drawings.length > 0;
   const canUndo = pastRef.current.length > 0;
   const canRedo = futureRef.current.length > 0;
   void historyRevision;
+
+  useEffect(() => {
+    if (!hasContent) return;
+    const sceneId = tabletop.activeSceneId;
+    setSeenContentScenes((prev) => {
+      if (prev.has(sceneId)) return prev;
+      persistSeenContentScene(sceneId, prev);
+      return new Set(prev).add(sceneId);
+    });
+  }, [hasContent, tabletop.activeSceneId]);
+
+  const showEmptyStatePrompt =
+    !hasContent && !seenContentScenes.has(tabletop.activeSceneId);
 
   useEffect(() => {
     const handleGlobalKeyDown = (event: KeyboardEvent) => {
@@ -4069,13 +3190,11 @@ export function EditorApp({
               setTool("select");
               if (p === "library") {
                 setSelectedLibraryId(
-                  (current) =>
-                    current ?? tabletop.tokenLibrary[0]?.id ?? null,
+                  (current) => current ?? tabletop.tokenLibrary[0]?.id ?? null,
                 );
               } else if (p === "object-library") {
                 setSelectedObjectLibraryId(
-                  (current) =>
-                    current ?? tabletop.objectLibrary[0]?.id ?? null,
+                  (current) => current ?? tabletop.objectLibrary[0]?.id ?? null,
                 );
               }
             }
@@ -4110,7 +3229,6 @@ export function EditorApp({
 
           <TabletopStage
             document={tabletop}
-            effects={tabletop.effects}
             animationFps={performanceMode ? 24 : 60}
             performanceMode={performanceMode}
             tool={effectiveTool}
@@ -4124,7 +3242,6 @@ export function EditorApp({
             presentation={false}
             viewport={viewport}
             fitRequest={fitRequest}
-            effectPlacementId={positioningEffectId}
             onViewportChange={setViewport}
             onPreviewViewport={previewViewportMove}
             multiTokenIds={multiTokenIds}
@@ -4157,7 +3274,6 @@ export function EditorApp({
             }
             onPreviewToken={previewTokenMove}
             onPreviewObject={previewObjectMove}
-            onPlaceEffect={placeEffect}
             onInteractionStart={handleInteractionStart}
             onInteractionEnd={handleInteractionEnd}
             onAddFogStroke={appendFogStroke}
@@ -4166,6 +3282,45 @@ export function EditorApp({
             onFogPreviewChange={updateLiveFogPreview}
             onDrawPreviewChange={updateLiveDrawPreview}
           />
+
+          {showEmptyStatePrompt ? (
+            <div className="empty-state">
+              <div className="empty-illustration" aria-hidden="true">
+                <span className="empty-grid" />
+                <span className="empty-token one" />
+                <span className="empty-token two" />
+              </div>
+              <span className="eyebrow">SUA MESA ESTÁ PRONTA</span>
+              <h1>Comece pelo mapa</h1>
+              <p>
+                Arraste uma imagem para cá ou escolha um arquivo. Depois
+                adicione tokens e pinte as áreas que devem ficar ocultas.
+              </p>
+              <div className="empty-actions">
+                <Button
+                  type="button"
+                  className="primary-button"
+                  onClick={() => backgroundInputRef.current?.click()}
+                >
+                  <UploadIcon size={17} />
+                  Escolher mapa
+                </Button>
+                <Button
+                  type="button"
+                  variant="outline"
+                  className="secondary-button"
+                  onClick={() => addToken()}
+                >
+                  <PlusIcon size={17} />
+                  Adicionar token
+                </Button>
+              </div>
+              <small>
+                Também funciona soltando PNG, JPG, WebP ou GIF de até{" "}
+                {MAX_IMAGE_FILE_SIZE_MB} MB aqui.
+              </small>
+            </div>
+          ) : null}
 
           <div className="zoom-controls" aria-label="Controles de zoom">
             <Button
@@ -4421,7 +3576,6 @@ export function EditorApp({
               </span>
             </div>
           ) : null}
-
         </section>
 
         {selectedObject || selectedToken || panel ? (
@@ -4443,15 +3597,11 @@ export function EditorApp({
               onKeyDown={(event) => {
                 if (event.key === "ArrowLeft") {
                   event.preventDefault();
-                  setRailWidth((value) =>
-                    Math.min(MAX_RAIL_WIDTH, value + 20),
-                  );
+                  setRailWidth((value) => Math.min(MAX_RAIL_WIDTH, value + 20));
                 }
                 if (event.key === "ArrowRight") {
                   event.preventDefault();
-                  setRailWidth((value) =>
-                    Math.max(MIN_RAIL_WIDTH, value - 20),
-                  );
+                  setRailWidth((value) => Math.max(MIN_RAIL_WIDTH, value - 20));
                 }
               }}
               onPointerDown={(event) => {
@@ -4579,17 +3729,7 @@ export function EditorApp({
 
             {panel ? (
               <div className="editor-dock-zone">
-                {panel === "effects" ? (
-                  <EffectsPanel
-                    effects={tabletop.effects}
-                    positioningEffectId={positioningEffectId}
-                    onAdd={addEffect}
-                    onPatch={patchEffect}
-                    onRemove={removeEffect}
-                    onPosition={toggleEffectPositioning}
-                    onClose={() => setPanel(null)}
-                  />
-                ) : panel === "library" ? (
+                {panel === "library" ? (
                   <TokenLibraryPanel
                     items={tabletop.tokenLibrary}
                     selectedId={selectedLibraryId}
@@ -4645,14 +3785,16 @@ export function EditorApp({
                         message: `Rolagem ${result.count}${result.die.toUpperCase()}: ${result.total}`,
                         revision: Date.now(),
                       });
-                      showToast(
-                        `Rolagem: ${result.total}${result.isCrit ? " 🎯 (Crítico!)" : result.isFail ? " 💀 (Falha!)" : ""}`,
-                        result.isCrit
-                          ? "success"
-                          : result.isFail
-                            ? "error"
-                            : "neutral",
-                      );
+                      showToast(`Rolagem: ${result.total}`, "neutral");
+                      liveChannelRef.current?.postMessage({
+                        type: "dice-roll",
+                        id: result.id,
+                        die: result.die,
+                        count: result.count,
+                        modifier: result.modifier,
+                        rolls: result.rolls,
+                        total: result.total,
+                      } satisfies LiveDiceRollMessage);
                     }}
                   />
                 ) : panel === "initiative" ? (
@@ -4663,27 +3805,6 @@ export function EditorApp({
                     onFocusToken={(tokenId) => {
                       setSelectedTokenId(tokenId);
                       setSelectedObjectId(null);
-                    }}
-                  />
-                ) : panel === "notes" ? (
-                  <NotesPanel
-                    sceneName={
-                      tabletop.scenes.find(
-                        (s) => s.id === tabletop.activeSceneId,
-                      )?.name || "Cena"
-                    }
-                    notes={
-                      tabletop.scenes.find(
-                        (s) => s.id === tabletop.activeSceneId,
-                      )?.notes || ""
-                    }
-                    onChange={(notes) => {
-                      applyChange((doc) => {
-                        const scenes = doc.scenes.map((s) =>
-                          s.id === doc.activeSceneId ? { ...s, notes } : s,
-                        );
-                        return { ...doc, scenes };
-                      }, false);
                     }}
                   />
                 ) : panel === "layers" ? (

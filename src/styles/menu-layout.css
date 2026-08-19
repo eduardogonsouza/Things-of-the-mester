@@ -704,6 +704,7 @@
     flex: 0 1 132px;
   }
 
+  .scene-tabs .scene-tab .scene-tab-button,
   .scene-tabs .scene-tab .scene-close-button,
   .scene-tabs .scene-tab .scene-player-button {
     width: 26px;

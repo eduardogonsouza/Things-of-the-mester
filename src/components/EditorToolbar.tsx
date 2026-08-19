@@ -19,10 +19,8 @@ import {
   LibraryIcon,
   MeasureAreaIcon,
   MeasureIcon,
-  NotesIcon,
   ObjectIcon,
   PenIcon,
-  SparklesIcon,
   SwordsIcon,
   TokenIcon,
   TvIcon,
@@ -32,11 +30,9 @@ export type PanelType =
   | "library"
   | "object-library"
   | "background"
-  | "effects"
   | "layers"
   | "dice"
   | "initiative"
-  | "notes"
   | null;
 
 interface ToolbarButtonProps {
@@ -233,13 +229,6 @@ export function EditorToolbar({
           onClick={() => onTogglePanel(panel === "background" ? null : "background")}
         />
         <ToolbarButton
-          icon={<SparklesIcon size={20} />}
-          label="Efeitos Climáticos"
-          shortcut="E"
-          isActive={panel === "effects"}
-          onClick={() => onTogglePanel(panel === "effects" ? null : "effects")}
-        />
-        <ToolbarButton
           icon={<LayersIcon size={20} />}
           label="Camadas"
           shortcut="L"
@@ -262,13 +251,6 @@ export function EditorToolbar({
           shortcut="I"
           isActive={panel === "initiative"}
           onClick={() => onTogglePanel(panel === "initiative" ? null : "initiative")}
-        />
-        <ToolbarButton
-          icon={<NotesIcon size={20} />}
-          label="Anotações do Mestre"
-          shortcut="N"
-          isActive={panel === "notes"}
-          onClick={() => onTogglePanel(panel === "notes" ? null : "notes")}
         />
       </div>
     </nav>

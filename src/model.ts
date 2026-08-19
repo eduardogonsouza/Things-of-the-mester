@@ -19,35 +19,6 @@ export interface Point {
   y: number;
 }
 
-export type SceneEffectType =
-  | "fire"
-  | "rain"
-  | "snow"
-  | "smoke"
-  | "sparkle"
-  | "light"
-  | "embers"
-  | "fireflies"
-  | "dust"
-  | "leaves"
-  | "bubbles"
-  | "lightning"
-  | "aurora"
-  | "portal"
-  | "ripple"
-  | "bats";
-
-export interface SceneEffect {
-  id: string;
-  type: SceneEffectType;
-  enabled: boolean;
-  intensity: number;
-  opacity: number;
-  color: string;
-  position: Point | null;
-  radius: number;
-}
-
 export interface BackgroundSettings {
   color: string;
   imageDataUrl: string | null;
@@ -168,8 +139,6 @@ export interface TabletopScene {
     strokes: FogStroke[];
   };
   drawings: DrawStroke[];
-  effects: SceneEffect[];
-  notes?: string;
 }
 
 export interface TokenLibraryItem {
@@ -213,175 +182,22 @@ export interface TabletopDocument {
     strokes: FogStroke[];
   };
   drawings: DrawStroke[];
-  effects: SceneEffect[];
   scenes: TabletopScene[];
   activeSceneId: string;
   tokenLibrary: TokenLibraryItem[];
   objectLibrary: ObjectLibraryItem[];
   updatedAt: string;
-  notes?: string;
   initiative: InitiativeState;
   playerSceneId: string | null;
 }
 
 export const WORLD_WIDTH = 1600 as const;
 export const WORLD_HEIGHT = 1000 as const;
-export const MAX_EFFECTS_PER_SCENE = 20;
 export const MAX_TOKEN_IMAGE_VARIANTS = 9;
 export const MAX_INITIATIVE_COMBATANTS = 200;
 export const MAX_INITIATIVE_CONDITIONS = 20;
 export const MAX_INITIATIVE_ROUND = 9999;
 export const MAX_INITIATIVE_SCORE = 999;
-
-export const EFFECT_DEFAULTS: Record<
-  SceneEffectType,
-  Omit<SceneEffect, "id">
-> = {
-  fire: {
-    type: "fire",
-    enabled: true,
-    intensity: 0.6,
-    opacity: 0.8,
-    color: "#ff6b35",
-    position: null,
-    radius: 80,
-  },
-  rain: {
-    type: "rain",
-    enabled: true,
-    intensity: 0.5,
-    opacity: 0.5,
-    color: "#a8c8e8",
-    position: null,
-    radius: 0,
-  },
-  snow: {
-    type: "snow",
-    enabled: true,
-    intensity: 0.4,
-    opacity: 0.6,
-    color: "#e8f0ff",
-    position: null,
-    radius: 0,
-  },
-  smoke: {
-    type: "smoke",
-    enabled: true,
-    intensity: 0.3,
-    opacity: 0.4,
-    color: "#8a8a8a",
-    position: null,
-    radius: 120,
-  },
-  sparkle: {
-    type: "sparkle",
-    enabled: true,
-    intensity: 0.5,
-    opacity: 0.7,
-    color: "#ffd700",
-    position: null,
-    radius: 100,
-  },
-  light: {
-    type: "light",
-    enabled: true,
-    intensity: 0.6,
-    opacity: 0.5,
-    color: "#ffcc44",
-    position: null,
-    radius: 150,
-  },
-  embers: {
-    type: "embers",
-    enabled: true,
-    intensity: 0.55,
-    opacity: 0.8,
-    color: "#ff9b42",
-    position: null,
-    radius: 100,
-  },
-  fireflies: {
-    type: "fireflies",
-    enabled: true,
-    intensity: 0.45,
-    opacity: 0.75,
-    color: "#cfff70",
-    position: null,
-    radius: 180,
-  },
-  dust: {
-    type: "dust",
-    enabled: true,
-    intensity: 0.35,
-    opacity: 0.55,
-    color: "#ead9ae",
-    position: null,
-    radius: 0,
-  },
-  leaves: {
-    type: "leaves",
-    enabled: true,
-    intensity: 0.45,
-    opacity: 0.7,
-    color: "#a96f35",
-    position: null,
-    radius: 0,
-  },
-  bubbles: {
-    type: "bubbles",
-    enabled: true,
-    intensity: 0.45,
-    opacity: 0.55,
-    color: "#78d7ff",
-    position: null,
-    radius: 0,
-  },
-  lightning: {
-    type: "lightning",
-    enabled: true,
-    intensity: 0.55,
-    opacity: 0.85,
-    color: "#b8d9ff",
-    position: null,
-    radius: 0,
-  },
-  aurora: {
-    type: "aurora",
-    enabled: true,
-    intensity: 0.4,
-    opacity: 0.45,
-    color: "#63ffd0",
-    position: null,
-    radius: 0,
-  },
-  portal: {
-    type: "portal",
-    enabled: true,
-    intensity: 0.6,
-    opacity: 0.8,
-    color: "#9b6cff",
-    position: null,
-    radius: 120,
-  },
-  ripple: {
-    type: "ripple",
-    enabled: true,
-    intensity: 0.45,
-    opacity: 0.6,
-    color: "#65cfff",
-    position: null,
-    radius: 140,
-  },
-  bats: {
-    type: "bats",
-    enabled: true,
-    intensity: 0.5,
-    opacity: 0.75,
-    color: "#7f6a91",
-    position: null,
-    radius: 220,
-  },
-};
 
 const DEFAULT_BACKGROUND: BackgroundSettings = {
   color: "#171b24",
@@ -464,7 +280,6 @@ export function createBlankScene(name = "Nova cena"): TabletopScene {
       strokes: [],
     },
     drawings: [],
-    effects: [],
   };
 }
 
@@ -479,7 +294,6 @@ function shareDocumentProjection(
   | "tokens"
   | "fog"
   | "drawings"
-  | "effects"
 > {
   return {
     world: document.world,
@@ -489,7 +303,6 @@ function shareDocumentProjection(
     tokens: document.tokens,
     fog: document.fog,
     drawings: document.drawings,
-    effects: document.effects,
   };
 }
 
@@ -504,8 +317,7 @@ function projectionAlreadyShared(
     scene.objects === document.objects &&
     scene.tokens === document.tokens &&
     scene.fog === document.fog &&
-    scene.drawings === document.drawings &&
-    scene.effects === document.effects
+    scene.drawings === document.drawings
   );
 }
 
@@ -516,7 +328,6 @@ function freezeProjectionInDevelopment(document: TabletopDocument): void {
 
   Object.freeze(document.tokens);
   Object.freeze(document.objects);
-  Object.freeze(document.effects);
   Object.freeze(document.fog);
   Object.freeze(document.fog.strokes);
   Object.freeze(document.drawings);
@@ -760,7 +571,6 @@ function normalizeProjection(
     | "tokens"
     | "fog"
     | "drawings"
-    | "effects"
   >,
 ): Pick<
   TabletopScene,
@@ -771,7 +581,6 @@ function normalizeProjection(
   | "tokens"
   | "fog"
   | "drawings"
-  | "effects"
 > {
   return {
     world: {
@@ -784,56 +593,7 @@ function normalizeProjection(
     tokens: normalizeTokens(input.tokens, fallback.tokens),
     fog: normalizeFog(input.fog, fallback.fog),
     drawings: normalizeDrawings(input.drawings, fallback.drawings),
-    effects: normalizeEffects(input.effects, fallback.effects),
   };
-}
-
-export function normalizeEffect(
-  input: unknown,
-  index = 0,
-  usedIds = new Set<string>(),
-): SceneEffect | null {
-  if (!isRecord(input) || !isSceneEffectType(input.type)) {
-    return null;
-  }
-
-  const defaults = EFFECT_DEFAULTS[input.type];
-  const normalizedPosition =
-    input.position === null
-      ? null
-      : (normalizePoint(input.position) ??
-        (defaults.position ? { ...defaults.position } : null));
-
-  return {
-    id: readUniqueId(input.id, `effect-${index + 1}`, usedIds),
-    type: input.type,
-    enabled: readBoolean(input.enabled, defaults.enabled),
-    intensity: readBoundedNumber(input.intensity, defaults.intensity, 0, 1),
-    opacity: readBoundedNumber(input.opacity, defaults.opacity, 0, 1),
-    color: readColor(input.color, defaults.color),
-    position: normalizedPosition,
-    radius: readBoundedNumber(
-      input.radius,
-      defaults.radius,
-      0,
-      Math.max(WORLD_WIDTH, WORLD_HEIGHT),
-    ),
-  };
-}
-
-export function normalizeEffects(
-  input: unknown,
-  fallback: SceneEffect[] = [],
-): SceneEffect[] {
-  if (!Array.isArray(input)) {
-    return fallback.map(cloneEffect);
-  }
-
-  const usedIds = new Set<string>();
-  return input
-    .slice(0, MAX_EFFECTS_PER_SCENE)
-    .map((effect, index) => normalizeEffect(effect, index, usedIds))
-    .filter((effect): effect is SceneEffect => effect !== null);
 }
 
 function normalizeBackground(
@@ -1272,7 +1032,6 @@ function cloneDocumentProjection(
   | "tokens"
   | "fog"
   | "drawings"
-  | "effects"
 > {
   return {
     world: { ...document.world },
@@ -1282,7 +1041,6 @@ function cloneDocumentProjection(
     tokens: document.tokens.map(cloneToken),
     fog: cloneFog(document.fog),
     drawings: document.drawings.map(cloneDrawStroke),
-    effects: document.effects.map(cloneEffect),
   };
 }
 
@@ -1297,7 +1055,6 @@ function cloneSceneProjection(
   | "tokens"
   | "fog"
   | "drawings"
-  | "effects"
 > {
   return {
     world: { ...scene.world },
@@ -1307,7 +1064,6 @@ function cloneSceneProjection(
     tokens: scene.tokens.map(cloneToken),
     fog: cloneFog(scene.fog),
     drawings: scene.drawings.map(cloneDrawStroke),
-    effects: scene.effects.map(cloneEffect),
   };
 }
 
@@ -1325,13 +1081,6 @@ function cloneToken(token: TokenEntity): TokenEntity {
 
 function cloneObject(object: ObjectEntity): ObjectEntity {
   return { ...object };
-}
-
-function cloneEffect(effect: SceneEffect): SceneEffect {
-  return {
-    ...effect,
-    position: effect.position ? { ...effect.position } : null,
-  };
 }
 
 function cloneFog(fog: TabletopScene["fog"]): TabletopScene["fog"] {
@@ -1438,27 +1187,6 @@ function readFogShape(value: unknown, fallback: FogShape): FogShape {
   return value === "brush" || value === "rectangle" || value === "ellipse"
     ? value
     : fallback;
-}
-
-function isSceneEffectType(value: unknown): value is SceneEffectType {
-  return (
-    value === "fire" ||
-    value === "rain" ||
-    value === "snow" ||
-    value === "smoke" ||
-    value === "sparkle" ||
-    value === "light" ||
-    value === "embers" ||
-    value === "fireflies" ||
-    value === "dust" ||
-    value === "leaves" ||
-    value === "bubbles" ||
-    value === "lightning" ||
-    value === "aurora" ||
-    value === "portal" ||
-    value === "ripple" ||
-    value === "bats"
-  );
 }
 
 function readDate(value: unknown, fallback: string): string {

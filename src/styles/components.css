@@ -182,16 +182,6 @@
   line-height: 1;
 }
 
-.dice-result-val.is-crit {
-  color: #4ecdc4;
-  text-shadow: 0 0 14px rgba(78, 205, 196, 0.6);
-}
-
-.dice-result-val.is-fail {
-  color: #ff6b6b;
-  text-shadow: 0 0 14px rgba(255, 107, 107, 0.6);
-}
-
 .dice-history-list {
   display: flex;
   flex-direction: column;

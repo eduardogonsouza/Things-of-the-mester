@@ -69,6 +69,17 @@ export interface LivePlayerPointerMessage {
   point: Point | null;
 }
 
+export interface LiveDiceRollMessage {
+  type: "dice-roll";
+  id: string;
+  die: string;
+  count: number;
+  modifier: number;
+  rolls: number[];
+  total: number;
+  label?: string;
+}
+
 export type LiveSyncMessage =
   | LiveStateMessage
   | LiveReadyMessage
@@ -77,7 +88,8 @@ export type LiveSyncMessage =
   | LiveViewportMessage
   | LivePlayerStatusMessage
   | LiveOverlayMessage
-  | LivePlayerPointerMessage;
+  | LivePlayerPointerMessage
+  | LiveDiceRollMessage;
 
 export function createLiveSyncChannel(): BroadcastChannel | null {
   if (typeof globalThis.BroadcastChannel !== "function") {

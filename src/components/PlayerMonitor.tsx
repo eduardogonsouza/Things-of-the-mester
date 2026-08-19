@@ -438,7 +438,6 @@ export function PlayerMonitor({
         <div ref={previewRef} className="player-monitor-preview">
           <TabletopStage
             document={previewDocument}
-            effects={fullQuality ? previewDocument.effects : []}
             animationFps={
               fullQuality
                 ? performanceMode
@@ -482,9 +481,6 @@ export function PlayerMonitor({
               <path d="M1.5 1.5v17.2l4.35-4.15 3.15 7.2 3.35-1.5-3.12-7.05h6.15L1.5 1.5Z" />
             </svg>
           </span>
-          {!fullQuality && previewDocument.effects.length > 0 ? (
-            <span className="player-monitor-quality">Prévia leve</span>
-          ) : null}
         </div>
       ) : null}
     </section>

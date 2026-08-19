@@ -135,8 +135,7 @@ function projectCanonicalActiveScene(
     document.objects === scene.objects &&
     document.tokens === scene.tokens &&
     document.fog === scene.fog &&
-    document.drawings === scene.drawings &&
-    document.effects === scene.effects
+    document.drawings === scene.drawings
   ) {
     return document;
   }
@@ -150,7 +149,6 @@ function projectCanonicalActiveScene(
     tokens: scene.tokens,
     fog: scene.fog,
     drawings: scene.drawings,
-    effects: scene.effects,
   };
 }
 
@@ -492,7 +490,6 @@ function sceneStructuralCost(scene: TabletopScene | null): number {
     1 +
     scene.tokens.length +
     scene.objects.length +
-    scene.effects.length +
     scene.fog.strokes.length +
     fogPoints
   );

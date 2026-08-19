@@ -14,8 +14,6 @@ export interface RollResult {
   modifier: number;
   rolls: number[];
   total: number;
-  isCrit: boolean;
-  isFail: boolean;
   timestamp: string;
   label?: string;
 }
@@ -103,10 +101,6 @@ export function QuickDice({
       const highest = Math.max(...individualRolls);
       const total = highest + mod;
 
-      const isD20 = die === "d20";
-      const isCrit = isD20 && highest === 20;
-      const isFail = isD20 && highest === 1;
-
       const now = new Date();
       const timeStr = now.toLocaleTimeString([], {
         hour: "2-digit",
@@ -122,8 +116,6 @@ export function QuickDice({
         modifier: mod,
         rolls: individualRolls,
         total,
-        isCrit,
-        isFail,
         timestamp: timeStr,
       };
 
@@ -249,15 +241,7 @@ export function QuickDice({
       </div>
 
       {currentResult && (
-        <div
-          className={`dice-result-banner ${
-            currentResult.isCrit
-              ? "border-emerald-400 bg-emerald-950/40 animate-dice-crit"
-              : currentResult.isFail
-                ? "border-rose-500 bg-rose-950/40 animate-dice-fail"
-                : ""
-          }`}
-        >
+        <div className="dice-result-banner">
           <div className="flex flex-col gap-0.5">
             <span className="text-[11px] font-semibold text-muted-foreground">
               {currentResult.count > 1 ? `${currentResult.count}` : ""}
@@ -270,25 +254,9 @@ export function QuickDice({
                 {Math.max(...currentResult.rolls)}
               </span>
             )}
-            {currentResult.isCrit && (
-              <span className="text-[10px] font-extrabold text-emerald-400 uppercase">
-                Acerto Crítico! 🎯
-              </span>
-            )}
-            {currentResult.isFail && (
-              <span className="text-[10px] font-extrabold text-rose-400 uppercase">
-                Falha Crítica! 💀
-              </span>
-            )}
           </div>
 
-          <div
-            className={`dice-result-val ${
-              currentResult.isCrit ? "is-crit" : currentResult.isFail ? "is-fail" : ""
-            }`}
-          >
-            {currentResult.total}
-          </div>
+          <div className="dice-result-val">{currentResult.total}</div>
         </div>
       )}
 
@@ -307,11 +275,7 @@ export function QuickDice({
                     {item.modifier !== 0 ? ` ${item.modifier > 0 ? "+" : ""}${item.modifier}` : ""}
                   </span>
                   <span className="text-[9px] text-muted-foreground">{item.timestamp}</span>
-                  <span
-                    className={`font-bold ml-auto ${
-                      item.isCrit ? "text-emerald-400" : item.isFail ? "text-rose-400" : "text-primary"
-                    }`}
-                  >
+                  <span className="font-bold ml-auto text-primary">
                     = {item.total}
                   </span>
                 </div>
