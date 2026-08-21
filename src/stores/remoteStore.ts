@@ -292,6 +292,7 @@ export async function writeRemoteCache(
       id: entry.id,
       tokenLibrary: entry.document.tokenLibrary,
       objectLibrary: entry.document.objectLibrary,
+      audioLibrary: entry.document.audioLibrary,
     } satisfies RemoteLibraryRow);
   }
 

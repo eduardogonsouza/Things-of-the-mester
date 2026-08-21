@@ -38,7 +38,8 @@ export function diffTabletopChangeSet(
       .map((scene) => scene.id),
     librariesChanged:
       before.tokenLibrary !== after.tokenLibrary ||
-      before.objectLibrary !== after.objectLibrary,
+      before.objectLibrary !== after.objectLibrary ||
+      before.audioLibrary !== after.audioLibrary,
   };
 }
 
