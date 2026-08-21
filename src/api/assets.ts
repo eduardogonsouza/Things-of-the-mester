@@ -1,0 +1,64 @@
+import { apiFetch } from "./client";
+import type { Asset } from "./types";
+import {
+  findRemoteAssetId,
+  forgetRemoteAssetId,
+  rememberRemoteAssetId,
+  resolveRegisteredOriginalBlob,
+  sha256Blob,
+} from "../assets/localAssetRegistry";
+import { inspectImageBlob } from "../assets/imagePipeline";
+import { validateImageFile } from "../files";
+
+export async function uploadAsset(
+  file: Blob,
+  fileName = "imagem",
+): Promise<Asset> {
+  validateImageFile(file);
+  await inspectImageBlob(file);
+  const form = new FormData();
+  form.append("file", file, fileName);
+
+  return apiFetch<Asset>("/assets/upload", { method: "POST", body: form });
+}
+
+export async function uploadAssetIdCached(
+  file: Blob,
+  fileName = "imagem",
+): Promise<string> {
+  const registeredOriginal = await resolveRegisteredOriginalBlob(file).catch(
+    () => null,
+  );
+  const uploadBlob = registeredOriginal?.blob ?? file;
+  const hash = registeredOriginal?.asset.hash ?? (await sha256Blob(uploadBlob));
+  const existingAssetId = await findRemoteAssetId(hash);
+  if (existingAssetId) {
+    return existingAssetId;
+  }
+
+  const asset = await uploadAsset(uploadBlob, fileName);
+  await rememberRemoteAssetId(hash, asset.id);
+  return asset.id;
+}
+
+export function getAsset(id: string): Promise<Asset> {
+  return apiFetch<Asset>(`/assets/${id}`);
+}
+
+export async function signAssets(
+  assetIds: string[],
+): Promise<{ assets: Asset[]; expiresInSeconds: number }> {
+  if (assetIds.length === 0) {
+    return { assets: [], expiresInSeconds: 0 };
+  }
+
+  return apiFetch<{ assets: Asset[]; expiresInSeconds: number }>(
+    "/assets/sign",
+    { method: "POST", body: { assetIds } },
+  );
+}
+
+export async function deleteAsset(id: string): Promise<void> {
+  await apiFetch<void>(`/assets/${id}`, { method: "DELETE" });
+  await forgetRemoteAssetId(id);
+}

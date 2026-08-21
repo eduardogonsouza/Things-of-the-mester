@@ -5,16 +5,48 @@ import {
   useRef,
   useState,
   type ChangeEvent,
+  type CSSProperties,
   type ReactNode,
+  type SetStateAction,
 } from "react";
+import { Badge } from "@/components/ui/badge";
+import {
+  AlertDialog,
+  AlertDialogAction,
+  AlertDialogCancel,
+  AlertDialogContent,
+  AlertDialogDescription,
+  AlertDialogFooter,
+  AlertDialogHeader,
+  AlertDialogTitle,
+} from "@/components/ui/alert-dialog";
+import { Button } from "@/components/ui/button";
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogHeader,
+  DialogTitle,
+} from "@/components/ui/dialog";
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuGroup,
+  DropdownMenuItem,
+  DropdownMenuLabel,
+  DropdownMenuSeparator,
+  DropdownMenuTrigger,
+} from "@/components/ui/dropdown-menu";
+import { Input } from "@/components/ui/input";
+import { Label } from "@/components/ui/label";
+import { Separator } from "@/components/ui/separator";
+import { Slider } from "@/components/ui/slider";
+import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group";
+import { toast as notify } from "sonner";
 import {
   CheckIcon,
   BrushIcon,
-  ChevronIcon,
-  CloseIcon,
-  CursorIcon,
   DownloadIcon,
-  DuplicateIcon,
   EraserIcon,
   EyeClosedIcon,
   EyeIcon,
@@ -23,41 +55,63 @@ import {
   FocusIcon,
   FolderOpenIcon,
   GridIcon,
-  HandIcon,
-  ImageIcon,
-  LibraryIcon,
-  LockIcon,
   LogoMark,
   MinusIcon,
   MeasureAreaIcon,
   MeasureIcon,
   MoreIcon,
+  PenIcon,
   PlusIcon,
-  PresentIcon,
   RectangleIcon,
   RedoIcon,
-  TokenIcon,
+  SparklesIcon,
   TrashIcon,
   UndoIcon,
-  UnlockIcon,
   UploadIcon,
+  CommandIcon,
 } from "./components/Icons";
+import { PlayerMonitor } from "./components/PlayerMonitor";
+import { ObjectInspector } from "./components/ObjectInspector";
+import { ObjectLibraryPanel } from "./components/ObjectLibraryPanel";
 import { TokenLibraryPanel } from "./components/TokenLibraryPanel";
+import { TabletopStage, type Viewport } from "./components/TabletopStage";
 import {
-  TabletopStage,
-  type Viewport,
-} from "./components/TabletopStage";
+  QuickDice,
+  EMPTY_QUICK_DICE_STATE,
+  type QuickDiceState,
+} from "./components/QuickDice";
+import { AudioPanel } from "./components/AudioPanel";
+import { CommandPalette } from "./components/CommandPalette";
+import { InitiativeTracker } from "./components/InitiativeTracker";
+import { OnboardingOverlay } from "./components/OnboardingOverlay";
+import { EditorToolbar, type PanelType } from "./components/EditorToolbar";
+import { TokenInspector } from "./components/TokenInspector";
+import { BackgroundInspector } from "./components/BackgroundInspector";
+import {
+  resumeBackgroundWork,
+  suspendBackgroundWork,
+} from "./sync/interactionGate";
 import {
   clamp,
   createBlankScene,
   createId,
   createInitialDocument,
+  getTabletopStackEntries,
+  MAX_TOKEN_IMAGE_VARIANTS,
   normalizeImportedDocument,
   projectScene,
-  snapValue,
   syncActiveScene,
   type Point,
+  type DrawStroke,
+  type FogStroke,
   type FogShape,
+  type ObjectEntity,
+  type ObjectLibraryItem,
+  projectSceneForPlayers,
+  type AudioLibraryItem,
+  type AudioTrackKind,
+  type SceneAudio,
+  type InitiativeState,
   type TabletopDocument,
   type TabletopScene,
   type TokenEntity,
@@ -65,104 +119,390 @@ import {
   type Tool,
 } from "./model";
 import {
-  downloadJson,
+  exportDocument,
+  MAX_IMAGE_FILE_SIZE_MB,
   readImageFile,
   readJsonFile,
-  safeFileName,
 } from "./files";
-import { clearSavedDocument, loadDocument, saveDocument } from "./storage";
+import {
+  pauseSoundtrack,
+  playEffect,
+  resumeBlockedAudio,
+  resumeSoundtrack,
+  seekSoundtrack,
+  setSoundtrack,
+  setSoundtrackEndedListener,
+  shutdownAudioEngine,
+  stopEffect,
+} from "./audio/audioEngine";
+import {
+  createAudioItemFromFile,
+  createAudioItemFromUrl,
+  AUDIO_FILE_ACCEPT,
+} from "./audio/audioLibrary";
+import { deleteAudioBlob } from "./audio/audioStore";
+import {
+  useAudioEngineState,
+  useAudioSettings,
+} from "./audio/useAudioSettings";
+import { rememberRecoveryDocument } from "./recovery";
+import { localTabletopStore, type TabletopStore } from "./stores/tabletopStore";
 import { PlayerView } from "./PlayerView";
+import { usePerformanceMode } from "./usePerformanceMode";
+import { LayersPanel } from "./editor/LayersPanel";
+import { SceneTabs } from "./editor/SceneTabs";
+import {
+  applyDocumentCommand,
+  changeSetForCommand,
+  createAppendDrawStrokeCommand,
+  createAppendFogStrokeCommand,
+  createReplaceDrawingsCommand,
+  createPatchObjectCommand,
+  createPatchTokenCommand,
+  createReplaceFogCommand,
+  createStructuralCommand,
+  isPositionOnlyCommand,
+  trimDocumentCommandHistory,
+  type ReversibleDocumentCommand,
+} from "./editor/documentCommands";
+import {
+  diffTabletopChangeSet,
+  emptyTabletopChangeSet,
+  mergeTabletopChangeSets,
+  type TabletopChangeSet,
+} from "./stores/persistenceChange";
 import {
   createLiveSyncChannel,
+  type LiveDiceRollMessage,
+  type LiveMeasurementOverlay,
+  type LiveObjectMoveMessage,
+  type LiveOverlayMessage,
+  type LivePlayerStatusMessage,
   type LiveStateMessage,
   type LiveSyncMessage,
   type LiveTokenMoveMessage,
+  type LiveViewportMessage,
 } from "./liveSync";
 
-type SidePanel = "background" | "library" | null;
+type SidePanel = PanelType;
 type SaveStatus = "loading" | "saved" | "saving" | "error";
-type ToastTone = "neutral" | "success" | "error";
+type ToastTone = "neutral" | "success" | "warning" | "error";
 
-interface ToastState {
-  id: number;
-  message: string;
-  tone: ToastTone;
-}
-
-interface ToolButtonProps {
-  active?: boolean;
-  label: string;
-  shortcut?: string;
-  icon: ReactNode;
-  onClick: () => void;
-}
-
-interface InspectorProps {
-  tabletop: TabletopDocument;
-  selectedToken: TokenEntity | null;
-  panel: SidePanel;
-  onClose: () => void;
-  onPatchToken: (
-    tokenId: string,
-    patch: Partial<TokenEntity>,
-    recordHistory?: boolean,
-  ) => void;
-  onDuplicateToken: () => void;
-  onDeleteToken: () => void;
-  onSaveToken: () => void;
-  onStashToken: () => void;
-  onChooseTokenImage: () => void;
-  onAddTokenVariant: () => void;
-  onRemoveTokenVariant: (index: number) => void;
-  onApplyTokenVariant: (index: number) => void;
-  onRemoveTokenImage: () => void;
-  onChooseBackground: () => void;
-  onPatchBackground: (
-    patch: Partial<TabletopDocument["background"]>,
-    recordHistory?: boolean,
-  ) => void;
-  onPatchGrid: (
-    patch: Partial<TabletopDocument["grid"]>,
-    recordHistory?: boolean,
-  ) => void;
-}
+const DRAW_COLORS = [
+  "#ef4444",
+  "#f97316",
+  "#facc15",
+  "#22c55e",
+  "#38bdf8",
+  "#8b5cf6",
+  "#f4f4f5",
+  "#111318",
+];
 
 const TOKEN_COLORS = [
-  "#ee6b5f",
-  "#f3a94b",
-  "#65c18c",
-  "#54a8d8",
-  "#8278e5",
-  "#d56db1",
+  "#7b8bff",
+  "#4ecdc4",
+  "#ff6b6b",
+  "#f7b731",
+  "#a55eea",
+  "#ff9ff3",
+  "#54a0ff",
+  "#1dd1a1",
 ];
 
-const BACKGROUND_PRESETS = [
-  { name: "Carvão", color: "#171b24" },
-  { name: "Pergaminho", color: "#6b5a3e" },
-  { name: "Floresta", color: "#1f3a32" },
-  { name: "Oceano", color: "#17364a" },
-  { name: "Vinho", color: "#44212a" },
-];
+const SEEN_CONTENT_SCENES_KEY = "mester_seen_content_scenes";
+
+function readSeenContentScenes(): Set<string> {
+  try {
+    const raw = localStorage.getItem(SEEN_CONTENT_SCENES_KEY);
+    if (!raw) return new Set();
+    const parsed = JSON.parse(raw);
+    return Array.isArray(parsed)
+      ? new Set(
+          parsed.filter((value): value is string => typeof value === "string"),
+        )
+      : new Set();
+  } catch {
+    return new Set();
+  }
+}
+
+function persistSeenContentScene(sceneId: string, scenes: Set<string>): void {
+  try {
+    localStorage.setItem(
+      SEEN_CONTENT_SCENES_KEY,
+      JSON.stringify([...scenes, sceneId]),
+    );
+  } catch {}
+}
+
+function pickNextPlaylistTrack(
+  playlist: string[],
+  currentId: string,
+  shuffle: boolean,
+): string | null {
+  if (playlist.length === 0) return null;
+
+  if (shuffle) {
+    const candidates = playlist.filter((id) => id !== currentId);
+    const pool = candidates.length > 0 ? candidates : playlist;
+    return pool[Math.floor(Math.random() * pool.length)];
+  }
+
+  const index = playlist.indexOf(currentId);
+  if (index < 0) return playlist[0];
+  return playlist[(index + 1) % playlist.length];
+}
 
 const MAX_HISTORY = 60;
+const MAX_HISTORY_STRUCTURAL_COST = 100_000;
+const LIVE_STATE_SYNC_DELAY = 100;
+const LIVE_STATE_CHECKPOINT_INTERVAL = 5_000;
+const MOBILE_LAYOUT_QUERY = "(max-width: 800px)";
 
-function libraryItemFromToken(
-  token: TokenEntity,
-  id = createId("library-token"),
-): TokenLibraryItem {
+function matchesMobileLayout(): boolean {
+  return (
+    typeof window !== "undefined" &&
+    window.matchMedia(MOBILE_LAYOUT_QUERY).matches
+  );
+}
+
+interface ContentTally {
+  scenes: number;
+  tokens: number;
+  objects: number;
+}
+
+function tallyRawContent(raw: unknown): ContentTally {
+  const tally: ContentTally = { scenes: 0, tokens: 0, objects: 0 };
+  if (typeof raw !== "object" || raw === null) {
+    return tally;
+  }
+
+  const source = raw as Record<string, unknown>;
+  const scenes = Array.isArray(source.scenes) ? source.scenes : null;
+
+  if (scenes && scenes.length > 0) {
+    tally.scenes = scenes.length;
+    for (const scene of scenes) {
+      if (typeof scene !== "object" || scene === null) continue;
+      const entry = scene as Record<string, unknown>;
+      if (Array.isArray(entry.tokens)) tally.tokens += entry.tokens.length;
+      if (Array.isArray(entry.objects)) tally.objects += entry.objects.length;
+    }
+    return tally;
+  }
+
+  tally.scenes = 1;
+  if (Array.isArray(source.tokens)) tally.tokens = source.tokens.length;
+  if (Array.isArray(source.objects)) tally.objects = source.objects.length;
+  return tally;
+}
+
+function tallyDocumentContent(document: TabletopDocument): ContentTally {
   return {
-    id,
-    name: token.name,
-    imageDataUrl: token.imageDataUrl,
-    variants: [...token.variants],
-    color: token.color,
-    frame: token.frame,
-    opacity: token.opacity,
-    defaultSize: token.size,
-    rotation: token.rotation,
-    mirrorX: token.mirrorX,
-    mirrorY: token.mirrorY,
-    showLabel: token.showLabel,
+    scenes: document.scenes.length,
+    tokens: document.scenes.reduce(
+      (total, scene) => total + scene.tokens.length,
+      0,
+    ),
+    objects: document.scenes.reduce(
+      (total, scene) => total + scene.objects.length,
+      0,
+    ),
+  };
+}
+
+function describeImportLosses(
+  before: ContentTally,
+  after: ContentTally,
+): string | null {
+  const losses: string[] = [];
+  const lostScenes = before.scenes - after.scenes;
+  const lostTokens = before.tokens - after.tokens;
+  const lostObjects = before.objects - after.objects;
+
+  if (lostScenes > 0) {
+    losses.push(`${lostScenes} ${lostScenes === 1 ? "cena" : "cenas"}`);
+  }
+  if (lostTokens > 0) {
+    losses.push(`${lostTokens} ${lostTokens === 1 ? "token" : "tokens"}`);
+  }
+  if (lostObjects > 0) {
+    losses.push(`${lostObjects} ${lostObjects === 1 ? "objeto" : "objetos"}`);
+  }
+
+  return losses.length > 0 ? losses.join(", ") : null;
+}
+const DEFAULT_RAIL_WIDTH = 360;
+const MIN_RAIL_WIDTH = 260;
+const MAX_RAIL_WIDTH = 640;
+const STATIC_OBJECT_IMAGE_TYPES = new Set([
+  "image/png",
+  "image/jpeg",
+  "image/webp",
+]);
+
+function validateObjectImageFile(file: File): void {
+  if (!STATIC_OBJECT_IMAGE_TYPES.has(file.type.trim().toLowerCase())) {
+    throw new Error("Use uma imagem PNG, JPEG ou WebP para objetos.");
+  }
+}
+
+function readImageDimensions(
+  dataUrl: string,
+): Promise<{ width: number; height: number }> {
+  return new Promise((resolve, reject) => {
+    const image = new Image();
+    image.onload = () => {
+      if (image.naturalWidth > 0 && image.naturalHeight > 0) {
+        resolve({ width: image.naturalWidth, height: image.naturalHeight });
+      } else {
+        reject(new Error("A imagem do objeto não possui dimensões válidas."));
+      }
+    };
+    image.onerror = () =>
+      reject(new Error("Não foi possível ler as dimensões da imagem."));
+    image.src = dataUrl;
+  });
+}
+
+function fitObjectImageToGrid(
+  image: { width: number; height: number },
+  gridSize: number,
+): { width: number; height: number } {
+  const longestSide = Math.max(24, gridSize * 2);
+  const scale = longestSide / Math.max(image.width, image.height);
+  return {
+    width: Math.max(12, image.width * scale),
+    height: Math.max(12, image.height * scale),
+  };
+}
+
+function objectNameFromFile(file: File, fallback: string): string {
+  const withoutExtension = file.name.replace(/\.[^.]+$/, "").trim();
+  return (withoutExtension || fallback).slice(0, 48);
+}
+
+function nextFrontStackOrder(
+  document: Pick<TabletopDocument, "tokens" | "objects">,
+): number {
+  const entries = getTabletopStackEntries(document);
+  return entries.length === 0
+    ? 0
+    : Math.max(...entries.map((entry) => entry.order)) + 1;
+}
+
+function stackOrderForNewObject(
+  document: Pick<TabletopDocument, "tokens" | "objects">,
+  layer: ObjectEntity["layer"],
+): number {
+  const entries = getTabletopStackEntries(document);
+  if (layer === "above-tokens" || entries.length === 0) {
+    return entries.length === 0
+      ? 0
+      : Math.max(...entries.map((entry) => entry.order)) + 1;
+  }
+
+  const tokenOrders = entries
+    .filter((entry) => entry.kind === "token")
+    .map((entry) => entry.order);
+  return tokenOrders.length > 0
+    ? Math.min(...tokenOrders) - 1
+    : Math.max(...entries.map((entry) => entry.order)) + 1;
+}
+
+type TokenImageState = Pick<TokenEntity, "imageDataUrl" | "variants">;
+
+function replaceActiveTokenImage(
+  current: TokenImageState,
+  dataUrl: string,
+): TokenImageState {
+  const variants = [...current.variants];
+  const activeIndex = current.imageDataUrl
+    ? variants.indexOf(current.imageDataUrl)
+    : -1;
+
+  if (activeIndex >= 0) {
+    variants[activeIndex] = dataUrl;
+  } else {
+    variants.unshift(dataUrl);
+  }
+
+  return {
+    imageDataUrl: dataUrl,
+    variants: variants
+      .filter((variant, index) => variants.indexOf(variant) === index)
+      .slice(0, MAX_TOKEN_IMAGE_VARIANTS),
+  };
+}
+
+function appendTokenImageVariant(
+  current: TokenImageState,
+  dataUrl: string,
+): TokenImageState {
+  const variants = [...current.variants];
+  if (current.imageDataUrl && !variants.includes(current.imageDataUrl)) {
+    variants.unshift(current.imageDataUrl);
+  }
+
+  if (
+    !variants.includes(dataUrl) &&
+    variants.length < MAX_TOKEN_IMAGE_VARIANTS
+  ) {
+    variants.push(dataUrl);
+  }
+
+  return {
+    imageDataUrl: current.imageDataUrl ?? dataUrl,
+    variants,
+  };
+}
+
+function removeTokenImageVariant(
+  current: TokenImageState,
+  index: number,
+): TokenImageState {
+  const variants = [...current.variants];
+  const [removed] = variants.splice(index, 1);
+
+  return {
+    imageDataUrl:
+      removed && current.imageDataUrl === removed
+        ? (variants[0] ?? null)
+        : current.imageDataUrl,
+    variants,
+  };
+}
+
+function objectFromLibraryItem(
+  item: ObjectLibraryItem,
+  document: TabletopDocument,
+  point?: Point,
+): ObjectEntity {
+  const offset = (document.objects.length % 6) * 18;
+  const rawPoint = point ?? {
+    x: document.world.width / 2 + offset,
+    y: document.world.height / 2 + offset,
+  };
+
+  return {
+    id: createId("object"),
+    libraryId: item.id,
+    name: item.name || "Objeto",
+    x: clamp(rawPoint.x, 0, document.world.width),
+    y: clamp(rawPoint.y, 0, document.world.height),
+    width: item.defaultWidth,
+    height: item.defaultHeight,
+    rotation: 0,
+    visible: true,
+    locked: false,
+    opacity: 1,
+    mirrorX: false,
+    mirrorY: false,
+    lockAspectRatio: item.lockAspectRatio,
+    layer: item.defaultLayer,
+    stackOrder: stackOrderForNewObject(document, item.defaultLayer),
   };
 }
 
@@ -177,6 +517,10 @@ function duplicateSceneSnapshot(
     world: { ...scene.world },
     background: { ...scene.background },
     grid: { ...scene.grid },
+    objects: scene.objects.map((object) => ({
+      ...object,
+      id: createId("object"),
+    })),
     tokens: scene.tokens.map((token) => ({
       ...token,
       variants: [...token.variants],
@@ -190,741 +534,65 @@ function duplicateSceneSnapshot(
         points: stroke.points.map((point) => ({ ...point })),
       })),
     },
+    drawings: scene.drawings.map((stroke) => ({
+      ...stroke,
+      id: createId("draw"),
+      points: stroke.points.map((point) => ({ ...point })),
+    })),
   };
 }
 
-function ToolButton({
-  active = false,
-  label,
-  shortcut,
-  icon,
-  onClick,
-}: ToolButtonProps) {
-  return (
-    <button
-      type="button"
-      className={`tool-button${active ? " is-active" : ""}`}
-      aria-label={`${label}${shortcut ? ` (${shortcut})` : ""}`}
-      aria-pressed={active}
-      data-tooltip={shortcut ? `${label} · ${shortcut}` : label}
-      onClick={onClick}
-    >
-      {icon}
-      <span className="mobile-tool-label">{label}</span>
-    </button>
-  );
+interface ConfirmationState {
+  title: string;
+  description: string;
+  actionLabel: string;
+  action: () => void;
 }
 
-function Toggle({
-  checked,
-  label,
-  description,
-  onChange,
-}: {
-  checked: boolean;
-  label: string;
-  description?: string;
-  onChange: (checked: boolean) => void;
-}) {
-  return (
-    <button
-      type="button"
-      className="toggle-row"
-      role="switch"
-      aria-checked={checked}
-      onClick={() => onChange(!checked)}
-    >
-      <span>
-        <strong>{label}</strong>
-        {description ? <small>{description}</small> : null}
-      </span>
-      <span className={`switch${checked ? " is-on" : ""}`} aria-hidden="true">
-        <span />
-      </span>
-    </button>
-  );
+interface PendingImageDrop {
+  file: File;
+  point: Point;
 }
 
-function Inspector({
-  tabletop,
-  selectedToken,
-  panel,
-  onClose,
-  onPatchToken,
-  onDuplicateToken,
-  onDeleteToken,
-  onSaveToken,
-  onStashToken,
-  onChooseTokenImage,
-  onAddTokenVariant,
-  onRemoveTokenVariant,
-  onApplyTokenVariant,
-  onRemoveTokenImage,
-  onChooseBackground,
-  onPatchBackground,
-  onPatchGrid,
-}: InspectorProps) {
-  if (!selectedToken && panel !== "background") {
-    return null;
-  }
-
-  if (selectedToken) {
-    return (
-      <aside className="inspector" aria-label="Propriedades do token">
-        <div className="inspector-header">
-          <div>
-            <span className="eyebrow">TOKEN SELECIONADO</span>
-            <h2>{selectedToken.name}</h2>
-          </div>
-          <button
-            type="button"
-            className="icon-button subtle"
-            aria-label="Fechar propriedades"
-            onClick={onClose}
-          >
-            <CloseIcon size={18} />
-          </button>
-        </div>
-
-        <div className="inspector-scroll">
-          <section className="inspector-section token-visual-row">
-            <button
-              type="button"
-              className="token-preview"
-              style={{ backgroundColor: selectedToken.color }}
-              onClick={onChooseTokenImage}
-              aria-label="Alterar imagem do token"
-            >
-              {selectedToken.imageDataUrl ? (
-                <img src={selectedToken.imageDataUrl} alt="" />
-              ) : (
-                <span>
-                  {selectedToken.name
-                    .split(/\s+/)
-                    .slice(0, 2)
-                    .map((part) => part[0] ?? "")
-                    .join("")
-                    .toUpperCase() || "T"}
-                </span>
-              )}
-              <i>
-                <UploadIcon size={14} />
-              </i>
-            </button>
-            <div>
-              <strong>Aparência</strong>
-              <p>Use uma imagem ou mantenha o marcador por iniciais.</p>
-              {selectedToken.imageDataUrl ? (
-                <button
-                  type="button"
-                  className="text-button danger"
-                  onClick={onRemoveTokenImage}
-                >
-                  Remover imagem
-                </button>
-              ) : (
-                <button
-                  type="button"
-                  className="text-button"
-                  onClick={onChooseTokenImage}
-                >
-                  Escolher imagem
-                </button>
-              )}
-            </div>
-          </section>
-
-          <section className="inspector-section">
-            <div className="field">
-              <span>Variantes de Imagem</span>
-              <div style={{ display: "flex", gap: "8px", flexWrap: "wrap", marginTop: "4px" }}>
-                <button
-                  type="button"
-                  className={`token-preview`}
-                  style={{ width: 40, height: 40, padding: 0, borderRadius: "50%", border: "2px solid var(--border-strong)" }}
-                  onClick={() => selectedToken.imageDataUrl && patchToken(selectedToken.id, { imageDataUrl: selectedToken.imageDataUrl })}
-                  title="Imagem Base"
-                >
-                  {selectedToken.imageDataUrl ? (
-                    <img src={selectedToken.imageDataUrl} alt="" style={{ width: "100%", height: "100%", borderRadius: "50%", objectFit: "cover" }} />
-                  ) : (
-                    <span style={{ fontSize: 14 }}>Base</span>
-                  )}
-                </button>
-                {selectedToken.variants.map((variantUrl, index) => (
-                  <div key={index} style={{ position: "relative" }}>
-                    <button
-                      type="button"
-                      className="token-preview"
-                      style={{ width: 40, height: 40, padding: 0, borderRadius: "50%" }}
-                      onClick={() => onApplyTokenVariant(index)}
-                      title={`Variante ${index + 1} (Tecla ${index + 1})`}
-                    >
-                      <img src={variantUrl} alt="" style={{ width: "100%", height: "100%", borderRadius: "50%", objectFit: "cover" }} />
-                    </button>
-                    <button
-                      type="button"
-                      style={{ position: "absolute", top: -4, right: -4, width: 16, height: 16, borderRadius: "50%", background: "var(--danger)", color: "#fff", display: "grid", placeItems: "center" }}
-                      onClick={() => onRemoveTokenVariant(index)}
-                      title="Remover variante"
-                    >
-                      <CloseIcon size={12} />
-                    </button>
-                  </div>
-                ))}
-                {selectedToken.variants.length < 9 && (
-                  <button
-                    type="button"
-                    className="icon-button"
-                    style={{ width: 40, height: 40, borderRadius: "50%", border: "1px dashed var(--border-strong)" }}
-                    onClick={onAddTokenVariant}
-                    title="Adicionar Variante"
-                  >
-                    <PlusIcon size={18} />
-                  </button>
-                )}
-              </div>
-              <small className="field-hint" style={{ marginTop: "6px" }}>Selecione o token e aperte 1, 2, 3... para trocar as variantes rapidamente.</small>
-            </div>
-          </section>
-
-          <section className="inspector-section">
-            <label className="field">
-              <span>Nome</span>
-              <input
-                type="text"
-                value={selectedToken.name}
-                maxLength={48}
-                onChange={(event) =>
-                  onPatchToken(
-                    selectedToken.id,
-                    { name: event.target.value || "Token" },
-                    false,
-                  )
-                }
-              />
-            </label>
-
-            <div className="field">
-              <span>Cor</span>
-              <div className="swatch-list">
-                {TOKEN_COLORS.map((color) => (
-                  <button
-                    key={color}
-                    type="button"
-                    className={`color-swatch${
-                      selectedToken.color === color ? " is-selected" : ""
-                    }`}
-                    style={{ backgroundColor: color }}
-                    aria-label={`Usar cor ${color}`}
-                    onClick={() =>
-                      onPatchToken(selectedToken.id, { color }, true)
-                    }
-                  >
-                    {selectedToken.color === color ? (
-                      <CheckIcon size={13} />
-                    ) : null}
-                  </button>
-                ))}
-                <label className="color-swatch custom-color" title="Cor personalizada">
-                  <input
-                    type="color"
-                    value={selectedToken.color}
-                    aria-label="Cor personalizada"
-                    onChange={(event) =>
-                      onPatchToken(
-                        selectedToken.id,
-                        { color: event.target.value },
-                        false,
-                      )
-                    }
-                  />
-                  <PlusIcon size={14} />
-                </label>
-              </div>
-            </div>
-
-            <div className="field">
-              <span>Recorte e fundo</span>
-              <div className="token-frame-options">
-                {(
-                  [
-                    ["circle", "Circular"],
-                    ["square", "Quadrado"],
-                    ["none", "Transparente"],
-                  ] as const
-                ).map(([frame, label]) => (
-                  <button
-                    key={frame}
-                    type="button"
-                    className={`token-frame-option${
-                      selectedToken.frame === frame ? " is-active" : ""
-                    }`}
-                    aria-pressed={selectedToken.frame === frame}
-                    onClick={() =>
-                      onPatchToken(selectedToken.id, { frame }, true)
-                    }
-                  >
-                    <i className={`frame-preview ${frame}`} aria-hidden="true" />
-                    {label}
-                  </button>
-                ))}
-              </div>
-              {selectedToken.frame === "none" &&
-              !selectedToken.imageDataUrl ? (
-                <small className="field-hint">
-                  Adicione uma imagem PNG ou WebP para usar o fundo transparente.
-                </small>
-              ) : null}
-            </div>
-          </section>
-
-          <section className="inspector-section">
-            <label className="range-field">
-              <span>
-                <b>Opacidade</b>
-                <output>{Math.round(selectedToken.opacity * 100)}%</output>
-              </span>
-              <input
-                type="range"
-                min="0.1"
-                max="1"
-                step="0.05"
-                value={selectedToken.opacity}
-                onChange={(event) =>
-                  onPatchToken(
-                    selectedToken.id,
-                    { opacity: Number(event.target.value) },
-                    false,
-                  )
-                }
-              />
-            </label>
-            <label className="range-field">
-              <span>
-                <b>Tamanho</b>
-                <output>{Math.round(selectedToken.size)} px</output>
-              </span>
-              <input
-                type="range"
-                min="24"
-                max="240"
-                step="2"
-                value={selectedToken.size}
-                onChange={(event) =>
-                  onPatchToken(
-                    selectedToken.id,
-                    { size: Number(event.target.value) },
-                    false,
-                  )
-                }
-              />
-            </label>
-            <label className="range-field">
-              <span>
-                <b>Rotação</b>
-                <output>{Math.round(selectedToken.rotation)}°</output>
-              </span>
-              <input
-                type="range"
-                min="0"
-                max="359"
-                value={selectedToken.rotation}
-                onChange={(event) =>
-                  onPatchToken(
-                    selectedToken.id,
-                    { rotation: Number(event.target.value) },
-                    false,
-                  )
-                }
-              />
-            </label>
-            <div className="field">
-              <span>Espelhamento</span>
-              <div className="mirror-actions">
-                <button
-                  type="button"
-                  className={`property-button${
-                    selectedToken.mirrorX ? " is-active" : ""
-                  }`}
-                  aria-pressed={selectedToken.mirrorX}
-                  onClick={() =>
-                    onPatchToken(
-                      selectedToken.id,
-                      { mirrorX: !selectedToken.mirrorX },
-                      true,
-                    )
-                  }
-                >
-                  <b aria-hidden="true">↔</b>
-                  Horizontal
-                </button>
-                <button
-                  type="button"
-                  className={`property-button${
-                    selectedToken.mirrorY ? " is-active" : ""
-                  }`}
-                  aria-pressed={selectedToken.mirrorY}
-                  onClick={() =>
-                    onPatchToken(
-                      selectedToken.id,
-                      { mirrorY: !selectedToken.mirrorY },
-                      true,
-                    )
-                  }
-                >
-                  <b aria-hidden="true">↕</b>
-                  Vertical
-                </button>
-              </div>
-            </div>
-            <div className="coordinate-row">
-              <label className="field">
-                <span>X</span>
-                <input
-                  type="number"
-                  min="0"
-                  max={tabletop.world.width}
-                  value={Math.round(selectedToken.x)}
-                  onChange={(event) =>
-                    onPatchToken(
-                      selectedToken.id,
-                      {
-                        x: clamp(
-                          Number(event.target.value),
-                          0,
-                          tabletop.world.width,
-                        ),
-                      },
-                      false,
-                    )
-                  }
-                />
-              </label>
-              <label className="field">
-                <span>Y</span>
-                <input
-                  type="number"
-                  min="0"
-                  max={tabletop.world.height}
-                  value={Math.round(selectedToken.y)}
-                  onChange={(event) =>
-                    onPatchToken(
-                      selectedToken.id,
-                      {
-                        y: clamp(
-                          Number(event.target.value),
-                          0,
-                          tabletop.world.height,
-                        ),
-                      },
-                      false,
-                    )
-                  }
-                />
-              </label>
-            </div>
-          </section>
-
-          <section className="inspector-section compact">
-            <Toggle
-              checked={selectedToken.visible}
-              label="Visível na apresentação"
-              description="O mestre ainda vê tokens ocultos."
-              onChange={(visible) =>
-                onPatchToken(selectedToken.id, { visible }, true)
-              }
-            />
-            <Toggle
-              checked={selectedToken.locked}
-              label="Travar posição"
-              description="Evita movimentos acidentais."
-              onChange={(locked) =>
-                onPatchToken(selectedToken.id, { locked }, true)
-              }
-            />
-            <Toggle
-              checked={selectedToken.showLabel}
-              label="Mostrar nome"
-              description="Exibe a legenda abaixo do token."
-              onChange={(showLabel) =>
-                onPatchToken(selectedToken.id, { showLabel }, true)
-              }
-            />
-          </section>
-        </div>
-
-        <div className="inspector-footer token-inspector-actions">
-          <button
-            type="button"
-            className="secondary-button"
-            onClick={onSaveToken}
-          >
-            <LibraryIcon size={17} />
-            Guardar
-          </button>
-          <button
-            type="button"
-            className="secondary-button"
-            onClick={onStashToken}
-          >
-            <EyeOffIcon size={17} />
-            Retirar da tela
-          </button>
-          <button
-            type="button"
-            className="secondary-button"
-            onClick={onDuplicateToken}
-          >
-            <DuplicateIcon size={17} />
-            Duplicar
-          </button>
-          <button
-            type="button"
-            className="secondary-button danger"
-            onClick={onDeleteToken}
-          >
-            <TrashIcon size={17} />
-            Excluir
-          </button>
-        </div>
-      </aside>
-    );
-  }
-
-  return (
-    <aside className="inspector" aria-label="Configurações do fundo">
-      <div className="inspector-header">
-        <div>
-          <span className="eyebrow">CENÁRIO</span>
-          <h2>Fundo da mesa</h2>
-        </div>
-        <button
-          type="button"
-          className="icon-button subtle"
-          aria-label="Fechar configurações"
-          onClick={onClose}
-        >
-          <CloseIcon size={18} />
-        </button>
-      </div>
-
-      <div className="inspector-scroll">
-        <section className="inspector-section">
-          <button
-            type="button"
-            className="upload-card"
-            onClick={onChooseBackground}
-          >
-            {tabletop.background.imageDataUrl ? (
-              <img src={tabletop.background.imageDataUrl} alt="" />
-            ) : (
-              <span className="upload-card-icon">
-                <ImageIcon size={25} />
-              </span>
-            )}
-            <span>
-              <strong>
-                {tabletop.background.imageName ?? "Escolher mapa ou imagem"}
-              </strong>
-              <small>PNG, JPG, WebP ou GIF · até 15 MB</small>
-            </span>
-            <UploadIcon size={18} />
-          </button>
-
-          {tabletop.background.imageDataUrl ? (
-            <>
-              <div className="field">
-                <span>Ajuste da imagem</span>
-                <div className="segmented">
-                  {(
-                    [
-                      ["cover", "Preencher"],
-                      ["contain", "Encaixar"],
-                      ["stretch", "Esticar"],
-                    ] as const
-                  ).map(([fit, label]) => (
-                    <button
-                      key={fit}
-                      type="button"
-                      className={
-                        tabletop.background.fit === fit ? "is-active" : ""
-                      }
-                      onClick={() => onPatchBackground({ fit }, true)}
-                    >
-                      {label}
-                    </button>
-                  ))}
-                </div>
-              </div>
-              <button
-                type="button"
-                className="text-button danger"
-                onClick={() =>
-                  onPatchBackground(
-                    { imageDataUrl: null, imageName: null },
-                    true,
-                  )
-                }
-              >
-                Remover imagem do fundo
-              </button>
-            </>
-          ) : null}
-        </section>
-
-        <section className="inspector-section">
-          <div className="field">
-            <span>Cor base</span>
-            <div className="background-presets">
-              {BACKGROUND_PRESETS.map((preset) => (
-                <button
-                  key={preset.color}
-                  type="button"
-                  style={{ backgroundColor: preset.color }}
-                  className={
-                    tabletop.background.color === preset.color
-                      ? "is-selected"
-                      : ""
-                  }
-                  aria-label={preset.name}
-                  title={preset.name}
-                  onClick={() =>
-                    onPatchBackground({ color: preset.color }, true)
-                  }
-                >
-                  {tabletop.background.color === preset.color ? (
-                    <CheckIcon size={14} />
-                  ) : null}
-                </button>
-              ))}
-              <label className="custom-background-color" title="Cor personalizada">
-                <input
-                  type="color"
-                  value={tabletop.background.color}
-                  aria-label="Cor de fundo personalizada"
-                  onChange={(event) =>
-                    onPatchBackground(
-                      { color: event.target.value },
-                      false,
-                    )
-                  }
-                />
-                <PlusIcon size={15} />
-              </label>
-            </div>
-          </div>
-        </section>
-
-        <section className="inspector-section">
-          <div className="section-heading">
-            <div>
-              <strong>Grade</strong>
-              <p>Referência visual e encaixe dos tokens.</p>
-            </div>
-            <button
-              type="button"
-              className={`mini-toggle${tabletop.grid.visible ? " is-on" : ""}`}
-              aria-label={tabletop.grid.visible ? "Ocultar grade" : "Mostrar grade"}
-              aria-pressed={tabletop.grid.visible}
-              onClick={() =>
-                onPatchGrid({ visible: !tabletop.grid.visible }, true)
-              }
-            >
-              <GridIcon size={17} />
-            </button>
-          </div>
-          <label className="range-field">
-            <span>
-              <b>Tamanho</b>
-              <output>{tabletop.grid.size} px</output>
-            </span>
-            <input
-              type="range"
-              min="20"
-              max="120"
-              step="5"
-              value={tabletop.grid.size}
-              onChange={(event) =>
-                onPatchGrid(
-                  { size: Number(event.target.value) },
-                  false,
-                )
-              }
-            />
-          </label>
-          <label className="field metric-scale-field">
-            <span>Metros por célula</span>
-            <div className="input-with-suffix">
-              <input
-                type="number"
-                min="0.1"
-                max="100"
-                step="0.1"
-                value={tabletop.grid.metersPerCell}
-                onChange={(event) => {
-                  const value = Number(event.target.value);
-                  if (Number.isFinite(value) && value > 0) {
-                    onPatchGrid(
-                      { metersPerCell: clamp(value, 0.1, 100) },
-                      false,
-                    );
-                  }
-                }}
-              />
-              <span>m</span>
-            </div>
-            <small className="field-hint">
-              Define a escala usada pela trena e pela medição de área.
-            </small>
-          </label>
-          <label className="range-field">
-            <span>
-              <b>Opacidade</b>
-              <output>{Math.round(tabletop.grid.opacity * 100)}%</output>
-            </span>
-            <input
-              type="range"
-              min="0.04"
-              max="0.7"
-              step="0.02"
-              value={tabletop.grid.opacity}
-              onChange={(event) =>
-                onPatchGrid(
-                  { opacity: Number(event.target.value) },
-                  false,
-                )
-              }
-            />
-          </label>
-          <Toggle
-            checked={tabletop.grid.snap}
-            label="Encaixar tokens"
-            description="Alinha o centro do token ao mover."
-            onChange={(snap) => onPatchGrid({ snap }, true)}
-          />
-        </section>
-      </div>
-    </aside>
-  );
+export interface EditorAppProps {
+  store?: TabletopStore;
+  topbarNavigation?: ReactNode;
+  topbarStatus?: ReactNode;
 }
 
-function EditorApp() {
+export function EditorApp({
+  store = localTabletopStore,
+  topbarNavigation,
+  topbarStatus,
+}: EditorAppProps = {}) {
   const initialDocument = useMemo(() => createInitialDocument(), []);
   const [tabletop, setTabletop] = useState<TabletopDocument>(initialDocument);
   const tabletopRef = useRef(tabletop);
-  const pastRef = useRef<TabletopDocument[]>([]);
-  const futureRef = useRef<TabletopDocument[]>([]);
+  const pastRef = useRef<ReversibleDocumentCommand[]>([]);
+  const futureRef = useRef<ReversibleDocumentCommand[]>([]);
   const [historyRevision, setHistoryRevision] = useState(0);
   const [hydrated, setHydrated] = useState(false);
   const [saveStatus, setSaveStatus] = useState<SaveStatus>("loading");
-  const [tool, setTool] = useState<Tool>("select");
+  const [isMobileLayout, setIsMobileLayout] = useState(matchesMobileLayout);
+  const [tool, setTool] = useState<Tool>(() =>
+    matchesMobileLayout() ? "pan" : "select",
+  );
   const [spacePanning, setSpacePanning] = useState(false);
   const [selectedTokenId, setSelectedTokenId] = useState<string | null>(null);
-  const [selectedLibraryId, setSelectedLibraryId] = useState<string | null>(null);
+  const [selectedObjectId, setSelectedObjectId] = useState<string | null>(null);
+  const [selectedLibraryId, setSelectedLibraryId] = useState<string | null>(
+    null,
+  );
+  const [selectedObjectLibraryId, setSelectedObjectLibraryId] = useState<
+    string | null
+  >(null);
   const [panel, setPanel] = useState<SidePanel>(null);
   const [brushSize, setBrushSize] = useState(120);
   const [fogShape, setFogShape] = useState<FogShape>("brush");
+  const [multiTokenIds, setMultiTokenIds] = useState<string[]>([]);
+  const [multiObjectIds, setMultiObjectIds] = useState<string[]>([]);
+  const [drawColor, setDrawColor] = useState(DRAW_COLORS[0]);
+  const [drawSize, setDrawSize] = useState(6);
   const [viewport, setViewport] = useState<Viewport>({
     x: 0,
     y: 0,
@@ -932,60 +600,230 @@ function EditorApp() {
   });
   const [syncViewport, setSyncViewport] = useState(false);
   const [fitRequest, setFitRequest] = useState(0);
-  const [presentation, setPresentation] = useState(false);
+  const [menusCollapsed, setMenusCollapsed] = useState(false);
+  const [playerMonitorOpen, setPlayerMonitorOpen] = useState(false);
+  const [playerStatus, setPlayerStatus] =
+    useState<LivePlayerStatusMessage | null>(null);
+  const [liveMeasurement, setLiveMeasurement] =
+    useState<LiveMeasurementOverlay | null>(null);
+  const [liveFogPreview, setLiveFogPreview] = useState<FogStroke | null>(null);
+  const [liveDrawPreview, setLiveDrawPreview] = useState<DrawStroke | null>(
+    null,
+  );
+  const [performanceMode, setPerformanceMode] = usePerformanceMode();
   const [moreOpen, setMoreOpen] = useState(false);
-  const [toast, setToast] = useState<ToastState | null>(null);
+  const [shortcutsOpen, setShortcutsOpen] = useState(false);
+  const [seenContentScenes, setSeenContentScenes] = useState<Set<string>>(() =>
+    readSeenContentScenes(),
+  );
+  const [railWidth, setRailWidth] = useState(DEFAULT_RAIL_WIDTH);
+  const [quickDiceState, setQuickDiceState] = useState<QuickDiceState>(
+    EMPTY_QUICK_DICE_STATE,
+  );
+  const audioSettings = useAudioSettings();
+  const audioEngineState = useAudioEngineState();
+  const [commandPaletteOpen, setCommandPaletteOpen] = useState(false);
+  const [onboardingOpen, setOnboardingOpen] = useState(false);
+  const [canvasSize, setCanvasSize] = useState({ width: 1600, height: 1000 });
+  const [confirmation, setConfirmation] = useState<ConfirmationState | null>(
+    null,
+  );
+  const [pendingImageDrop, setPendingImageDrop] =
+    useState<PendingImageDrop | null>(null);
+  const [editorStatus, setEditorStatus] = useState<{
+    message: string;
+    revision: number;
+  } | null>(null);
+
+  useEffect(() => {
+    const updateCanvasSize = () => {
+      const el = appRef.current?.querySelector<HTMLElement>(".canvas-area");
+      if (el) {
+        setCanvasSize({
+          width: el.clientWidth || 1600,
+          height: el.clientHeight || 1000,
+        });
+      }
+    };
+    updateCanvasSize();
+    window.addEventListener("resize", updateCanvasSize);
+    return () => window.removeEventListener("resize", updateCanvasSize);
+  }, []);
+
+  useEffect(() => {
+    const query = window.matchMedia(MOBILE_LAYOUT_QUERY);
+    const sync = () => setIsMobileLayout(query.matches);
+    sync();
+    query.addEventListener("change", sync);
+    return () => query.removeEventListener("change", sync);
+  }, []);
+
   const backgroundInputRef = useRef<HTMLInputElement | null>(null);
   const tokenInputRef = useRef<HTMLInputElement | null>(null);
   const variantInputRef = useRef<HTMLInputElement | null>(null);
   const libraryInputRef = useRef<HTMLInputElement | null>(null);
+  const libraryVariantInputRef = useRef<HTMLInputElement | null>(null);
   const libraryImageTargetRef = useRef<string | null>(null);
+  const libraryVariantTargetRef = useRef<string | null>(null);
+  const objectInputRef = useRef<HTMLInputElement | null>(null);
+  const objectImageTargetRef = useRef<string | null>(null);
+  const audioInputRef = useRef<HTMLInputElement | null>(null);
+  const audioImportKindRef = useRef<AudioTrackKind>("music");
   const importInputRef = useRef<HTMLInputElement | null>(null);
   const appRef = useRef<HTMLDivElement | null>(null);
   const liveChannelRef = useRef<BroadcastChannel | null>(null);
+  const playerLastSeenRef = useRef(0);
+  const liveStateTimerRef = useRef<number | null>(null);
+  const liveStateSentAtRef = useRef(0);
+  const liveStateDeltaCoveredRef = useRef(false);
   const tokenMoveFrameRef = useRef<number | null>(null);
-  const pendingTokenMoveRef = useRef<LiveTokenMoveMessage | null>(null);
+  const pendingTokenMovesRef = useRef<Map<string, LiveTokenMoveMessage>>(
+    new Map(),
+  );
+  const objectMoveFrameRef = useRef<number | null>(null);
+  const pendingObjectMovesRef = useRef<Map<string, LiveObjectMoveMessage>>(
+    new Map(),
+  );
+  const viewportMoveFrameRef = useRef<number | null>(null);
+  const pendingViewportMoveRef = useRef<LiveViewportMessage | null>(null);
+  const playerPointerRef = useRef<Point | null>(null);
+  const pointerSubscribersRef = useRef(
+    new Set<(point: Point | null) => void>(),
+  );
+  const overlayFrameRef = useRef<number | null>(null);
+  const liveOverlayRef = useRef<
+    Pick<LiveOverlayMessage, "measurement" | "fogStroke" | "drawStroke">
+  >({ measurement: null, fogStroke: null, drawStroke: null });
+  const pendingSaveRef = useRef<{
+    document: TabletopDocument;
+    changes: TabletopChangeSet;
+  } | null>(null);
+  const pendingChangeSetRef = useRef<TabletopChangeSet | null>(null);
+  const saveRunningRef = useRef(false);
+  const saveRetryTimerRef = useRef<number | null>(null);
+  const saveRetryAttemptRef = useRef(0);
+  const editorActiveRef = useRef(true);
+
+  const liveSequenceRef = useRef(0);
+
+  const hasLiveConsumer = useCallback(
+    () => liveChannelRef.current !== null && playerLastSeenRef.current > 0,
+    [],
+  );
+
+  const interactionDepthRef = useRef(0);
+  const deferredSaveRef = useRef(false);
+  const deferredLiveStateRef = useRef(false);
+  const durabilityWatchdogRef = useRef<number | null>(null);
+  const idleCallbackRef = useRef<number | null>(null);
+
+  useEffect(() => {
+    rememberRecoveryDocument(tabletop);
+  }, [tabletop]);
 
   const showToast = useCallback(
     (message: string, tone: ToastTone = "neutral") => {
-      setToast({ id: Date.now(), message, tone });
+      if (tone === "error") {
+        notify.error(message, { duration: 5000 });
+        return;
+      }
+      if (tone === "warning") {
+        notify.warning(message, { duration: 3600 });
+        return;
+      }
+      setEditorStatus({ message, revision: Date.now() });
     },
     [],
   );
 
   useEffect(() => {
-    if (!toast) {
-      return;
-    }
-
-    const timer = window.setTimeout(() => setToast(null), 3200);
+    if (!editorStatus) return;
+    const timer = window.setTimeout(() => setEditorStatus(null), 4_000);
     return () => window.clearTimeout(timer);
-  }, [toast]);
+  }, [editorStatus]);
 
   useEffect(() => {
+    editorActiveRef.current = true;
     const channel = createLiveSyncChannel();
     liveChannelRef.current = channel;
 
     if (channel) {
       channel.onmessage = (event: MessageEvent<LiveSyncMessage>) => {
-        if (event.data?.type !== "ready") {
+        const incoming = event.data;
+        if (incoming?.type === "player-status") {
+          if (incoming.connected) {
+            playerLastSeenRef.current = Date.now();
+            setPlayerStatus(incoming);
+          } else {
+            playerLastSeenRef.current = 0;
+            setPlayerStatus(null);
+            playerPointerRef.current = null;
+            pointerSubscribersRef.current.forEach((listener) => listener(null));
+          }
+          return;
+        }
+
+        if (incoming?.type === "player-pointer") {
+          playerPointerRef.current = incoming.point;
+          pointerSubscribersRef.current.forEach((listener) =>
+            listener(incoming.point),
+          );
+          return;
+        }
+
+        if (incoming?.type !== "ready") {
           return;
         }
 
         const message: LiveStateMessage = {
           type: "state",
-          document: tabletopRef.current,
+          document: projectSceneForPlayers(tabletopRef.current),
         };
         channel.postMessage(message);
+        channel.postMessage({
+          type: "overlay",
+          ...liveOverlayRef.current,
+        } satisfies LiveOverlayMessage);
       };
     }
 
+    const presenceTimer = window.setInterval(() => {
+      if (
+        playerLastSeenRef.current > 0 &&
+        Date.now() - playerLastSeenRef.current > 15_000
+      ) {
+        playerLastSeenRef.current = 0;
+        setPlayerStatus(null);
+      }
+    }, 3_000);
+
     return () => {
+      window.clearInterval(presenceTimer);
       if (tokenMoveFrameRef.current !== null) {
         window.cancelAnimationFrame(tokenMoveFrameRef.current);
         tokenMoveFrameRef.current = null;
       }
-      pendingTokenMoveRef.current = null;
+      if (objectMoveFrameRef.current !== null) {
+        window.cancelAnimationFrame(objectMoveFrameRef.current);
+        objectMoveFrameRef.current = null;
+      }
+      if (viewportMoveFrameRef.current !== null) {
+        window.cancelAnimationFrame(viewportMoveFrameRef.current);
+        viewportMoveFrameRef.current = null;
+      }
+      if (overlayFrameRef.current !== null) {
+        window.cancelAnimationFrame(overlayFrameRef.current);
+        overlayFrameRef.current = null;
+      }
+      if (liveStateTimerRef.current !== null) {
+        window.clearTimeout(liveStateTimerRef.current);
+        liveStateTimerRef.current = null;
+      }
+      pendingTokenMovesRef.current.clear();
+      pendingObjectMovesRef.current.clear();
+      pendingViewportMoveRef.current = null;
+      pendingSaveRef.current = null;
+      editorActiveRef.current = false;
       if (channel) {
         channel.onmessage = null;
         channel.close();
@@ -993,6 +831,105 @@ function EditorApp() {
       liveChannelRef.current = null;
     };
   }, []);
+
+  const queueLiveState = useCallback(() => {
+    if (
+      liveStateTimerRef.current !== null ||
+      !liveChannelRef.current ||
+      playerLastSeenRef.current <= 0
+    ) {
+      return;
+    }
+
+    liveStateTimerRef.current = window.setTimeout(() => {
+      liveStateTimerRef.current = null;
+      const channel = liveChannelRef.current;
+      if (!channel || playerLastSeenRef.current <= 0) {
+        return;
+      }
+
+      if (interactionDepthRef.current > 0) {
+        deferredLiveStateRef.current = true;
+        return;
+      }
+
+      channel.postMessage({
+        type: "state",
+        document: projectSceneForPlayers(tabletopRef.current),
+      } satisfies LiveStateMessage);
+      liveStateSentAtRef.current = Date.now();
+    }, LIVE_STATE_SYNC_DELAY);
+  }, []);
+
+  const queueLiveStateForCommit = useCallback(() => {
+    const covered = liveStateDeltaCoveredRef.current;
+    liveStateDeltaCoveredRef.current = false;
+    if (
+      covered &&
+      Date.now() - liveStateSentAtRef.current < LIVE_STATE_CHECKPOINT_INTERVAL
+    ) {
+      return;
+    }
+    queueLiveState();
+  }, [queueLiveState]);
+
+  const queueLiveOverlay = useCallback(
+    (
+      patch: Partial<
+        Pick<LiveOverlayMessage, "measurement" | "fogStroke" | "drawStroke">
+      >,
+    ) => {
+      liveOverlayRef.current = { ...liveOverlayRef.current, ...patch };
+      if (overlayFrameRef.current !== null) {
+        return;
+      }
+
+      overlayFrameRef.current = window.requestAnimationFrame(() => {
+        overlayFrameRef.current = null;
+        const channel = liveChannelRef.current;
+        if (channel) {
+          channel.postMessage({
+            type: "overlay",
+            ...liveOverlayRef.current,
+          } satisfies LiveOverlayMessage);
+        }
+      });
+    },
+    [],
+  );
+
+  const updateLiveMeasurement = useCallback(
+    (measurement: LiveMeasurementOverlay | null) => {
+      setLiveMeasurement(measurement);
+      queueLiveOverlay({ measurement });
+    },
+    [queueLiveOverlay],
+  );
+
+  const updateLiveFogPreview = useCallback(
+    (fogStroke: FogStroke | null) => {
+      setLiveFogPreview(fogStroke);
+      queueLiveOverlay({ fogStroke });
+    },
+    [queueLiveOverlay],
+  );
+
+  const updateLiveDrawPreview = useCallback(
+    (drawStroke: DrawStroke | null) => {
+      setLiveDrawPreview(drawStroke);
+      queueLiveOverlay({ drawStroke });
+    },
+    [queueLiveOverlay],
+  );
+
+  const subscribePlayerPointer = useCallback(
+    (listener: (point: Point | null) => void) => {
+      pointerSubscribersRef.current.add(listener);
+      listener(playerPointerRef.current);
+      return () => pointerSubscribersRef.current.delete(listener);
+    },
+    [],
+  );
 
   useEffect(() => {
     if (syncViewport && liveChannelRef.current) {
@@ -1008,7 +945,8 @@ function EditorApp() {
   useEffect(() => {
     let active = true;
 
-    void loadDocument()
+    void store
+      .load()
       .then((saved) => {
         if (!active) {
           return;
@@ -1017,6 +955,8 @@ function EditorApp() {
         if (saved) {
           tabletopRef.current = saved;
           setTabletop(saved);
+        } else {
+          pendingChangeSetRef.current = emptyTabletopChangeSet();
         }
         setHydrated(true);
         setSaveStatus("saved");
@@ -1033,37 +973,301 @@ function EditorApp() {
     return () => {
       active = false;
     };
-  }, [showToast]);
+  }, [showToast, store]);
+
+  const queuePendingSave = useCallback(
+    (document: TabletopDocument, changes: TabletopChangeSet) => {
+      const queued = pendingSaveRef.current;
+      pendingSaveRef.current = {
+        document,
+        changes: mergeTabletopChangeSets(queued?.changes ?? null, changes),
+      };
+    },
+    [],
+  );
+
+  const flushPendingSave = useCallback(async () => {
+    if (saveRunningRef.current) {
+      return;
+    }
+
+    saveRunningRef.current = true;
+    try {
+      while (pendingSaveRef.current !== null) {
+        const pending = pendingSaveRef.current;
+        pendingSaveRef.current = null;
+        try {
+          await store.save(pending.document, pending.changes);
+        } catch (error) {
+          pendingChangeSetRef.current = mergeTabletopChangeSets(
+            pending.changes,
+            pendingChangeSetRef.current ?? pending.changes,
+          );
+          throw error;
+        }
+      }
+
+      if (editorActiveRef.current) {
+        setSaveStatus(
+          pendingChangeSetRef.current === null ? "saved" : "saving",
+        );
+      }
+      saveRetryAttemptRef.current = 0;
+      if (saveRetryTimerRef.current !== null) {
+        window.clearTimeout(saveRetryTimerRef.current);
+        saveRetryTimerRef.current = null;
+      }
+    } catch {
+      const queuedSave = pendingSaveRef.current;
+      pendingSaveRef.current = null;
+      let changes = pendingChangeSetRef.current;
+      if (queuedSave !== null) {
+        changes = mergeTabletopChangeSets(changes, queuedSave.changes);
+      }
+      pendingChangeSetRef.current = changes;
+      if (editorActiveRef.current) {
+        setSaveStatus("error");
+        showToast("O navegador não conseguiu salvar a mesa.", "error");
+
+        if (
+          saveRetryTimerRef.current === null &&
+          saveRetryAttemptRef.current < 5
+        ) {
+          const attempt = saveRetryAttemptRef.current + 1;
+          saveRetryAttemptRef.current = attempt;
+          const delay = Math.min(1_000 * 2 ** (attempt - 1), 16_000);
+          saveRetryTimerRef.current = window.setTimeout(() => {
+            saveRetryTimerRef.current = null;
+            const changes = pendingChangeSetRef.current;
+            if (!changes) return;
+            if (interactionDepthRef.current > 0) {
+              deferredSaveRef.current = true;
+              return;
+            }
+            pendingChangeSetRef.current = null;
+            queuePendingSave(tabletopRef.current, changes);
+            setSaveStatus("saving");
+            void flushPendingSave();
+          }, delay);
+        }
+      }
+    } finally {
+      saveRunningRef.current = false;
+    }
+  }, [queuePendingSave, showToast, store]);
+
+  const runDurableSave = useCallback(() => {
+    deferredSaveRef.current = false;
+    if (idleCallbackRef.current !== null) {
+      return;
+    }
+
+    const start = () => {
+      idleCallbackRef.current = null;
+      const changes = pendingChangeSetRef.current;
+      if (!changes) return;
+      pendingChangeSetRef.current = null;
+      queuePendingSave(tabletopRef.current, changes);
+      void flushPendingSave();
+    };
+
+    const scheduler = (
+      globalThis as unknown as {
+        requestIdleCallback?: (
+          callback: () => void,
+          options?: { timeout: number },
+        ) => number;
+      }
+    ).requestIdleCallback;
+
+    if (typeof scheduler === "function") {
+      idleCallbackRef.current = scheduler(start, { timeout: 1_000 });
+    } else {
+      idleCallbackRef.current = window.setTimeout(start, 0);
+    }
+  }, [flushPendingSave, queuePendingSave]);
+
+  const scheduleDurableSave = useCallback(() => {
+    if (interactionDepthRef.current > 0) {
+      deferredSaveRef.current = true;
+      if (durabilityWatchdogRef.current === null) {
+        durabilityWatchdogRef.current = window.setTimeout(() => {
+          durabilityWatchdogRef.current = null;
+          if (deferredSaveRef.current) {
+            runDurableSave();
+          }
+        }, 4_000);
+      }
+      return;
+    }
+
+    runDurableSave();
+  }, [runDurableSave]);
+
+  const handleInteractionStart = useCallback(() => {
+    interactionDepthRef.current += 1;
+    suspendBackgroundWork();
+  }, []);
+
+  const handleInteractionEnd = useCallback(() => {
+    interactionDepthRef.current = Math.max(0, interactionDepthRef.current - 1);
+    resumeBackgroundWork();
+    if (interactionDepthRef.current > 0) {
+      return;
+    }
+
+    if (durabilityWatchdogRef.current !== null) {
+      window.clearTimeout(durabilityWatchdogRef.current);
+      durabilityWatchdogRef.current = null;
+    }
+
+    if (deferredLiveStateRef.current) {
+      deferredLiveStateRef.current = false;
+      const channel = liveChannelRef.current;
+      if (channel && playerLastSeenRef.current > 0) {
+        channel.postMessage({
+          type: "state",
+          document: projectSceneForPlayers(tabletopRef.current),
+        } satisfies LiveStateMessage);
+      }
+    }
+
+    if (deferredSaveRef.current) {
+      runDurableSave();
+    }
+  }, [runDurableSave]);
+
+  useEffect(() => {
+    if (!hydrated || pendingChangeSetRef.current === null) {
+      return;
+    }
+
+    setSaveStatus("saving");
+    const timer = window.setTimeout(scheduleDurableSave, 450);
+
+    return () => window.clearTimeout(timer);
+  }, [hydrated, scheduleDurableSave, tabletop]);
+
+  useEffect(
+    () => () => {
+      if (durabilityWatchdogRef.current !== null) {
+        window.clearTimeout(durabilityWatchdogRef.current);
+      }
+      if (saveRetryTimerRef.current !== null) {
+        window.clearTimeout(saveRetryTimerRef.current);
+      }
+    },
+    [],
+  );
 
   useEffect(() => {
     if (!hydrated) {
       return;
     }
 
-    setSaveStatus("saving");
-    const timer = window.setTimeout(() => {
-      void saveDocument(tabletop)
-        .then(() => setSaveStatus("saved"))
-        .catch(() => {
-          setSaveStatus("error");
-          showToast("O navegador não conseguiu salvar a mesa.", "error");
-        });
-    }, 450);
+    const flushImmediately = () => {
+      store.flushSync?.(tabletopRef.current);
 
-    return () => window.clearTimeout(timer);
-  }, [hydrated, showToast, tabletop]);
+      const changes = pendingChangeSetRef.current;
+      if (changes) {
+        pendingChangeSetRef.current = null;
+        queuePendingSave(tabletopRef.current, changes);
+        void flushPendingSave();
+      }
+    };
+
+    const handleVisibilityChange = () => {
+      if (document.visibilityState === "hidden") {
+        flushImmediately();
+      }
+    };
+
+    document.addEventListener("visibilitychange", handleVisibilityChange);
+    window.addEventListener("pagehide", flushImmediately);
+
+    return () => {
+      document.removeEventListener("visibilitychange", handleVisibilityChange);
+      window.removeEventListener("pagehide", flushImmediately);
+    };
+  }, [flushPendingSave, hydrated, queuePendingSave, store]);
 
   useEffect(() => {
-    if (!hydrated || !liveChannelRef.current) {
+    if (!hydrated) {
+      return;
+    }
+    queueLiveStateForCommit();
+  }, [hydrated, queueLiveStateForCommit, tabletop]);
+
+  useEffect(() => {
+    if (!hydrated) {
       return;
     }
 
-    const message: LiveStateMessage = {
-      type: "state",
-      document: tabletop,
-    };
-    liveChannelRef.current.postMessage(message);
-  }, [hydrated, tabletop]);
+    const track =
+      tabletop.audio.trackId === null
+        ? null
+        : (tabletop.audioLibrary.find(
+            (item) => item.id === tabletop.audio.trackId,
+          ) ?? null);
+
+    const rotating =
+      tabletop.audio.trackId !== null &&
+      tabletop.audio.playlist.length > 1 &&
+      tabletop.audio.playlist.includes(tabletop.audio.trackId);
+
+    void setSoundtrack(track, tabletop.audio.volume, {
+      forceNoLoop: rotating,
+    });
+  }, [hydrated, tabletop.audio, tabletop.audioLibrary]);
+
+  useEffect(() => shutdownAudioEngine, []);
+
+  const commitDocument = useCallback(
+    (
+      next: TabletopDocument,
+      historyEntry: ReversibleDocumentCommand | null,
+      recordHistory: boolean,
+      changeSet: TabletopChangeSet,
+      liveStateDeltaCovered: boolean,
+    ) => {
+      if (recordHistory && historyEntry) {
+        pastRef.current = trimDocumentCommandHistory(
+          [...pastRef.current, historyEntry],
+          MAX_HISTORY,
+          MAX_HISTORY_STRUCTURAL_COST,
+        );
+        futureRef.current = [];
+      }
+
+      liveStateDeltaCoveredRef.current = liveStateDeltaCovered;
+      pendingChangeSetRef.current = mergeTabletopChangeSets(
+        pendingChangeSetRef.current,
+        changeSet,
+      );
+      tabletopRef.current = next;
+      setTabletop(next);
+      setHistoryRevision((value) => value + 1);
+    },
+    [],
+  );
+
+  const commitCommand = useCallback(
+    (command: ReversibleDocumentCommand, recordHistory = true) => {
+      const current = tabletopRef.current;
+      const candidate = applyDocumentCommand(current, command, "forward");
+      if (candidate === current) return;
+
+      const next = { ...candidate, updatedAt: new Date().toISOString() };
+      commitDocument(
+        next,
+        command,
+        recordHistory,
+        changeSetForCommand(current, next, command),
+        isPositionOnlyCommand(command),
+      );
+    },
+    [commitDocument],
+  );
 
   const applyChange = useCallback(
     (
@@ -1081,48 +1285,86 @@ function EditorApp() {
         updatedAt: new Date().toISOString(),
       });
 
-      if (recordHistory) {
-        pastRef.current = [...pastRef.current, current].slice(-MAX_HISTORY);
-        futureRef.current = [];
-      }
-
-      tabletopRef.current = next;
-      setTabletop(next);
-      setHistoryRevision((value) => value + 1);
+      commitDocument(
+        next,
+        recordHistory ? createStructuralCommand(current, next) : null,
+        recordHistory,
+        diffTabletopChangeSet(current, next),
+        false,
+      );
     },
     [],
   );
 
+  const setInitiativeState = useCallback(
+    (value: SetStateAction<InitiativeState>) => {
+      applyChange((doc) => {
+        const next =
+          typeof value === "function" ? value(doc.initiative) : value;
+        return next === doc.initiative ? doc : { ...doc, initiative: next };
+      }, false);
+    },
+    [applyChange],
+  );
+
+  const setPlayerScene = useCallback(
+    (sceneId: string | null) => {
+      applyChange(
+        (doc) =>
+          doc.playerSceneId === sceneId
+            ? doc
+            : { ...doc, playerSceneId: sceneId },
+        false,
+      );
+    },
+    [applyChange],
+  );
+
   const undo = useCallback(() => {
-    const previous = pastRef.current.at(-1);
-    if (!previous) {
+    const command = pastRef.current.at(-1);
+    if (!command) {
       return;
     }
 
+    const current = tabletopRef.current;
+    const candidate = applyDocumentCommand(current, command, "backward");
+    const previous = { ...candidate, updatedAt: new Date().toISOString() };
     pastRef.current = pastRef.current.slice(0, -1);
-    futureRef.current = [tabletopRef.current, ...futureRef.current].slice(
-      0,
-      MAX_HISTORY,
+    futureRef.current = [command, ...futureRef.current].slice(0, MAX_HISTORY);
+    pendingChangeSetRef.current = mergeTabletopChangeSets(
+      pendingChangeSetRef.current,
+      changeSetForCommand(current, previous, command),
     );
     tabletopRef.current = previous;
     setTabletop(previous);
     setSelectedTokenId(null);
+    setSelectedObjectId(null);
     setHistoryRevision((value) => value + 1);
   }, []);
 
   const redo = useCallback(() => {
-    const next = futureRef.current[0];
-    if (!next) {
+    const command = futureRef.current[0];
+    if (!command) {
       return;
     }
 
+    const current = tabletopRef.current;
+    const candidate = applyDocumentCommand(current, command, "forward");
+    const next = { ...candidate, updatedAt: new Date().toISOString() };
     futureRef.current = futureRef.current.slice(1);
-    pastRef.current = [...pastRef.current, tabletopRef.current].slice(
-      -MAX_HISTORY,
+    pastRef.current = trimDocumentCommandHistory(
+      [...pastRef.current, command],
+      MAX_HISTORY,
+      MAX_HISTORY_STRUCTURAL_COST,
+    );
+    pendingChangeSetRef.current = mergeTabletopChangeSets(
+      pendingChangeSetRef.current,
+      changeSetForCommand(current, next, command),
     );
     tabletopRef.current = next;
     setTabletop(next);
     setSelectedTokenId(null);
+    setSelectedObjectId(null);
     setHistoryRevision((value) => value + 1);
   }, []);
 
@@ -1131,6 +1373,9 @@ function EditorApp() {
     setMoreOpen(false);
     if (nextTool !== "select") {
       setSelectedTokenId(null);
+      setSelectedObjectId(null);
+      setMultiTokenIds([]);
+      setMultiObjectIds([]);
     }
     if (nextTool !== "select") {
       setPanel(null);
@@ -1142,7 +1387,6 @@ function EditorApp() {
       const current = tabletopRef.current;
       const id = createId("token");
       const index = current.tokens.length;
-      const gridSize = current.grid.size;
       const rawPoint = point ?? {
         x: current.world.width / 2,
         y: current.world.height / 2,
@@ -1151,16 +1395,8 @@ function EditorApp() {
         id,
         libraryId: null,
         name: `Token ${index + 1}`,
-        x: clamp(
-          snapValue(rawPoint.x, gridSize, current.grid.snap),
-          40,
-          current.world.width - 40,
-        ),
-        y: clamp(
-          snapValue(rawPoint.y, gridSize, current.grid.snap),
-          40,
-          current.world.height - 40,
-        ),
+        x: clamp(rawPoint.x, 40, current.world.width - 40),
+        y: clamp(rawPoint.y, 40, current.world.height - 40),
         size: 80,
         rotation: 0,
         color: TOKEN_COLORS[index % TOKEN_COLORS.length],
@@ -1173,12 +1409,14 @@ function EditorApp() {
         mirrorY: false,
         frame: "circle",
         showLabel: false,
+        stackOrder: nextFrontStackOrder(current),
       };
 
       applyChange((document) => ({
         ...document,
         tokens: [...document.tokens, token],
       }));
+      setSelectedObjectId(null);
       setSelectedTokenId(id);
       setTool("select");
       setPanel(null);
@@ -1187,32 +1425,51 @@ function EditorApp() {
   );
 
   const patchToken = useCallback(
-    (
-      tokenId: string,
-      patch: Partial<TokenEntity>,
-      recordHistory = true,
-    ) => {
-      applyChange(
-        (document) => ({
-          ...document,
-          tokens: document.tokens.map((token) =>
-            token.id === tokenId ? { ...token, ...patch } : token,
-          ),
-        }),
-        recordHistory,
+    (tokenId: string, patch: Partial<TokenEntity>, recordHistory = true) => {
+      const current = tabletopRef.current;
+      const command = createPatchTokenCommand(
+        current,
+        current.activeSceneId,
+        tokenId,
+        patch,
       );
+      if (command) commitCommand(command, recordHistory);
     },
-    [applyChange],
+    [commitCommand],
   );
 
   const previewTokenMove = useCallback(
-    (tokenId: string, position: Pick<TokenEntity, "x" | "y">) => {
-      pendingTokenMoveRef.current = {
+    (
+      tokenId: string,
+      position: Pick<TokenEntity, "x" | "y">,
+      final = false,
+    ) => {
+      if (!hasLiveConsumer()) {
+        return;
+      }
+
+      liveSequenceRef.current += 1;
+      const message: LiveTokenMoveMessage = {
         type: "token-move",
         tokenId,
         x: position.x,
         y: position.y,
+        sceneId: tabletopRef.current.activeSceneId,
+        sequence: liveSequenceRef.current,
+        final,
       };
+
+      if (final) {
+        if (tokenMoveFrameRef.current !== null) {
+          window.cancelAnimationFrame(tokenMoveFrameRef.current);
+          tokenMoveFrameRef.current = null;
+          pendingTokenMovesRef.current.clear();
+        }
+        liveChannelRef.current?.postMessage(message);
+        return;
+      }
+
+      pendingTokenMovesRef.current.set(tokenId, message);
 
       if (tokenMoveFrameRef.current !== null) {
         return;
@@ -1220,18 +1477,157 @@ function EditorApp() {
 
       tokenMoveFrameRef.current = window.requestAnimationFrame(() => {
         tokenMoveFrameRef.current = null;
-        const message = pendingTokenMoveRef.current;
-        pendingTokenMoveRef.current = null;
+        const channel = liveChannelRef.current;
+        const pending = pendingTokenMovesRef.current;
+        if (channel) {
+          for (const pendingMessage of pending.values()) {
+            channel.postMessage(pendingMessage);
+          }
+        }
+        pending.clear();
+      });
+    },
+    [hasLiveConsumer],
+  );
+
+  const addObject = useCallback(
+    (point?: Point) => {
+      const current = tabletopRef.current;
+      const item: ObjectLibraryItem = {
+        id: createId("object-library"),
+        name: `Objeto ${current.objectLibrary.length + 1}`,
+        imageDataUrl: null,
+        defaultWidth: current.grid.size * 2,
+        defaultHeight: current.grid.size * 2,
+        defaultLayer: "below-tokens",
+        lockAspectRatio: true,
+      };
+      const object = objectFromLibraryItem(item, current, point);
+
+      applyChange((document) => ({
+        ...document,
+        objectLibrary: [...document.objectLibrary, item],
+        objects: [...document.objects, object],
+      }));
+      setSelectedTokenId(null);
+      setSelectedObjectId(object.id);
+      setSelectedObjectLibraryId(item.id);
+      setTool("select");
+      setPanel(null);
+    },
+    [applyChange],
+  );
+
+  const patchObject = useCallback(
+    (objectId: string, patch: Partial<ObjectEntity>, recordHistory = true) => {
+      const current = tabletopRef.current;
+      const command = createPatchObjectCommand(
+        current,
+        current.activeSceneId,
+        objectId,
+        patch,
+      );
+      if (command) commitCommand(command, recordHistory);
+    },
+    [commitCommand],
+  );
+
+  const previewObjectMove = useCallback(
+    (
+      objectId: string,
+      position: Pick<ObjectEntity, "x" | "y">,
+      final = false,
+    ) => {
+      if (!hasLiveConsumer()) {
+        return;
+      }
+
+      liveSequenceRef.current += 1;
+      const message: LiveObjectMoveMessage = {
+        type: "object-move",
+        objectId,
+        x: position.x,
+        y: position.y,
+        sceneId: tabletopRef.current.activeSceneId,
+        sequence: liveSequenceRef.current,
+        final,
+      };
+
+      if (final) {
+        if (objectMoveFrameRef.current !== null) {
+          window.cancelAnimationFrame(objectMoveFrameRef.current);
+          objectMoveFrameRef.current = null;
+          pendingObjectMovesRef.current.clear();
+        }
+        liveChannelRef.current?.postMessage(message);
+        return;
+      }
+
+      pendingObjectMovesRef.current.set(objectId, message);
+
+      if (objectMoveFrameRef.current !== null) {
+        return;
+      }
+
+      objectMoveFrameRef.current = window.requestAnimationFrame(() => {
+        objectMoveFrameRef.current = null;
+        const channel = liveChannelRef.current;
+        const pending = pendingObjectMovesRef.current;
+        if (channel) {
+          for (const pendingMessage of pending.values()) {
+            channel.postMessage(pendingMessage);
+          }
+        }
+        pending.clear();
+      });
+    },
+    [hasLiveConsumer],
+  );
+
+  const previewViewportMove = useCallback(
+    (nextViewport: Viewport) => {
+      if (!syncViewport) {
+        return;
+      }
+
+      pendingViewportMoveRef.current = {
+        type: "viewport",
+        x: nextViewport.x,
+        y: nextViewport.y,
+        scale: nextViewport.scale,
+      };
+
+      if (viewportMoveFrameRef.current !== null) {
+        return;
+      }
+
+      viewportMoveFrameRef.current = window.requestAnimationFrame(() => {
+        viewportMoveFrameRef.current = null;
+        const message = pendingViewportMoveRef.current;
+        pendingViewportMoveRef.current = null;
         if (message && liveChannelRef.current) {
           liveChannelRef.current.postMessage(message);
         }
       });
     },
-    [],
+    [syncViewport],
   );
 
   const selectedToken =
     tabletop.tokens.find((token) => token.id === selectedTokenId) ?? null;
+  const selectedObject =
+    tabletop.objects.find((object) => object.id === selectedObjectId) ?? null;
+  const selectedObjectDefinition = selectedObject
+    ? (tabletop.objectLibrary.find(
+        (item) => item.id === selectedObject.libraryId,
+      ) ?? null)
+    : null;
+
+  const returnToMobilePanTool = useCallback(() => {
+    if (isMobileLayout) {
+      setTool((current) => (current === "select" ? "pan" : current));
+    }
+  }, [isMobileLayout]);
 
   const duplicateSelectedToken = useCallback(() => {
     const selected = tabletopRef.current.tokens.find(
@@ -1257,12 +1653,14 @@ function EditorApp() {
         tabletopRef.current.world.height - selected.size / 2,
       ),
       locked: false,
+      stackOrder: nextFrontStackOrder(tabletopRef.current),
     };
 
     applyChange((document) => ({
       ...document,
       tokens: [...document.tokens, duplicate],
     }));
+    setSelectedObjectId(null);
     setSelectedTokenId(id);
     showToast("Token duplicado.", "success");
   }, [applyChange, selectedTokenId, showToast]);
@@ -1277,8 +1675,145 @@ function EditorApp() {
       tokens: document.tokens.filter((token) => token.id !== selectedTokenId),
     }));
     setSelectedTokenId(null);
-    showToast("Token removido.");
-  }, [applyChange, selectedTokenId, showToast]);
+    returnToMobilePanTool();
+  }, [applyChange, selectedTokenId, returnToMobilePanTool]);
+
+  const duplicateSelectedObject = useCallback(() => {
+    const selected = tabletopRef.current.objects.find(
+      (object) => object.id === selectedObjectId,
+    );
+    if (!selected) {
+      return;
+    }
+
+    const duplicate: ObjectEntity = {
+      ...selected,
+      id: createId("object"),
+      name: `${selected.name} cópia`,
+      x: clamp(selected.x + 35, 0, tabletopRef.current.world.width),
+      y: clamp(selected.y + 35, 0, tabletopRef.current.world.height),
+      locked: false,
+      stackOrder: nextFrontStackOrder(tabletopRef.current),
+    };
+    applyChange((document) => ({
+      ...document,
+      objects: [...document.objects, duplicate],
+    }));
+    setSelectedTokenId(null);
+    setSelectedObjectId(duplicate.id);
+    showToast("Objeto duplicado.", "success");
+  }, [applyChange, selectedObjectId, showToast]);
+
+  const deleteSelectedObject = useCallback(() => {
+    if (!selectedObjectId) {
+      return;
+    }
+    applyChange((document) => ({
+      ...document,
+      objects: document.objects.filter(
+        (object) => object.id !== selectedObjectId,
+      ),
+    }));
+    setSelectedObjectId(null);
+    returnToMobilePanTool();
+  }, [applyChange, selectedObjectId, returnToMobilePanTool]);
+
+  const moveSelectedEntity = useCallback(
+    (
+      kind: "token" | "object",
+      id: string | null,
+      direction: "backward" | "forward",
+    ) => {
+      if (!id) {
+        return;
+      }
+
+      applyChange((document) => {
+        const entries = getTabletopStackEntries(document);
+        const index = entries.findIndex(
+          (entry) => entry.kind === kind && entry.entity.id === id,
+        );
+        const targetIndex = direction === "forward" ? index + 1 : index - 1;
+        if (index < 0 || targetIndex < 0 || targetIndex >= entries.length) {
+          return document;
+        }
+
+        [entries[index], entries[targetIndex]] = [
+          entries[targetIndex],
+          entries[index],
+        ];
+        const orders = new Map(
+          entries.map((entry, stackOrder) => [
+            `${entry.kind}:${entry.entity.id}`,
+            stackOrder,
+          ]),
+        );
+
+        return {
+          ...document,
+          tokens: document.tokens.map((token) => ({
+            ...token,
+            stackOrder: orders.get(`token:${token.id}`),
+          })),
+          objects: document.objects.map((object) => ({
+            ...object,
+            stackOrder: orders.get(`object:${object.id}`),
+          })),
+        };
+      });
+    },
+    [applyChange],
+  );
+
+  const moveSelectedToken = useCallback(
+    (direction: "backward" | "forward") =>
+      moveSelectedEntity("token", selectedTokenId, direction),
+    [moveSelectedEntity, selectedTokenId],
+  );
+
+  const moveSelectedObject = useCallback(
+    (direction: "backward" | "forward") =>
+      moveSelectedEntity("object", selectedObjectId, direction),
+    [moveSelectedEntity, selectedObjectId],
+  );
+
+  const reorderLayers = useCallback(
+    (sourceKey: string, targetKey: string) => {
+      applyChange((document) => {
+        const entries = getTabletopStackEntries(document);
+        const sourceIndex = entries.findIndex(
+          (entry) => `${entry.kind}:${entry.entity.id}` === sourceKey,
+        );
+        const targetIndex = entries.findIndex(
+          (entry) => `${entry.kind}:${entry.entity.id}` === targetKey,
+        );
+        if (sourceIndex < 0 || targetIndex < 0 || sourceIndex === targetIndex)
+          return document;
+        const reordered = [...entries];
+        const [source] = reordered.splice(sourceIndex, 1);
+        reordered.splice(targetIndex, 0, source);
+        const orders = new Map(
+          reordered.map((entry, index) => [
+            `${entry.kind}:${entry.entity.id}`,
+            index,
+          ]),
+        );
+        return {
+          ...document,
+          tokens: document.tokens.map((token) => ({
+            ...token,
+            stackOrder: orders.get(`token:${token.id}`),
+          })),
+          objects: document.objects.map((object) => ({
+            ...object,
+            stackOrder: orders.get(`object:${object.id}`),
+          })),
+        };
+      });
+      showToast("Ordem das camadas atualizada.", "success");
+    },
+    [applyChange, showToast],
+  );
 
   const switchScene = useCallback(
     (sceneId: string) => {
@@ -1288,6 +1823,9 @@ function EditorApp() {
 
       applyChange((document) => projectScene(document, sceneId), false);
       setSelectedTokenId(null);
+      setSelectedObjectId(null);
+      setMultiTokenIds([]);
+      setMultiObjectIds([]);
       setPanel(null);
       setTool("select");
       setFitRequest((value) => value + 1);
@@ -1308,6 +1846,7 @@ function EditorApp() {
       );
     });
     setSelectedTokenId(null);
+    setSelectedObjectId(null);
     setPanel(null);
     setTool("select");
     setFitRequest((value) => value + 1);
@@ -1332,6 +1871,7 @@ function EditorApp() {
       );
     });
     setSelectedTokenId(null);
+    setSelectedObjectId(null);
     setPanel(null);
     setTool("select");
     setFitRequest((value) => value + 1);
@@ -1359,36 +1899,41 @@ function EditorApp() {
     (sceneId: string) => {
       const current = syncActiveScene(tabletopRef.current);
       if (current.scenes.length <= 1) {
-        showToast("A mesa precisa ter pelo menos uma cena.");
+        showToast("A mesa precisa ter pelo menos uma cena.", "warning");
         return;
       }
 
       const index = current.scenes.findIndex((scene) => scene.id === sceneId);
       const scene = current.scenes[index];
-      if (
-        !scene ||
-        !window.confirm(`Fechar a cena “${scene.name || "Sem nome"}”?`)
-      ) {
+      if (!scene) {
         return;
       }
 
       const remaining = current.scenes.filter((item) => item.id !== sceneId);
       const target = remaining[Math.max(0, index - 1)] ?? remaining[0];
-      applyChange((document) => {
-        const synced = syncActiveScene(document);
-        return projectScene(
-          {
-            ...synced,
-            scenes: synced.scenes.filter((item) => item.id !== sceneId),
-          },
-          target.id,
-        );
+      setConfirmation({
+        title: "Fechar cena",
+        description: `A cena “${scene.name || "Sem nome"}” será removida da mesa.`,
+        actionLabel: "Fechar cena",
+        action: () => {
+          applyChange((document) => {
+            const synced = syncActiveScene(document);
+            return projectScene(
+              {
+                ...synced,
+                scenes: synced.scenes.filter((item) => item.id !== sceneId),
+              },
+              target.id,
+            );
+          });
+          setSelectedTokenId(null);
+          setSelectedObjectId(null);
+          setPanel(null);
+          setTool("select");
+          setFitRequest((value) => value + 1);
+          showToast("Cena fechada.");
+        },
       });
-      setSelectedTokenId(null);
-      setPanel(null);
-      setTool("select");
-      setFitRequest((value) => value + 1);
-      showToast("Cena fechada.");
     },
     [applyChange, showToast],
   );
@@ -1417,6 +1962,7 @@ function EditorApp() {
     setSelectedLibraryId(item.id);
     setPanel("library");
     setSelectedTokenId(null);
+    setSelectedObjectId(null);
     showToast("Token criado na biblioteca.", "success");
   }, [applyChange, showToast]);
 
@@ -1444,26 +1990,17 @@ function EditorApp() {
       }
 
       const id = createId("token");
-      const offset = (current.tokens.length % 6) * 18;
       const token: TokenEntity = {
         id,
         libraryId: item.id,
         name: item.name || "Token",
         x: clamp(
-          snapValue(
-            current.world.width / 2 + offset,
-            current.grid.size,
-            current.grid.snap,
-          ),
+          current.world.width / 2,
           item.defaultSize / 2,
           current.world.width - item.defaultSize / 2,
         ),
         y: clamp(
-          snapValue(
-            current.world.height / 2 + offset,
-            current.grid.size,
-            current.grid.snap,
-          ),
+          current.world.height / 2,
           item.defaultSize / 2,
           current.world.height - item.defaultSize / 2,
         ),
@@ -1479,12 +2016,14 @@ function EditorApp() {
         mirrorY: item.mirrorY,
         frame: item.frame,
         showLabel: item.showLabel,
+        stackOrder: nextFrontStackOrder(current),
       };
 
       applyChange((document) => ({
         ...document,
         tokens: [...document.tokens, token],
       }));
+      setSelectedObjectId(null);
       setSelectedTokenId(id);
       setPanel(null);
       setTool("select");
@@ -1493,105 +2032,406 @@ function EditorApp() {
     [applyChange, showToast],
   );
 
-  const saveSelectedTokenToLibrary = useCallback(() => {
-    const token = tabletopRef.current.tokens.find(
-      (item) => item.id === selectedTokenId,
-    );
-    if (!token) {
-      return;
-    }
-
-    const existing = token.libraryId
-      ? tabletopRef.current.tokenLibrary.find(
-          (item) => item.id === token.libraryId,
-        )
-      : null;
-    const item = libraryItemFromToken(token, existing?.id);
-
-    applyChange((document) => ({
-      ...document,
-      tokenLibrary: existing
-        ? document.tokenLibrary.map((entry) =>
-            entry.id === existing.id ? item : entry,
-          )
-        : [...document.tokenLibrary, item],
-      tokens: document.tokens.map((entry) =>
-        entry.id === token.id ? { ...entry, libraryId: item.id } : entry,
-      ),
-    }));
-    setSelectedLibraryId(item.id);
-    showToast(
-      existing ? "Token salvo na biblioteca." : "Token adicionado à biblioteca.",
-      "success",
-    );
-  }, [applyChange, selectedTokenId, showToast]);
-
-  const stashSelectedToken = useCallback(() => {
-    const token = tabletopRef.current.tokens.find(
-      (item) => item.id === selectedTokenId,
-    );
-    if (!token) {
-      return;
-    }
-
-    const existing = token.libraryId
-      ? tabletopRef.current.tokenLibrary.find(
-          (item) => item.id === token.libraryId,
-        )
-      : null;
-    const item = libraryItemFromToken(token, existing?.id);
-
-    applyChange((document) => ({
-      ...document,
-      tokenLibrary: existing
-        ? document.tokenLibrary.map((entry) =>
-            entry.id === existing.id ? item : entry,
-          )
-        : [...document.tokenLibrary, item],
-      tokens: document.tokens.filter((entry) => entry.id !== token.id),
-    }));
-    setSelectedTokenId(null);
-    setSelectedLibraryId(item.id);
-    setPanel("library");
-    showToast("Token guardado e retirado da cena.", "success");
-  }, [applyChange, selectedTokenId, showToast]);
-
   const deleteLibraryToken = useCallback(
     (itemId: string) => {
       const item = tabletopRef.current.tokenLibrary.find(
         (entry) => entry.id === itemId,
       );
-      if (!item || !window.confirm(`Excluir “${item.name || "Token"}” da biblioteca?`)) {
+      if (!item) {
         return;
       }
 
-      const clearReference = (token: TokenEntity): TokenEntity =>
-        token.libraryId === itemId ? { ...token, libraryId: null } : token;
+      setConfirmation({
+        title: "Excluir token da biblioteca",
+        description: `O item “${item.name || "Token"}” será removido. As instâncias já colocadas permanecerão nas cenas.`,
+        actionLabel: "Excluir token",
+        action: () => {
+          const clearReference = (token: TokenEntity): TokenEntity =>
+            token.libraryId === itemId ? { ...token, libraryId: null } : token;
 
-      applyChange((document) => ({
-        ...document,
-        tokenLibrary: document.tokenLibrary.filter(
-          (entry) => entry.id !== itemId,
-        ),
-        tokens: document.tokens.map(clearReference),
-        scenes: document.scenes.map((scene) => ({
-          ...scene,
-          tokens: scene.tokens.map(clearReference),
-        })),
-      }));
-      setSelectedLibraryId((currentId) =>
-        currentId === itemId ? null : currentId,
-      );
-      showToast("Token excluído da biblioteca.");
+          applyChange((document) => ({
+            ...document,
+            tokenLibrary: document.tokenLibrary.filter(
+              (entry) => entry.id !== itemId,
+            ),
+            tokens: document.tokens.map(clearReference),
+            scenes: document.scenes.map((scene) => ({
+              ...scene,
+              tokens: scene.tokens.map(clearReference),
+            })),
+          }));
+          setSelectedLibraryId((currentId) =>
+            currentId === itemId ? null : currentId,
+          );
+          showToast("Token excluído da biblioteca.");
+        },
+      });
     },
     [applyChange, showToast],
   );
 
+  const createObjectLibraryItem = useCallback(() => {
+    const current = tabletopRef.current;
+    const item: ObjectLibraryItem = {
+      id: createId("object-library"),
+      name: `Objeto ${current.objectLibrary.length + 1}`,
+      imageDataUrl: null,
+      defaultWidth: current.grid.size * 2,
+      defaultHeight: current.grid.size * 2,
+      defaultLayer: "below-tokens",
+      lockAspectRatio: true,
+    };
+    applyChange((document) => ({
+      ...document,
+      objectLibrary: [...document.objectLibrary, item],
+    }));
+    setSelectedObjectLibraryId(item.id);
+    setSelectedTokenId(null);
+    setSelectedObjectId(null);
+    setPanel("object-library");
+    showToast("Objeto criado na biblioteca.", "success");
+  }, [applyChange, showToast]);
+
+  const patchObjectLibraryItem = useCallback(
+    (itemId: string, patch: Partial<ObjectLibraryItem>) => {
+      applyChange(
+        (document) => ({
+          ...document,
+          objectLibrary: document.objectLibrary.map((item) =>
+            item.id === itemId ? { ...item, ...patch } : item,
+          ),
+        }),
+        false,
+      );
+    },
+    [applyChange],
+  );
+
+  const placeObjectLibraryItem = useCallback(
+    (itemId: string) => {
+      const current = tabletopRef.current;
+      const item = current.objectLibrary.find((entry) => entry.id === itemId);
+      if (!item) {
+        return;
+      }
+      const object = objectFromLibraryItem(item, current);
+      applyChange((document) => ({
+        ...document,
+        objects: [...document.objects, object],
+      }));
+      setSelectedTokenId(null);
+      setSelectedObjectId(object.id);
+      setSelectedObjectLibraryId(item.id);
+      setPanel(null);
+      setTool("select");
+      showToast(`${object.name} colocado na cena.`, "success");
+    },
+    [applyChange, showToast],
+  );
+
+  const deleteObjectLibraryItem = useCallback(
+    (itemId: string) => {
+      const current = tabletopRef.current;
+      const item = current.objectLibrary.find((entry) => entry.id === itemId);
+      if (!item) {
+        return;
+      }
+      const usedCount = current.scenes.reduce(
+        (total, scene) =>
+          total +
+          scene.objects.filter((object) => object.libraryId === itemId).length,
+        0,
+      );
+      setConfirmation({
+        title: "Excluir objeto da biblioteca",
+        description:
+          usedCount > 0
+            ? `“${item.name}” e ${usedCount} ${usedCount === 1 ? "instância colocada" : "instâncias colocadas"} serão removidos.`
+            : `“${item.name}” será removido da biblioteca.`,
+        actionLabel: "Excluir objeto",
+        action: () => {
+          const keepOtherObjects = (object: ObjectEntity) =>
+            object.libraryId !== itemId;
+          applyChange((document) => ({
+            ...document,
+            objectLibrary: document.objectLibrary.filter(
+              (entry) => entry.id !== itemId,
+            ),
+            objects: document.objects.filter(keepOtherObjects),
+            scenes: document.scenes.map((scene) => ({
+              ...scene,
+              objects: scene.objects.filter(keepOtherObjects),
+            })),
+          }));
+          setSelectedObjectId(null);
+          setSelectedObjectLibraryId((currentId) =>
+            currentId === itemId ? null : currentId,
+          );
+          showToast("Objeto excluído da biblioteca.");
+        },
+      });
+    },
+    [applyChange, showToast],
+  );
+
+  const patchSceneAudio = useCallback(
+    (patch: Partial<SceneAudio>) => {
+      applyChange(
+        (document) => ({
+          ...document,
+          audio: { ...document.audio, ...patch },
+        }),
+        false,
+      );
+    },
+    [applyChange],
+  );
+
+  useEffect(() => {
+    setSoundtrackEndedListener(() => {
+      const audio = tabletopRef.current.audio;
+      if (
+        audio.trackId === null ||
+        audio.playlist.length < 2 ||
+        !audio.playlist.includes(audio.trackId)
+      ) {
+        return;
+      }
+
+      const next = pickNextPlaylistTrack(
+        audio.playlist,
+        audio.trackId,
+        audio.shuffle,
+      );
+      if (next !== null) {
+        patchSceneAudio({ trackId: next });
+      }
+    });
+    return () => setSoundtrackEndedListener(null);
+  }, [patchSceneAudio]);
+
+  const addToScenePlaylist = useCallback(
+    (itemId: string) => {
+      const current = tabletopRef.current.audio;
+      if (current.playlist.includes(itemId)) return;
+      patchSceneAudio({
+        playlist: [...current.playlist, itemId],
+        trackId: current.trackId ?? itemId,
+      });
+    },
+    [patchSceneAudio],
+  );
+
+  const removeFromScenePlaylist = useCallback(
+    (itemId: string) => {
+      const current = tabletopRef.current.audio;
+      patchSceneAudio({
+        playlist: current.playlist.filter((id) => id !== itemId),
+      });
+    },
+    [patchSceneAudio],
+  );
+
+  const reorderScenePlaylist = useCallback(
+    (itemId: string, direction: "up" | "down") => {
+      const current = tabletopRef.current.audio;
+      const index = current.playlist.indexOf(itemId);
+      if (index < 0) return;
+      const swapWith = direction === "up" ? index - 1 : index + 1;
+      if (swapWith < 0 || swapWith >= current.playlist.length) return;
+      const next = [...current.playlist];
+      [next[index], next[swapWith]] = [next[swapWith], next[index]];
+      patchSceneAudio({ playlist: next });
+    },
+    [patchSceneAudio],
+  );
+
+  const toggleScenePlaylistShuffle = useCallback(() => {
+    const current = tabletopRef.current.audio;
+    patchSceneAudio({ shuffle: !current.shuffle });
+  }, [patchSceneAudio]);
+
+  const playScenePlaylist = useCallback(() => {
+    const current = tabletopRef.current.audio;
+    if (current.playlist.length === 0) return;
+    patchSceneAudio({ trackId: current.playlist[0] });
+  }, [patchSceneAudio]);
+
+  const patchAudioItem = useCallback(
+    (itemId: string, patch: Partial<AudioLibraryItem>) => {
+      applyChange(
+        (document) => ({
+          ...document,
+          audioLibrary: document.audioLibrary.map((item) =>
+            item.id === itemId ? { ...item, ...patch } : item,
+          ),
+        }),
+        false,
+      );
+    },
+    [applyChange],
+  );
+
+  const addAudioItems = useCallback(
+    (items: AudioLibraryItem[]) => {
+      if (items.length === 0) return;
+      applyChange(
+        (document) => ({
+          ...document,
+          audioLibrary: [...document.audioLibrary, ...items],
+        }),
+        false,
+      );
+    },
+    [applyChange],
+  );
+
+  const importAudioFiles = useCallback((kind: AudioTrackKind) => {
+    audioImportKindRef.current = kind;
+    audioInputRef.current?.click();
+  }, []);
+
+  const handleAudioFiles = useCallback(
+    async (files: File[]) => {
+      const kind = audioImportKindRef.current;
+      const created: AudioLibraryItem[] = [];
+      let failures = 0;
+
+      for (const [index, file] of files.entries()) {
+        try {
+          created.push(
+            await createAudioItemFromFile(
+              file,
+              kind,
+              `Áudio ${tabletopRef.current.audioLibrary.length + index + 1}`,
+            ),
+          );
+        } catch (error) {
+          failures += 1;
+          if (files.length === 1) {
+            showToast(
+              error instanceof Error
+                ? error.message
+                : "Não foi possível ler o arquivo de áudio.",
+              "error",
+            );
+          }
+        }
+      }
+
+      addAudioItems(created);
+
+      if (created.length > 0) {
+        showToast(
+          created.length === 1
+            ? `“${created[0].name}” adicionado.`
+            : `${created.length} faixas adicionadas.`,
+          "success",
+        );
+      }
+      if (failures > 0 && files.length > 1) {
+        showToast(
+          `${failures} ${failures === 1 ? "arquivo foi ignorado" : "arquivos foram ignorados"}.`,
+          "warning",
+        );
+      }
+    },
+    [addAudioItems, showToast],
+  );
+
+  const addAudioUrl = useCallback(
+    (url: string, kind: AudioTrackKind) => {
+      try {
+        const item = createAudioItemFromUrl(
+          url,
+          kind,
+          `Áudio ${tabletopRef.current.audioLibrary.length + 1}`,
+        );
+        addAudioItems([item]);
+        showToast(`“${item.name}” adicionado.`, "success");
+      } catch (error) {
+        showToast(
+          error instanceof Error
+            ? error.message
+            : "Não foi possível adicionar o endereço.",
+          "error",
+        );
+      }
+    },
+    [addAudioItems, showToast],
+  );
+
+  const deleteAudioItem = useCallback(
+    (itemId: string) => {
+      const item = tabletopRef.current.audioLibrary.find(
+        (entry) => entry.id === itemId,
+      );
+      if (!item) return;
+
+      const usedIn = tabletopRef.current.scenes.filter(
+        (scene) => scene.audio.trackId === itemId,
+      ).length;
+
+      setConfirmation({
+        title: "Excluir faixa de áudio",
+        description:
+          usedIn > 0
+            ? `“${item.name}” será removida e ${usedIn} ${usedIn === 1 ? "cena ficará" : "cenas ficarão"} sem trilha.`
+            : `“${item.name}” será removida da biblioteca.`,
+        actionLabel: "Excluir faixa",
+        action: () => {
+          stopEffect(itemId);
+          const stripReference = (audio: SceneAudio): SceneAudio =>
+            audio.trackId === itemId || audio.playlist.includes(itemId)
+              ? {
+                  ...audio,
+                  trackId: audio.trackId === itemId ? null : audio.trackId,
+                  playlist: audio.playlist.filter((id) => id !== itemId),
+                }
+              : audio;
+
+          applyChange(
+            (document) => ({
+              ...document,
+              audioLibrary: document.audioLibrary.filter(
+                (entry) => entry.id !== itemId,
+              ),
+              audio: stripReference(document.audio),
+              scenes: document.scenes.map((scene) => ({
+                ...scene,
+                audio: stripReference(scene.audio),
+              })),
+            }),
+            false,
+          );
+
+          if (item.blobId !== null) {
+            void deleteAudioBlob(item.blobId);
+          }
+          showToast("Faixa excluída.");
+        },
+      });
+    },
+    [applyChange, showToast],
+  );
+
+  const triggerAudioEffect = useCallback((itemId: string) => {
+    const item = tabletopRef.current.audioLibrary.find(
+      (entry) => entry.id === itemId,
+    );
+    if (item) void playEffect(item);
+  }, []);
+
+  const togglePlaybackAudio = useCallback(() => {
+    if (audioEngineState.soundtrackPlaying) {
+      pauseSoundtrack();
+    } else {
+      void resumeSoundtrack();
+    }
+  }, [audioEngineState.soundtrackPlaying]);
+
   const patchBackground = useCallback(
-    (
-      patch: Partial<TabletopDocument["background"]>,
-      recordHistory = true,
-    ) => {
+    (patch: Partial<TabletopDocument["background"]>, recordHistory = true) => {
       applyChange(
         (document) => ({
           ...document,
@@ -1616,6 +2456,130 @@ function EditorApp() {
     [applyChange],
   );
 
+  const clearMultiSelection = useCallback(() => {
+    setMultiTokenIds((current) => (current.length ? [] : current));
+    setMultiObjectIds((current) => (current.length ? [] : current));
+  }, []);
+
+  const selectMarquee = useCallback(
+    (tokenIds: string[], objectIds: string[]) => {
+      setMultiTokenIds(tokenIds);
+      setMultiObjectIds(objectIds);
+      if (tokenIds.length + objectIds.length > 0) {
+        setSelectedTokenId(null);
+        setSelectedObjectId(null);
+      }
+    },
+    [],
+  );
+
+  const moveSelection = useCallback(
+    (
+      moves: Array<{
+        kind: "token" | "object";
+        id: string;
+        x: number;
+        y: number;
+      }>,
+    ) => {
+      if (moves.length === 0) return;
+      const tokenMoves = new Map(
+        moves.filter((m) => m.kind === "token").map((m) => [m.id, m]),
+      );
+      const objectMoves = new Map(
+        moves.filter((m) => m.kind === "object").map((m) => [m.id, m]),
+      );
+
+      applyChange((current) => {
+        const tokens = current.tokens.map((token) => {
+          const move = tokenMoves.get(token.id);
+          return move && (token.x !== move.x || token.y !== move.y)
+            ? { ...token, x: move.x, y: move.y }
+            : token;
+        });
+        const objects = current.objects.map((object) => {
+          const move = objectMoves.get(object.id);
+          return move && (object.x !== move.x || object.y !== move.y)
+            ? { ...object, x: move.x, y: move.y }
+            : object;
+        });
+        if (tokens === current.tokens && objects === current.objects) {
+          return current;
+        }
+        return { ...current, tokens, objects };
+      });
+    },
+    [applyChange],
+  );
+
+  const deleteSelection = useCallback(() => {
+    const tokenSet = new Set(multiTokenIds);
+    const objectSet = new Set(multiObjectIds);
+    const total = tokenSet.size + objectSet.size;
+    if (total === 0) return;
+
+    applyChange((current) => ({
+      ...current,
+      tokens: current.tokens.filter((token) => !tokenSet.has(token.id)),
+      objects: current.objects.filter((object) => !objectSet.has(object.id)),
+    }));
+    setMultiTokenIds([]);
+    setMultiObjectIds([]);
+    showToast(
+      total === 1 ? "1 item excluído." : `${total} itens excluídos.`,
+      "success",
+    );
+  }, [applyChange, multiObjectIds, multiTokenIds, showToast]);
+
+  const appendDrawStroke = useCallback(
+    (stroke: DrawStroke) => {
+      const current = tabletopRef.current;
+      const command = createAppendDrawStrokeCommand(
+        current,
+        current.activeSceneId,
+        stroke,
+      );
+      if (command) commitCommand(command);
+    },
+    [commitCommand],
+  );
+
+  const clearDrawings = useCallback(() => {
+    const current = tabletopRef.current;
+    const command = createReplaceDrawingsCommand(
+      current,
+      current.activeSceneId,
+      [],
+    );
+    if (command) commitCommand(command);
+  }, [commitCommand]);
+
+  const appendFogStroke = useCallback(
+    (stroke: FogStroke) => {
+      const current = tabletopRef.current;
+      const command = createAppendFogStrokeCommand(
+        current,
+        current.activeSceneId,
+        stroke,
+      );
+      if (command) commitCommand(command);
+    },
+    [commitCommand],
+  );
+
+  const replaceFog = useCallback(
+    (fog: TabletopScene["fog"]) => {
+      const current = tabletopRef.current;
+      const command = createReplaceFogCommand(
+        current,
+        current.activeSceneId,
+        fog,
+      );
+      if (command) commitCommand(command);
+    },
+    [commitCommand],
+  );
+
   const handleBackgroundFile = useCallback(
     async (file: File) => {
       try {
@@ -1627,12 +2591,16 @@ function EditorApp() {
           },
           true,
         );
+        setSelectedTokenId(null);
+        setSelectedObjectId(null);
         setPanel("background");
         setFitRequest((value) => value + 1);
         showToast("Fundo atualizado.", "success");
       } catch (error) {
         showToast(
-          error instanceof Error ? error.message : "Não foi possível abrir a imagem.",
+          error instanceof Error
+            ? error.message
+            : "Não foi possível abrir a imagem.",
           "error",
         );
       }
@@ -1648,11 +2616,24 @@ function EditorApp() {
 
       try {
         const dataUrl = await readImageFile(file);
-        patchToken(selectedTokenId, { imageDataUrl: dataUrl }, true);
+        const token = tabletopRef.current.tokens.find(
+          (item) => item.id === selectedTokenId,
+        );
+        if (!token) {
+          return;
+        }
+
+        patchToken(
+          selectedTokenId,
+          replaceActiveTokenImage(token, dataUrl),
+          true,
+        );
         showToast("Imagem do token atualizada.", "success");
       } catch (error) {
         showToast(
-          error instanceof Error ? error.message : "Não foi possível abrir a imagem.",
+          error instanceof Error
+            ? error.message
+            : "Não foi possível abrir a imagem.",
           "error",
         );
       }
@@ -1668,19 +2649,36 @@ function EditorApp() {
 
       try {
         const dataUrl = await readImageFile(file);
-        const token = tabletop.tokens.find((t) => t.id === selectedTokenId);
-        if (token) {
-          patchToken(selectedTokenId, { variants: [...token.variants, dataUrl] }, true);
-          showToast("Variante adicionada.", "success");
+        const token = tabletopRef.current.tokens.find(
+          (item) => item.id === selectedTokenId,
+        );
+        if (!token) {
+          return;
         }
+
+        const nextImages = appendTokenImageVariant(token, dataUrl);
+        if (nextImages.variants.length === token.variants.length) {
+          showToast(
+            token.variants.includes(dataUrl)
+              ? "Essa imagem já está nas variantes."
+              : `O limite é de ${MAX_TOKEN_IMAGE_VARIANTS} variantes.`,
+            "warning",
+          );
+          return;
+        }
+
+        patchToken(selectedTokenId, nextImages, true);
+        showToast("Variante adicionada.", "success");
       } catch (error) {
         showToast(
-          error instanceof Error ? error.message : "Não foi possível abrir a imagem.",
+          error instanceof Error
+            ? error.message
+            : "Não foi possível abrir a imagem.",
           "error",
         );
       }
     },
-    [patchToken, selectedTokenId, showToast, tabletop.tokens],
+    [patchToken, selectedTokenId, showToast],
   );
 
   const handleLibraryImageFile = useCallback(
@@ -1692,7 +2690,14 @@ function EditorApp() {
 
       try {
         const dataUrl = await readImageFile(file);
-        patchLibraryToken(itemId, { imageDataUrl: dataUrl });
+        const item = tabletopRef.current.tokenLibrary.find(
+          (entry) => entry.id === itemId,
+        );
+        if (!item) {
+          return;
+        }
+
+        patchLibraryToken(itemId, replaceActiveTokenImage(item, dataUrl));
         showToast("Imagem da biblioteca atualizada.", "success");
       } catch (error) {
         showToast(
@@ -1708,8 +2713,122 @@ function EditorApp() {
     [patchLibraryToken, showToast],
   );
 
+  const handleLibraryVariantImageFile = useCallback(
+    async (file: File) => {
+      const itemId = libraryVariantTargetRef.current;
+      if (!itemId) {
+        return;
+      }
+
+      try {
+        const dataUrl = await readImageFile(file);
+        const item = tabletopRef.current.tokenLibrary.find(
+          (entry) => entry.id === itemId,
+        );
+        if (!item) {
+          return;
+        }
+
+        const nextImages = appendTokenImageVariant(item, dataUrl);
+        if (nextImages.variants.length === item.variants.length) {
+          showToast(
+            item.variants.includes(dataUrl)
+              ? "Essa imagem já está nas variantes."
+              : `O limite é de ${MAX_TOKEN_IMAGE_VARIANTS} variantes.`,
+            "warning",
+          );
+          return;
+        }
+
+        patchLibraryToken(itemId, nextImages);
+        showToast("Variante da biblioteca adicionada.", "success");
+      } catch (error) {
+        showToast(
+          error instanceof Error
+            ? error.message
+            : "Não foi possível abrir a imagem.",
+          "error",
+        );
+      } finally {
+        libraryVariantTargetRef.current = null;
+      }
+    },
+    [patchLibraryToken, showToast],
+  );
+
+  const handleObjectImageFile = useCallback(
+    async (file: File) => {
+      const itemId = objectImageTargetRef.current;
+      if (!itemId) {
+        return;
+      }
+
+      try {
+        validateObjectImageFile(file);
+        const dataUrl = await readImageFile(file);
+        patchObjectLibraryItem(itemId, { imageDataUrl: dataUrl });
+        showToast("Imagem do objeto atualizada.", "success");
+      } catch (error) {
+        showToast(
+          error instanceof Error
+            ? error.message
+            : "Não foi possível abrir a imagem.",
+          "error",
+        );
+      } finally {
+        objectImageTargetRef.current = null;
+      }
+    },
+    [patchObjectLibraryItem, showToast],
+  );
+
+  const handleDroppedObjectFile = useCallback(
+    async (file: File, point: Point) => {
+      try {
+        validateObjectImageFile(file);
+        const dataUrl = await readImageFile(file);
+        const imageSize = await readImageDimensions(dataUrl);
+        const current = tabletopRef.current;
+        const dimensions = fitObjectImageToGrid(imageSize, current.grid.size);
+        const item: ObjectLibraryItem = {
+          id: createId("object-library"),
+          name: objectNameFromFile(
+            file,
+            `Objeto ${current.objectLibrary.length + 1}`,
+          ),
+          imageDataUrl: dataUrl,
+          defaultWidth: dimensions.width,
+          defaultHeight: dimensions.height,
+          defaultLayer: "below-tokens",
+          lockAspectRatio: true,
+        };
+        const object = objectFromLibraryItem(item, current, point);
+
+        applyChange((document) => ({
+          ...document,
+          objectLibrary: [...document.objectLibrary, item],
+          objects: [...document.objects, object],
+        }));
+        setSelectedTokenId(null);
+        setSelectedObjectId(object.id);
+        setSelectedObjectLibraryId(item.id);
+        setPanel(null);
+        setTool("select");
+        showToast(`${object.name} colocado na cena.`, "success");
+      } catch (error) {
+        showToast(
+          error instanceof Error
+            ? error.message
+            : "Não foi possível criar o objeto com essa imagem.",
+          "error",
+        );
+      }
+    },
+    [applyChange, showToast],
+  );
+
   const exportTabletop = useCallback(() => {
-    downloadJson(safeFileName(tabletopRef.current.title), tabletopRef.current);
+    exportDocument(tabletopRef.current);
     setMoreOpen(false);
     showToast("Arquivo da mesa exportado.", "success");
   }, [showToast]);
@@ -1722,21 +2841,37 @@ function EditorApp() {
           typeof raw !== "object" ||
           raw === null ||
           !("version" in raw) ||
-          (raw as { version?: unknown }).version !== 1
+          ![1, 2].includes((raw as { version?: number }).version ?? -1)
         ) {
           throw new Error("Este arquivo não é uma mesa compatível.");
         }
 
         const imported = normalizeImportedDocument(raw);
+        const losses = describeImportLosses(
+          tallyRawContent(raw),
+          tallyDocumentContent(imported),
+        );
+
         applyChange(() => imported, true);
         setSelectedTokenId(null);
+        setSelectedObjectId(null);
         setPanel(null);
         setFitRequest((value) => value + 1);
         setMoreOpen(false);
-        showToast("Mesa importada.", "success");
+
+        if (losses) {
+          showToast(
+            `Mesa importada, mas parte do conteúdo não foi lida: ${losses}. Isso costuma acontecer quando o arquivo referencia itens de biblioteca que ele não inclui.`,
+            "error",
+          );
+        } else {
+          showToast("Mesa importada.", "success");
+        }
       } catch (error) {
         showToast(
-          error instanceof Error ? error.message : "Não foi possível importar a mesa.",
+          error instanceof Error
+            ? error.message
+            : "Não foi possível importar a mesa.",
           "error",
         );
       }
@@ -1745,23 +2880,24 @@ function EditorApp() {
   );
 
   const resetTabletop = useCallback(() => {
-    if (
-      !window.confirm(
-        "Criar uma mesa vazia? O estado atual ainda poderá ser recuperado com Desfazer.",
-      )
-    ) {
-      return;
-    }
-
-    applyChange(() => createInitialDocument(), true);
-    setSelectedTokenId(null);
-    setPanel(null);
-    setTool("select");
-    setFitRequest((value) => value + 1);
     setMoreOpen(false);
-    void clearSavedDocument();
-    showToast("Nova mesa criada.");
-  }, [applyChange, showToast],);
+    setConfirmation({
+      title: "Criar uma mesa vazia",
+      description:
+        "A mesa atual será substituída. Ela ainda poderá ser recuperada com Desfazer durante esta sessão.",
+      actionLabel: "Criar mesa vazia",
+      action: () => {
+        applyChange(() => createInitialDocument(), true);
+        setSelectedTokenId(null);
+        setSelectedObjectId(null);
+        setPanel(null);
+        setTool("select");
+        setFitRequest((value) => value + 1);
+        void store.clear?.();
+        showToast("Nova mesa criada.");
+      },
+    });
+  }, [applyChange, showToast, store]);
 
   const openPlayerView = useCallback(() => {
     setMoreOpen(false);
@@ -1791,46 +2927,16 @@ function EditorApp() {
       }
       const message: LiveStateMessage = {
         type: "state",
-        document: tabletopRef.current,
+        document: projectSceneForPlayers(tabletopRef.current),
       };
       channel.postMessage(message);
+      channel.postMessage({
+        type: "overlay",
+        ...liveOverlayRef.current,
+      } satisfies LiveOverlayMessage);
     }, 250);
     showToast("Tela dos jogadores aberta.", "success");
   }, [showToast]);
-
-  const togglePresentation = useCallback(() => {
-    if (presentation) {
-      if (document.fullscreenElement) {
-        void document.exitFullscreen();
-      }
-      setPresentation(false);
-      setFitRequest((value) => value + 1);
-      return;
-    }
-
-    setSelectedTokenId(null);
-    setPanel(null);
-    setMoreOpen(false);
-    setPresentation(true);
-    setFitRequest((value) => value + 1);
-    const element = appRef.current;
-    if (element?.requestFullscreen) {
-      void element.requestFullscreen().catch(() => undefined);
-    }
-  }, [presentation]);
-
-  useEffect(() => {
-    const handleFullscreenChange = () => {
-      if (!document.fullscreenElement && presentation) {
-        setPresentation(false);
-        setFitRequest((value) => value + 1);
-      }
-    };
-
-    document.addEventListener("fullscreenchange", handleFullscreenChange);
-    return () =>
-      document.removeEventListener("fullscreenchange", handleFullscreenChange);
-  }, [presentation]);
 
   useEffect(() => {
     const isTypingTarget = (target: EventTarget | null) =>
@@ -1863,6 +2969,12 @@ function EditorApp() {
         return;
       }
 
+      if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === "s") {
+        event.preventDefault();
+        exportTabletop();
+        return;
+      }
+
       if (event.code === "Space" && !event.repeat) {
         event.preventDefault();
         setSpacePanning(true);
@@ -1871,22 +2983,34 @@ function EditorApp() {
 
       if (
         (event.key === "Delete" || event.key === "Backspace") &&
-        selectedTokenId
+        multiTokenIds.length + multiObjectIds.length > 0
       ) {
         event.preventDefault();
-        deleteSelectedToken();
+        deleteSelection();
+        return;
+      }
+
+      if (
+        (event.key === "Delete" || event.key === "Backspace") &&
+        (selectedTokenId || selectedObjectId)
+      ) {
+        event.preventDefault();
+        if (selectedObjectId) {
+          deleteSelectedObject();
+        } else {
+          deleteSelectedToken();
+        }
         return;
       }
 
       if (event.key === "Escape") {
-        if (presentation) {
-          togglePresentation();
-        } else {
-          setSelectedTokenId(null);
-          setPanel(null);
-          setMoreOpen(false);
-          setTool("select");
-        }
+        setSelectedTokenId(null);
+        setSelectedObjectId(null);
+        setMultiTokenIds([]);
+        setMultiObjectIds([]);
+        setPanel(null);
+        setMoreOpen(false);
+        setTool(isMobileLayout ? "pan" : "select");
         return;
       }
 
@@ -1895,12 +3019,52 @@ function EditorApp() {
         v: "select",
         h: "pan",
         t: "token",
+        o: "object",
         f: "fog-hide",
         r: "fog-reveal",
+        p: "draw",
         m: "measure",
         a: "measure-area",
       };
-      if (tools[shortcut] && !presentation) {
+      if (shortcut === "g") {
+        event.preventDefault();
+        patchGrid({ visible: !tabletopRef.current.grid.visible }, true);
+        return;
+      }
+      if (shortcut === "s") {
+        event.preventDefault();
+        if (panel !== "audio") {
+          setSelectedTokenId(null);
+          setSelectedObjectId(null);
+        }
+        setPanel((current) => (current === "audio" ? null : "audio"));
+        return;
+      }
+      if (shortcut === "d" && selectedTokenId) {
+        event.preventDefault();
+        duplicateSelectedToken();
+        return;
+      }
+      if (shortcut === "d" && selectedObjectId) {
+        event.preventDefault();
+        duplicateSelectedObject();
+        return;
+      }
+      if (shortcut === "l" && selectedToken) {
+        event.preventDefault();
+        patchToken(selectedToken.id, { locked: !selectedToken.locked }, true);
+        return;
+      }
+      if (shortcut === "l" && selectedObject) {
+        event.preventDefault();
+        patchObject(
+          selectedObject.id,
+          { locked: !selectedObject.locked },
+          true,
+        );
+        return;
+      }
+      if (tools[shortcut]) {
         event.preventDefault();
         selectTool(tools[shortcut]);
       }
@@ -1922,12 +3086,25 @@ function EditorApp() {
       window.removeEventListener("blur", handleWindowBlur);
     };
   }, [
+    deleteSelectedObject,
     deleteSelectedToken,
-    presentation,
+    deleteSelection,
+    duplicateSelectedObject,
+    duplicateSelectedToken,
+    exportTabletop,
+    isMobileLayout,
+    multiObjectIds,
+    multiTokenIds,
+    panel,
+    patchGrid,
+    patchObject,
+    patchToken,
     redo,
     selectTool,
+    selectedToken,
     selectedTokenId,
-    togglePresentation,
+    selectedObject,
+    selectedObjectId,
     undo,
   ]);
 
@@ -1950,27 +3127,53 @@ function EditorApp() {
     });
   }, []);
 
-  const effectiveTool: Tool =
-    presentation || spacePanning ? "pan" : tool;
+  const effectiveTool: Tool = spacePanning ? "pan" : tool;
   const hasContent =
     Boolean(tabletop.background.imageDataUrl) ||
+    tabletop.objects.length > 0 ||
     tabletop.tokens.length > 0 ||
     tabletop.fog.baseHidden ||
-    tabletop.fog.strokes.length > 0;
+    tabletop.fog.strokes.length > 0 ||
+    tabletop.drawings.length > 0;
   const canUndo = pastRef.current.length > 0;
   const canRedo = futureRef.current.length > 0;
   void historyRevision;
 
   useEffect(() => {
+    if (!hasContent) return;
+    const sceneId = tabletop.activeSceneId;
+    setSeenContentScenes((prev) => {
+      if (prev.has(sceneId)) return prev;
+      persistSeenContentScene(sceneId, prev);
+      return new Set(prev).add(sceneId);
+    });
+  }, [hasContent, tabletop.activeSceneId]);
+
+  const showEmptyStatePrompt =
+    !hasContent && !seenContentScenes.has(tabletop.activeSceneId);
+
+  useEffect(() => {
     const handleGlobalKeyDown = (event: KeyboardEvent) => {
-      if (document.activeElement?.tagName === "INPUT" || document.activeElement?.tagName === "TEXTAREA") {
+      if (
+        document.activeElement?.tagName === "INPUT" ||
+        document.activeElement?.tagName === "TEXTAREA"
+      ) {
+        return;
+      }
+      if (event.key === "?") {
+        event.preventDefault();
+        setShortcutsOpen(true);
         return;
       }
       const num = parseInt(event.key, 10);
-      if (num >= 1 && num <= 9 && selectedTokenId) {
+      if (num >= 1 && num <= MAX_TOKEN_IMAGE_VARIANTS && selectedTokenId) {
         const token = tabletop.tokens.find((t) => t.id === selectedTokenId);
         if (token && token.variants.length >= num) {
-          patchToken(selectedTokenId, { imageDataUrl: token.variants[num - 1] }, true);
+          patchToken(
+            selectedTokenId,
+            { imageDataUrl: token.variants[num - 1] },
+            true,
+          );
         }
       }
     };
@@ -1981,40 +3184,87 @@ function EditorApp() {
   return (
     <div
       ref={appRef}
-      className={`app-shell${presentation ? " is-presenting" : ""}`}
+      className={`app-shell${
+        selectedToken || selectedObject || panel ? " has-side-panel" : ""
+      }${topbarNavigation ? " has-topbar-navigation" : ""}${
+        menusCollapsed ? " menus-collapsed" : ""
+      }`}
+      style={{ "--inspector-width": `${railWidth}px` } as CSSProperties}
       onDragOver={(event) => {
-        if (!presentation) {
-          event.preventDefault();
-          event.dataTransfer.dropEffect = "copy";
-        }
+        event.preventDefault();
+        event.dataTransfer.dropEffect = "copy";
       }}
       onDrop={(event) => {
-        if (presentation) {
-          return;
-        }
         event.preventDefault();
         const file = Array.from(event.dataTransfer.files).find((item) =>
           item.type.startsWith("image/"),
         );
         if (file) {
-          void handleBackgroundFile(file);
+          const stage = appRef.current?.querySelector<HTMLElement>(
+            ".canvas-area > .stage-host",
+          );
+          const bounds = stage?.getBoundingClientRect();
+          const droppedOnStage =
+            bounds !== undefined &&
+            event.clientX >= bounds.left &&
+            event.clientX <= bounds.right &&
+            event.clientY >= bounds.top &&
+            event.clientY <= bounds.bottom;
+
+          if (droppedOnStage && bounds) {
+            const point = {
+              x: clamp(
+                (event.clientX - bounds.left - viewport.x) / viewport.scale,
+                0,
+                tabletop.world.width,
+              ),
+              y: clamp(
+                (event.clientY - bounds.top - viewport.y) / viewport.scale,
+                0,
+                tabletop.world.height,
+              ),
+            };
+            if (tool === "object") {
+              void handleDroppedObjectFile(file, point);
+            } else {
+              setPendingImageDrop({ file, point });
+            }
+          } else {
+            void handleBackgroundFile(file);
+          }
         }
       }}
     >
-      {!presentation ? (
-        <header className="topbar">
-          <div className="brand">
-            <span className="brand-mark">
-              <LogoMark size={23} />
-            </span>
-            <span className="brand-copy">
-              <b>MESTER</b>
-              <small>TABLETOP</small>
-            </span>
-          </div>
+      <header className="topbar">
+        {topbarNavigation ? (
+          <nav className="topbar-navigation" aria-label="Navegação da mesa">
+            {topbarNavigation}
+          </nav>
+        ) : null}
 
+        <button
+          type="button"
+          className="brand"
+          aria-label={menusCollapsed ? "Mostrar menus" : "Ocultar menus"}
+          aria-pressed={menusCollapsed}
+          title={menusCollapsed ? "Mostrar menus" : "Ocultar menus"}
+          onClick={() => {
+            setMenusCollapsed((collapsed) => !collapsed);
+            setMoreOpen(false);
+          }}
+        >
+          <span className="brand-mark">
+            <LogoMark size={23} />
+          </span>
+          <span className="brand-copy">
+            <b>MESTER</b>
+            <small>TABLETOP</small>
+          </span>
+        </button>
+
+        <div className="document-context">
           <div className="document-title">
-            <input
+            <Input
               aria-label="Nome da mesa"
               value={tabletop.title}
               maxLength={64}
@@ -2028,340 +3278,297 @@ function EditorApp() {
                 )
               }
             />
-            <span className={`save-state ${saveStatus}`}>
-              <i />
-              {saveStatus === "loading"
-                ? "Abrindo"
-                : saveStatus === "saving"
-                  ? "Salvando"
-                  : saveStatus === "error"
-                    ? "Não salvo"
-                    : "Salvo neste navegador"}
-            </span>
           </div>
 
-          <div className="topbar-actions">
-            <div className="history-actions">
-              <button
-                type="button"
-                className="icon-button"
-                aria-label="Desfazer"
-                title="Desfazer · Ctrl+Z"
-                disabled={!canUndo}
-                onClick={undo}
+          <div className="topbar-status">
+            {!topbarStatus ? (
+              <Badge
+                variant="outline"
+                className={`save-state ${saveStatus}`}
+                role="status"
+                aria-live="polite"
               >
-                <UndoIcon size={18} />
-              </button>
-              <button
-                type="button"
-                className="icon-button"
-                aria-label="Refazer"
-                title="Refazer · Ctrl+Y"
-                disabled={!canRedo}
-                onClick={redo}
-              >
-                <RedoIcon size={18} />
-              </button>
-            </div>
-
-            <button
-              type="button"
-              className={`top-action${syncViewport ? " is-active" : ""}`}
-              aria-pressed={syncViewport}
-              onClick={() => setSyncViewport(!syncViewport)}
+                <i />
+                {saveStatus === "loading"
+                  ? "Abrindo"
+                  : saveStatus === "saving"
+                    ? "Salvando"
+                    : saveStatus === "error"
+                      ? "Não salvo"
+                      : "Salvo"}
+              </Badge>
+            ) : null}
+            <div
+              className="editor-inline-status"
+              role="status"
+              aria-live="polite"
             >
-              <FocusIcon size={17} />
-              <span>Sincronizar Visão</span>
-            </button>
-            <button
-              type="button"
-              className="top-action players-button"
-              onClick={openPlayerView}
-            >
-              <EyeIcon size={17} />
-              <span>Jogadores</span>
-            </button>
-            <button
-              type="button"
-              className={`top-action${tabletop.grid.visible ? " is-active" : ""}`}
-              aria-pressed={tabletop.grid.visible}
-              onClick={() =>
-                patchGrid({ visible: !tabletop.grid.visible }, true)
-              }
-            >
-              <GridIcon size={17} />
-              <span>Grade</span>
-            </button>
-            <button
-              type="button"
-              className="primary-button present-button"
-              onClick={togglePresentation}
-            >
-              <PresentIcon size={17} />
-              Apresentar
-            </button>
-            <div className="more-wrap">
-              <button
-                type="button"
-                className={`icon-button${moreOpen ? " is-active" : ""}`}
-                aria-label="Mais opções"
-                aria-expanded={moreOpen}
-                onClick={() => setMoreOpen((value) => !value)}
-              >
-                <MoreIcon size={20} />
-              </button>
-              {moreOpen ? (
-                <>
-                  <button
-                    type="button"
-                    className="popover-backdrop"
-                    aria-label="Fechar menu"
-                    onClick={() => setMoreOpen(false)}
-                  />
-                  <div className="more-menu">
-                    <button type="button" onClick={openPlayerView}>
-                      <EyeIcon size={17} />
-                      <span>
-                        <b>Tela dos jogadores</b>
-                        <small>Abrir em outra janela</small>
-                      </span>
-                    </button>
-                    <button type="button" onClick={exportTabletop}>
-                      <DownloadIcon size={17} />
-                      <span>
-                        <b>Exportar mesa</b>
-                        <small>Baixar arquivo JSON</small>
-                      </span>
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => importInputRef.current?.click()}
-                    >
-                      <FolderOpenIcon size={17} />
-                      <span>
-                        <b>Importar mesa</b>
-                        <small>Abrir arquivo JSON</small>
-                      </span>
-                    </button>
-                    <hr />
-                    <button type="button" className="danger" onClick={resetTabletop}>
-                      <TrashIcon size={17} />
-                      <span>
-                        <b>Nova mesa vazia</b>
-                        <small>Limpar o tabletop atual</small>
-                      </span>
-                    </button>
-                  </div>
-                </>
+              {editorStatus ? (
+                <span key={editorStatus.revision}>
+                  <CheckIcon size={16} />
+                  {editorStatus.message}
+                </span>
               ) : null}
             </div>
+            {topbarStatus}
           </div>
-        </header>
-      ) : null}
+        </div>
+
+        <div className="topbar-actions">
+          <Button
+            type="button"
+            variant="outline"
+            size="sm"
+            className="h-8 gap-2 bg-surface-sunken/60 hover:bg-surface-elevated text-xs border-border/40 text-muted-foreground hover:text-foreground hidden sm:flex"
+            onClick={() => setCommandPaletteOpen(true)}
+          >
+            <CommandIcon size={14} />
+            <span>Buscar comandos...</span>
+            <kbd className="text-[10px] bg-surface-elevated border border-border/40 px-1 py-0.5 rounded text-muted-foreground font-mono">
+              ⌘K
+            </kbd>
+          </Button>
+          <div className="history-actions" aria-label="Histórico de edição">
+            <Button
+              type="button"
+              variant="ghost"
+              size="icon"
+              aria-label="Desfazer"
+              title="Desfazer (Ctrl+Z)"
+              disabled={!canUndo}
+              onClick={undo}
+            >
+              <UndoIcon size={18} />
+            </Button>
+            <Button
+              type="button"
+              variant="ghost"
+              size="icon"
+              aria-label="Refazer"
+              title="Refazer (Ctrl+Y)"
+              disabled={!canRedo}
+              onClick={redo}
+            >
+              <RedoIcon size={18} />
+            </Button>
+          </div>
+          <Button
+            type="button"
+            variant="ghost"
+            size="icon"
+            className={`performance-chip${performanceMode ? " is-active" : ""}`}
+            aria-label="Modo econômico"
+            aria-pressed={performanceMode}
+            title={
+              performanceMode
+                ? "Modo econômico ativo: animações rodam com menor consumo"
+                : "Ativar modo econômico para reduzir animações e uso gráfico"
+            }
+            onClick={() => setPerformanceMode(!performanceMode)}
+          >
+            <SparklesIcon size={16} />
+          </Button>
+          <Button
+            type="button"
+            variant="ghost"
+            className={`top-action${syncViewport ? " is-active" : ""}`}
+            aria-pressed={syncViewport}
+            onClick={() => setSyncViewport(!syncViewport)}
+          >
+            <FocusIcon size={17} />
+            <span>Sincronizar Visão</span>
+          </Button>
+          <DropdownMenu open={moreOpen} onOpenChange={setMoreOpen}>
+            <DropdownMenuTrigger
+              render={
+                <Button
+                  type="button"
+                  variant="ghost"
+                  size="icon"
+                  className={`icon-button${moreOpen ? " is-active" : ""}`}
+                  aria-label="Mais opções"
+                />
+              }
+            >
+              <MoreIcon size={20} />
+            </DropdownMenuTrigger>
+            <DropdownMenuContent className="more-menu" align="end">
+              <DropdownMenuItem
+                onClick={() => {
+                  setMoreOpen(false);
+                  setShortcutsOpen(true);
+                }}
+              >
+                <GridIcon size={16} />
+                <span>
+                  <b>Atalhos de teclado</b>
+                  <small>Ver todos os comandos disponíveis</small>
+                </span>
+              </DropdownMenuItem>
+              <DropdownMenuSeparator />
+              <DropdownMenuGroup>
+                <DropdownMenuLabel className="more-menu-heading">
+                  <span>Ações da mesa</span>
+                  <small>Arquivos e reinicialização</small>
+                </DropdownMenuLabel>
+                <DropdownMenuItem onClick={exportTabletop}>
+                  <DownloadIcon size={17} />
+                  <span>
+                    <b>Exportar mesa</b>
+                    <small>Baixar arquivo JSON</small>
+                  </span>
+                </DropdownMenuItem>
+                <DropdownMenuItem
+                  onClick={() => importInputRef.current?.click()}
+                >
+                  <FolderOpenIcon size={17} />
+                  <span>
+                    <b>Importar mesa</b>
+                    <small>Abrir arquivo JSON</small>
+                  </span>
+                </DropdownMenuItem>
+              </DropdownMenuGroup>
+              <DropdownMenuSeparator />
+              <DropdownMenuItem variant="destructive" onClick={resetTabletop}>
+                <TrashIcon size={17} />
+                <span>
+                  <b>Nova mesa vazia</b>
+                  <small>Limpar o tabletop atual</small>
+                </span>
+              </DropdownMenuItem>
+            </DropdownMenuContent>
+          </DropdownMenu>
+        </div>
+      </header>
 
       <main className="workbench">
-        {!presentation ? (
-          <nav className="toolbar" aria-label="Ferramentas da mesa">
-            <div className="tool-group">
-              <ToolButton
-                active={effectiveTool === "select" && !spacePanning}
-                label="Selecionar"
-                shortcut="V"
-                icon={<CursorIcon />}
-                onClick={() => selectTool("select")}
-              />
-              <ToolButton
-                active={effectiveTool === "pan"}
-                label="Mover"
-                shortcut="H"
-                icon={<HandIcon />}
-                onClick={() => selectTool("pan")}
-              />
-            </div>
-            <span className="tool-divider" />
-            <div className="tool-group">
-              <ToolButton
-                active={tool === "token"}
-                label="Token"
-                shortcut="T"
-                icon={<TokenIcon />}
-                onClick={() => selectTool("token")}
-              />
-              <ToolButton
-                active={tool === "fog-hide"}
-                label="Ocultar"
-                shortcut="F"
-                icon={<EyeOffIcon />}
-                onClick={() => selectTool("fog-hide")}
-              />
-              <ToolButton
-                active={tool === "fog-reveal"}
-                label="Revelar"
-                shortcut="R"
-                icon={<EraserIcon />}
-                onClick={() => selectTool("fog-reveal")}
-              />
-            </div>
-            <span className="tool-divider" />
-            <div className="tool-group">
-              <ToolButton
-                active={tool === "measure"}
-                label="Trena"
-                shortcut="M"
-                icon={<MeasureIcon />}
-                onClick={() => selectTool("measure")}
-              />
-              <ToolButton
-                active={tool === "measure-area"}
-                label="Medir área"
-                shortcut="A"
-                icon={<MeasureAreaIcon />}
-                onClick={() => selectTool("measure-area")}
-              />
-            </div>
-            <span className="tool-divider" />
-            <div className="tool-group">
-              <ToolButton
-                active={panel === "library"}
-                label="Biblioteca"
-                icon={<LibraryIcon />}
-                onClick={() => {
-                  setSelectedTokenId(null);
-                  setPanel((current) =>
-                    current === "library" ? null : "library",
-                  );
-                  setSelectedLibraryId((current) =>
-                    current ?? tabletop.tokenLibrary[0]?.id ?? null,
-                  );
-                  setTool("select");
-                }}
-              />
-              <ToolButton
-                active={panel === "background"}
-                label="Fundo"
-                icon={<ImageIcon />}
-                onClick={() => {
-                  setSelectedTokenId(null);
-                  setPanel((current) =>
-                    current === "background" ? null : "background",
-                  );
-                  setTool("select");
-                }}
-              />
-            </div>
-          </nav>
-        ) : null}
+        <EditorToolbar
+          tool={tool}
+          effectiveTool={effectiveTool}
+          spacePanning={spacePanning}
+          panel={panel}
+          playerMonitorOpen={playerMonitorOpen}
+          onSelectTool={selectTool}
+          onTogglePanel={(p) => {
+            setPanel((current) => (current === p ? null : p));
+            if (p !== null) {
+              setSelectedTokenId(null);
+              setSelectedObjectId(null);
+              setTool("select");
+              if (p === "library") {
+                setSelectedLibraryId(
+                  (current) => current ?? tabletop.tokenLibrary[0]?.id ?? null,
+                );
+              } else if (p === "object-library") {
+                setSelectedObjectLibraryId(
+                  (current) => current ?? tabletop.objectLibrary[0]?.id ?? null,
+                );
+              }
+            }
+          }}
+          onTogglePlayerMonitor={() => setPlayerMonitorOpen((open) => !open)}
+          onOpenPlayerView={openPlayerView}
+        />
 
-        <section className="canvas-area" aria-label="Mesa virtual">
-          {!presentation ? (
-            <nav className="scene-tabs" aria-label="Cenas da mesa">
-              <div className="scene-tabs-scroll" role="tablist">
-                {tabletop.scenes.map((scene, index) => {
-                  const active = scene.id === tabletop.activeSceneId;
-                  return (
-                    <div
-                      key={scene.id}
-                      className={`scene-tab${active ? " is-active" : ""}`}
-                      role="tab"
-                      aria-selected={active}
-                    >
-                      {active ? (
-                        <input
-                          className="scene-tab-rename"
-                          type="text"
-                          value={scene.name}
-                          maxLength={48}
-                          aria-label={`Nome da cena ${index + 1}`}
-                          onChange={(event) =>
-                            renameScene(scene.id, event.target.value)
-                          }
-                          onBlur={(event) => {
-                            if (!event.target.value.trim()) {
-                              renameScene(scene.id, `Cena ${index + 1}`);
-                            }
-                          }}
-                        />
-                      ) : (
-                        <button
-                          type="button"
-                          className="scene-tab-name"
-                          title={scene.name}
-                          onClick={() => switchScene(scene.id)}
-                        >
-                          {scene.name || `Cena ${index + 1}`}
-                        </button>
-                      )}
-                      <div className="scene-tab-actions">
-                        <button
-                          type="button"
-                          className="scene-close-button"
-                          aria-label={`Fechar ${scene.name || `Cena ${index + 1}`}`}
-                          disabled={tabletop.scenes.length <= 1}
-                          onClick={() => deleteScene(scene.id)}
-                        >
-                          <CloseIcon size={14} />
-                        </button>
-                      </div>
-                    </div>
-                  );
-                })}
-              </div>
-              <div className="scene-tabs-actions">
-                <button
-                  type="button"
-                  className="scene-duplicate-button"
-                  aria-label="Duplicar cena ativa"
-                  title="Duplicar cena ativa"
-                  onClick={duplicateActiveScene}
-                >
-                  <DuplicateIcon size={16} />
-                </button>
-                <button
-                  type="button"
-                  className="scene-add-button"
-                  aria-label="Adicionar cena"
-                  title="Adicionar cena"
-                  onClick={addScene}
-                >
-                  <PlusIcon size={17} />
-                </button>
-              </div>
-            </nav>
-          ) : null}
+        <section
+          id="tabletop-canvas-panel"
+          className="canvas-area"
+          role="tabpanel"
+          aria-label="Mesa virtual"
+          aria-labelledby={`scene-tab-${tabletop.activeSceneId}`}
+        >
+          <SceneTabs
+            scenes={tabletop.scenes}
+            activeSceneId={tabletop.activeSceneId}
+            playerSceneId={tabletop.playerSceneId}
+            onSetPlayerScene={setPlayerScene}
+            onSwitch={switchScene}
+            onRename={renameScene}
+            onDelete={deleteScene}
+            onDuplicate={duplicateActiveScene}
+            onAdd={addScene}
+            nowPlaying={
+              tabletop.audio.trackId === null
+                ? null
+                : (() => {
+                    const track = tabletop.audioLibrary.find(
+                      (item) => item.id === tabletop.audio.trackId,
+                    );
+                    return track === undefined
+                      ? null
+                      : { name: track.name, playing: audioEngineState.soundtrackPlaying };
+                  })()
+            }
+            onTogglePlayback={togglePlaybackAudio}
+            onOpenAudioPanel={() => setPanel("audio")}
+          />
 
           <TabletopStage
             document={tabletop}
+            animationFps={performanceMode ? 24 : 60}
+            performanceMode={performanceMode}
             tool={effectiveTool}
+            tapSelectsWhilePanning={isMobileLayout}
             brushSize={brushSize}
             fogShape={fogShape}
+            drawColor={drawColor}
+            drawSize={drawSize}
+            drawPreviewOverlay={liveDrawPreview}
             selectedTokenId={selectedTokenId}
-            presentation={presentation}
+            selectedObjectId={selectedObjectId}
+            presentation={false}
             viewport={viewport}
             fitRequest={fitRequest}
             onViewportChange={setViewport}
+            onPreviewViewport={previewViewportMove}
+            multiTokenIds={multiTokenIds}
+            multiObjectIds={multiObjectIds}
+            onMarqueeSelect={selectMarquee}
+            onMoveSelection={moveSelection}
             onSelectToken={(tokenId) => {
               setSelectedTokenId(tokenId);
               if (tokenId) {
+                setSelectedObjectId(null);
                 setPanel(null);
+                if (isMobileLayout) setTool("select");
+                if (!multiTokenIds.includes(tokenId)) {
+                  clearMultiSelection();
+                }
+              } else {
+                returnToMobilePanTool();
+              }
+            }}
+            onSelectObject={(objectId) => {
+              setSelectedObjectId(objectId);
+              if (objectId) {
+                setSelectedTokenId(null);
+                setPanel(null);
+                if (isMobileLayout) setTool("select");
+                if (!multiObjectIds.includes(objectId)) {
+                  clearMultiSelection();
+                }
+              } else {
+                returnToMobilePanTool();
               }
             }}
             onAddToken={addToken}
-            onUpdateToken={(tokenId, patch) =>
-              patchToken(tokenId, patch, true)
+            onAddObject={addObject}
+            onUpdateToken={(tokenId, patch) => patchToken(tokenId, patch, true)}
+            onUpdateObject={(objectId, patch) =>
+              patchObject(objectId, patch, true)
             }
             onPreviewToken={previewTokenMove}
-            onAddFogStroke={(stroke) =>
-              applyChange((document) => ({
-                ...document,
-                fog: {
-                  ...document.fog,
-                  strokes: [...document.fog.strokes, stroke],
-                },
-              }))
-            }
+            onPreviewObject={previewObjectMove}
+            onInteractionStart={handleInteractionStart}
+            onInteractionEnd={handleInteractionEnd}
+            onAddFogStroke={appendFogStroke}
+            onAddDrawStroke={appendDrawStroke}
+            onMeasurementChange={updateLiveMeasurement}
+            onFogPreviewChange={updateLiveFogPreview}
+            onDrawPreviewChange={updateLiveDrawPreview}
           />
 
-          {!presentation && !hasContent ? (
+          {showEmptyStatePrompt ? (
             <div className="empty-state">
               <div className="empty-illustration" aria-hidden="true">
                 <span className="empty-grid" />
@@ -2371,69 +3578,77 @@ function EditorApp() {
               <span className="eyebrow">SUA MESA ESTÁ PRONTA</span>
               <h1>Comece pelo mapa</h1>
               <p>
-                Arraste uma imagem para cá ou escolha um arquivo. Depois adicione
-                tokens e pinte as áreas que devem ficar ocultas.
+                Arraste uma imagem para cá ou escolha um arquivo. Depois
+                adicione tokens e pinte as áreas que devem ficar ocultas.
               </p>
               <div className="empty-actions">
-                <button
+                <Button
                   type="button"
                   className="primary-button"
                   onClick={() => backgroundInputRef.current?.click()}
                 >
                   <UploadIcon size={17} />
                   Escolher mapa
-                </button>
-                <button
+                </Button>
+                <Button
                   type="button"
+                  variant="outline"
                   className="secondary-button"
                   onClick={() => addToken()}
                 >
                   <PlusIcon size={17} />
                   Adicionar token
-                </button>
+                </Button>
               </div>
-              <small>Também funciona soltando PNG, JPG, WebP ou GIF aqui.</small>
+              <small>
+                Também funciona soltando PNG, JPG, WebP ou GIF de até{" "}
+                {MAX_IMAGE_FILE_SIZE_MB} MB aqui.
+              </small>
             </div>
           ) : null}
 
-          {!presentation ? (
-            <div className="zoom-controls" aria-label="Controles de zoom">
-              <button
-                type="button"
-                aria-label="Diminuir zoom"
-                onClick={() => zoomAroundCenter(1 / 1.18)}
-              >
-                <MinusIcon size={16} />
-              </button>
-              <button
-                type="button"
-                className="zoom-value"
-                aria-label="Centralizar mesa"
-                onClick={() => setFitRequest((value) => value + 1)}
-              >
-                {Math.round(viewport.scale * 100)}%
-              </button>
-              <button
-                type="button"
-                aria-label="Aumentar zoom"
-                onClick={() => zoomAroundCenter(1.18)}
-              >
-                <PlusIcon size={16} />
-              </button>
-              <span />
-              <button
-                type="button"
-                aria-label="Enquadrar mesa"
-                title="Enquadrar mesa"
-                onClick={() => setFitRequest((value) => value + 1)}
-              >
-                <FocusIcon size={16} />
-              </button>
-            </div>
-          ) : null}
+          <div className="zoom-controls" aria-label="Controles de zoom">
+            <Button
+              type="button"
+              variant="ghost"
+              size="icon"
+              aria-label="Diminuir zoom"
+              onClick={() => zoomAroundCenter(1 / 1.18)}
+            >
+              <MinusIcon size={16} />
+            </Button>
+            <Button
+              type="button"
+              variant="ghost"
+              className="zoom-value"
+              aria-label="Centralizar mesa"
+              onClick={() => setFitRequest((value) => value + 1)}
+            >
+              {Math.round(viewport.scale * 100)}%
+            </Button>
+            <Button
+              type="button"
+              variant="ghost"
+              size="icon"
+              aria-label="Aumentar zoom"
+              onClick={() => zoomAroundCenter(1.18)}
+            >
+              <PlusIcon size={16} />
+            </Button>
+            <span />
+            <Button
+              type="button"
+              variant="ghost"
+              size="icon"
+              aria-label="Enquadrar mesa"
+              title="Enquadrar mesa"
+              onClick={() => setFitRequest((value) => value + 1)}
+            >
+              <FocusIcon size={16} />
+            </Button>
+          </div>
 
-          {!presentation &&
-          (tool === "fog-hide" || tool === "fog-reveal") ? (
+          {tool === "fog-hide" || tool === "fog-reveal" ? (
             <div className="brush-control">
               <span
                 className={`brush-mode ${
@@ -2447,7 +3662,22 @@ function EditorApp() {
                 )}
                 {tool === "fog-hide" ? "Ocultando" : "Revelando"}
               </span>
-              <div className="fog-shape-switch" aria-label="Forma da névoa">
+              <ToggleGroup
+                className="fog-shape-switch"
+                aria-label="Forma da névoa"
+                value={[fogShape]}
+                onValueChange={(value) => {
+                  const shape = value[0];
+                  if (
+                    shape === "brush" ||
+                    shape === "rectangle" ||
+                    shape === "ellipse"
+                  ) {
+                    setFogShape(shape);
+                  }
+                }}
+                spacing={0}
+              >
                 {(
                   [
                     ["brush", "Pincel", <BrushIcon key="brush" size={16} />],
@@ -2463,23 +3693,21 @@ function EditorApp() {
                     ],
                   ] as const
                 ).map(([shape, label, icon]) => (
-                  <button
+                  <ToggleGroupItem
                     key={shape}
-                    type="button"
+                    value={shape}
                     className={`fog-shape-button${
                       fogShape === shape ? " is-active" : ""
                     }`}
                     aria-label={label}
-                    aria-pressed={fogShape === shape}
                     title={label}
-                    onClick={() => setFogShape(shape)}
                   >
                     {icon}
-                  </button>
+                  </ToggleGroupItem>
                 ))}
-              </div>
+              </ToggleGroup>
               {fogShape === "brush" ? (
-                <label>
+                <Label>
                   <span
                     className="brush-preview"
                     style={{
@@ -2487,19 +3715,18 @@ function EditorApp() {
                       height: clamp(brushSize / 5, 14, 42),
                     }}
                   />
-                  <input
-                    type="range"
-                    min="24"
-                    max="360"
-                    step="8"
+                  <Slider
+                    min={24}
+                    max={360}
+                    step={8}
                     aria-label="Tamanho do pincel"
                     value={brushSize}
-                    onChange={(event) =>
-                      setBrushSize(Number(event.target.value))
+                    onValueChange={(value) =>
+                      setBrushSize(typeof value === "number" ? value : value[0])
                     }
                   />
                   <output>{brushSize}px</output>
-                </label>
+                </Label>
               ) : (
                 <span className="measurement-help">
                   {fogShape === "rectangle"
@@ -2507,36 +3734,117 @@ function EditorApp() {
                     : "Arraste para delimitar a área · Shift cria um círculo"}
                 </span>
               )}
-              <span className="brush-divider" />
-              <button
+              <Separator orientation="vertical" className="brush-divider" />
+              <Button
                 type="button"
-                onClick={() =>
-                  applyChange((document) => ({
-                    ...document,
-                    fog: { baseHidden: true, strokes: [] },
-                  }))
-                }
+                variant="ghost"
+                onClick={() => replaceFog({ baseHidden: true, strokes: [] })}
               >
                 <EyeClosedIcon size={16} />
                 Ocultar tudo
-              </button>
-              <button
+              </Button>
+              <Button
                 type="button"
-                onClick={() =>
-                  applyChange((document) => ({
-                    ...document,
-                    fog: { baseHidden: false, strokes: [] },
-                  }))
-                }
+                variant="ghost"
+                onClick={() => {
+                  const strokeCount = tabletopRef.current.fog.strokes.length;
+                  setConfirmation({
+                    title: "Limpar toda a névoa?",
+                    description: `Isso remove ${strokeCount} ${strokeCount === 1 ? "traço" : "traços"} e revela todo o mapa. Você ainda poderá usar Desfazer nesta sessão.`,
+                    actionLabel: "Limpar névoa",
+                    action: () => {
+                      replaceFog({ baseHidden: false, strokes: [] });
+                      showToast("Névoa limpa.", "success");
+                    },
+                  });
+                }}
               >
                 <EyeIcon size={16} />
                 Limpar
-              </button>
+              </Button>
             </div>
           ) : null}
 
-          {!presentation &&
-          (tool === "measure" || tool === "measure-area") ? (
+          {tool === "draw" ? (
+            <div className="brush-control">
+              <span className="brush-mode draw">
+                <PenIcon size={16} />
+                Desenhando
+              </span>
+              <div className="swatch-list">
+                {DRAW_COLORS.map((color) => (
+                  <Button
+                    key={color}
+                    type="button"
+                    variant="ghost"
+                    size="icon-xs"
+                    className={`color-swatch${
+                      drawColor === color ? " is-selected" : ""
+                    }`}
+                    style={{ backgroundColor: color }}
+                    aria-label={`Usar cor ${color}`}
+                    onClick={() => setDrawColor(color)}
+                  >
+                    {drawColor === color ? <CheckIcon size={13} /> : null}
+                  </Button>
+                ))}
+                <Label
+                  className="color-swatch custom-color"
+                  title="Cor personalizada"
+                >
+                  <input
+                    type="color"
+                    value={drawColor}
+                    aria-label="Cor personalizada da caneta"
+                    onChange={(event) => setDrawColor(event.target.value)}
+                  />
+                  <PlusIcon size={14} />
+                </Label>
+              </div>
+              <Label>
+                <span
+                  className="brush-preview"
+                  style={{
+                    width: clamp(drawSize * 2, 14, 42),
+                    height: clamp(drawSize * 2, 14, 42),
+                    background: drawColor,
+                  }}
+                />
+                <Slider
+                  min={2}
+                  max={40}
+                  step={1}
+                  aria-label="Espessura da caneta"
+                  value={drawSize}
+                  onValueChange={(value) =>
+                    setDrawSize(typeof value === "number" ? value : value[0])
+                  }
+                />
+                <output>{drawSize}px</output>
+              </Label>
+              <Separator orientation="vertical" className="brush-divider" />
+              <Button
+                type="button"
+                variant="ghost"
+                disabled={tabletop.drawings.length === 0}
+                onClick={() => {
+                  const count = tabletop.drawings.length;
+                  clearDrawings();
+                  showToast(
+                    count === 1
+                      ? "Traço removido."
+                      : `${count} traços removidos.`,
+                    "success",
+                  );
+                }}
+              >
+                <TrashIcon size={16} />
+                Limpar
+              </Button>
+            </div>
+          ) : null}
+
+          {tool === "measure" || tool === "measure-area" ? (
             <div className="brush-control measurement-control">
               <span className="brush-mode">
                 {tool === "measure" ? (
@@ -2553,111 +3861,297 @@ function EditorApp() {
               </span>
             </div>
           ) : null}
-
-          {!presentation ? (
-            <div className="canvas-status">
-              <span>
-                {effectiveTool === "select"
-                  ? "Arraste um token · botão direito move a mesa"
-                  : effectiveTool === "pan"
-                    ? "Arraste a mesa · roda do mouse para zoom"
-                    : effectiveTool === "token"
-                      ? "Clique no mapa para criar um token"
-                      : effectiveTool === "fog-hide"
-                        ? fogShape === "brush"
-                          ? "Pinte as áreas que devem ficar ocultas"
-                          : "Arraste para ocultar uma área delimitada"
-                        : effectiveTool === "fog-reveal"
-                          ? fogShape === "brush"
-                            ? "Pinte sobre a névoa para revelar"
-                            : "Arraste para revelar uma área delimitada"
-                          : effectiveTool === "measure"
-                            ? "Arraste para medir a distância"
-                            : "Arraste para medir uma área"}
-              </span>
-              <i />
-              <span>
-                {tabletop.tokens.length}{" "}
-                {tabletop.tokens.length === 1 ? "token" : "tokens"}
-              </span>
-            </div>
-          ) : null}
-
-          {presentation ? (
-            <button
-              type="button"
-              className="exit-presentation"
-              onClick={togglePresentation}
-            >
-              <CloseIcon size={17} />
-              Sair da apresentação
-              <kbd>Esc</kbd>
-            </button>
-          ) : null}
         </section>
 
-        {!presentation && panel === "library" ? (
-          <TokenLibraryPanel
-            items={tabletop.tokenLibrary}
-            selectedId={selectedLibraryId}
-            onSelect={setSelectedLibraryId}
-            onClose={() => setPanel(null)}
-            onCreate={createLibraryToken}
-            onPatch={patchLibraryToken}
-            onPlace={placeLibraryToken}
-            onDelete={deleteLibraryToken}
-            onChooseImage={(itemId) => {
-              libraryImageTargetRef.current = itemId;
-              setSelectedLibraryId(itemId);
-              libraryInputRef.current?.click();
-            }}
-          />
-        ) : !presentation ? (
-          <Inspector
-            tabletop={tabletop}
-            selectedToken={selectedToken}
-            panel={panel}
-            onClose={() => {
-              setPanel(null);
-              setSelectedTokenId(null);
-            }}
-            onPatchToken={patchToken}
-            onDuplicateToken={duplicateSelectedToken}
-            onDeleteToken={deleteSelectedToken}
-            onSaveToken={saveSelectedTokenToLibrary}
-            onStashToken={stashSelectedToken}
-            onChooseTokenImage={() => tokenInputRef.current?.click()}
-            onAddTokenVariant={() => variantInputRef.current?.click()}
-            onRemoveTokenVariant={(index) => {
-              const token = tabletop.tokens.find((t) => t.id === selectedTokenId);
-              if (token) {
-                const newVariants = [...token.variants];
-                newVariants.splice(index, 1);
-                patchToken(token.id, { variants: newVariants }, true);
+        {selectedObject || selectedToken || panel ? (
+          <div className="editor-right-rail">
+            <div
+              className="editor-rail-resizer"
+              role="separator"
+              aria-label="Redimensionar painel lateral"
+              aria-orientation="vertical"
+              aria-valuemin={MIN_RAIL_WIDTH}
+              aria-valuemax={MAX_RAIL_WIDTH}
+              aria-valuenow={railWidth}
+              tabIndex={0}
+              onKeyDown={(event) => {
+                if (event.key === "ArrowLeft") {
+                  event.preventDefault();
+                  setRailWidth((value) => Math.min(MAX_RAIL_WIDTH, value + 20));
+                }
+                if (event.key === "ArrowRight") {
+                  event.preventDefault();
+                  setRailWidth((value) => Math.max(MIN_RAIL_WIDTH, value - 20));
+                }
+              }}
+              onPointerDown={(event) => {
+                event.currentTarget.setPointerCapture(event.pointerId);
+              }}
+              onPointerMove={(event) => {
+                if (!event.currentTarget.hasPointerCapture(event.pointerId))
+                  return;
+                const shell = appRef.current?.getBoundingClientRect();
+                if (!shell) return;
+                const next = shell.right - event.clientX;
+                setRailWidth(
+                  clamp(Math.round(next), MIN_RAIL_WIDTH, MAX_RAIL_WIDTH),
+                );
+              }}
+              onPointerUp={(event) =>
+                event.currentTarget.releasePointerCapture(event.pointerId)
               }
-            }}
-            onApplyTokenVariant={(index) => {
-              const token = tabletop.tokens.find((t) => t.id === selectedTokenId);
-              if (token && token.variants[index]) {
-                patchToken(token.id, { imageDataUrl: token.variants[index] }, true);
-              }
-            }}
-            onRemoveTokenImage={() => {
-              if (selectedTokenId) {
-                patchToken(selectedTokenId, { imageDataUrl: null }, true);
-              }
-            }}
-            onChooseBackground={() => backgroundInputRef.current?.click()}
-            onPatchBackground={patchBackground}
-            onPatchGrid={patchGrid}
-          />
+            >
+              <span />
+            </div>
+
+            {selectedObject ? (
+              <div className="editor-inspector-zone">
+                <ObjectInspector
+                  tabletop={tabletop}
+                  object={selectedObject}
+                  definition={selectedObjectDefinition}
+                  onClose={() => {
+                    setSelectedObjectId(null);
+                    returnToMobilePanTool();
+                  }}
+                  onPatch={patchObject}
+                  onChooseImage={() => {
+                    objectImageTargetRef.current = selectedObject.libraryId;
+                    setSelectedObjectLibraryId(selectedObject.libraryId);
+                    objectInputRef.current?.click();
+                  }}
+                  onDuplicate={duplicateSelectedObject}
+                  onMoveBackward={() => moveSelectedObject("backward")}
+                  onMoveForward={() => moveSelectedObject("forward")}
+                  onDelete={deleteSelectedObject}
+                />
+              </div>
+            ) : selectedToken ? (
+              <div className="editor-inspector-zone">
+                <TokenInspector
+                  tabletop={tabletop}
+                  selectedToken={selectedToken}
+                  onClose={() => {
+                    setSelectedTokenId(null);
+                    returnToMobilePanTool();
+                  }}
+                  onPatchToken={patchToken}
+                  onDuplicateToken={duplicateSelectedToken}
+                  onMoveTokenBackward={() => moveSelectedToken("backward")}
+                  onMoveTokenForward={() => moveSelectedToken("forward")}
+                  onDeleteToken={deleteSelectedToken}
+                  onChooseTokenImage={() => tokenInputRef.current?.click()}
+                  onAddTokenVariant={() => variantInputRef.current?.click()}
+                  onRemoveTokenVariant={(index) => {
+                    if (selectedToken) {
+                      patchToken(
+                        selectedToken.id,
+                        removeTokenImageVariant(selectedToken, index),
+                        true,
+                      );
+                    }
+                  }}
+                  onApplyTokenVariant={(index) => {
+                    if (selectedToken?.variants[index]) {
+                      patchToken(
+                        selectedToken.id,
+                        { imageDataUrl: selectedToken.variants[index] },
+                        true,
+                      );
+                    }
+                  }}
+                  onRemoveTokenImage={() => {
+                    if (selectedTokenId) {
+                      patchToken(selectedTokenId, { imageDataUrl: null }, true);
+                    }
+                  }}
+                />
+              </div>
+            ) : null}
+
+            {panel ? (
+              <div className="editor-dock-zone">
+                {panel === "library" ? (
+                  <TokenLibraryPanel
+                    items={tabletop.tokenLibrary}
+                    selectedId={selectedLibraryId}
+                    onSelect={setSelectedLibraryId}
+                    onClose={() => setPanel(null)}
+                    onCreate={createLibraryToken}
+                    onPatch={patchLibraryToken}
+                    onPlace={placeLibraryToken}
+                    onDelete={deleteLibraryToken}
+                    onChooseImage={(itemId) => {
+                      libraryImageTargetRef.current = itemId;
+                      setSelectedLibraryId(itemId);
+                      libraryInputRef.current?.click();
+                    }}
+                    onChooseVariant={(itemId) => {
+                      libraryVariantTargetRef.current = itemId;
+                      setSelectedLibraryId(itemId);
+                      libraryVariantInputRef.current?.click();
+                    }}
+                  />
+                ) : panel === "object-library" ? (
+                  <ObjectLibraryPanel
+                    items={tabletop.objectLibrary}
+                    selectedId={selectedObjectLibraryId}
+                    onSelect={setSelectedObjectLibraryId}
+                    onClose={() => setPanel(null)}
+                    onCreate={createObjectLibraryItem}
+                    onPatch={patchObjectLibraryItem}
+                    onPlace={placeObjectLibraryItem}
+                    onDelete={deleteObjectLibraryItem}
+                    onChooseImage={(itemId) => {
+                      objectImageTargetRef.current = itemId;
+                      setSelectedObjectLibraryId(itemId);
+                      objectInputRef.current?.click();
+                    }}
+                  />
+                ) : panel === "background" ? (
+                  <BackgroundInspector
+                    tabletop={tabletop}
+                    onClose={() => setPanel(null)}
+                    onChooseBackground={() =>
+                      backgroundInputRef.current?.click()
+                    }
+                    onPatchBackground={patchBackground}
+                    onPatchGrid={patchGrid}
+                  />
+                ) : panel === "dice" ? (
+                  <QuickDice
+                    state={quickDiceState}
+                    onStateChange={setQuickDiceState}
+                    onRollComplete={(result) => {
+                      setEditorStatus({
+                        message: `Rolagem ${result.count}${result.die.toUpperCase()}: ${result.total}`,
+                        revision: Date.now(),
+                      });
+                      showToast(`Rolagem: ${result.total}`, "neutral");
+                      liveChannelRef.current?.postMessage({
+                        type: "dice-roll",
+                        id: result.id,
+                        die: result.die,
+                        count: result.count,
+                        modifier: result.modifier,
+                        rolls: result.rolls,
+                        total: result.total,
+                      } satisfies LiveDiceRollMessage);
+                    }}
+                  />
+                ) : panel === "initiative" ? (
+                  <InitiativeTracker
+                    tokens={tabletop.tokens}
+                    state={tabletop.initiative}
+                    onStateChange={setInitiativeState}
+                    onFocusToken={(tokenId) => {
+                      setSelectedTokenId(tokenId);
+                      setSelectedObjectId(null);
+                      setPanel(null);
+                      if (isMobileLayout) setTool("select");
+                    }}
+                  />
+                ) : panel === "audio" ? (
+                  <AudioPanel
+                    library={tabletop.audioLibrary}
+                    sceneAudio={tabletop.audio}
+                    sceneName={
+                      tabletop.scenes.find(
+                        (scene) => scene.id === tabletop.activeSceneId,
+                      )?.name ?? "cena atual"
+                    }
+                    engine={audioEngineState}
+                    masterVolume={audioSettings.volume}
+                    muted={audioSettings.muted}
+                    crossfadeMs={audioSettings.crossfadeMs}
+                    duckingEnabled={audioSettings.duckingEnabled}
+                    onClose={() => setPanel(null)}
+                    onSetMasterVolume={audioSettings.setVolume}
+                    onToggleMuted={audioSettings.toggleMuted}
+                    onSetCrossfadeMs={audioSettings.setCrossfadeMs}
+                    onToggleDucking={() =>
+                      audioSettings.setDucking(!audioSettings.duckingEnabled)
+                    }
+                    onImportFiles={importAudioFiles}
+                    onAddUrl={addAudioUrl}
+                    onPatchItem={patchAudioItem}
+                    onDeleteItem={deleteAudioItem}
+                    onPatchSceneAudio={patchSceneAudio}
+                    onSeekSoundtrack={seekSoundtrack}
+                    onTogglePlayback={togglePlaybackAudio}
+                    onPlayEffect={triggerAudioEffect}
+                    onStopEffect={stopEffect}
+                    onResumeBlocked={() => void resumeBlockedAudio()}
+                    onAddToPlaylist={addToScenePlaylist}
+                    onRemoveFromPlaylist={removeFromScenePlaylist}
+                    onReorderPlaylist={reorderScenePlaylist}
+                    onToggleShuffle={toggleScenePlaylistShuffle}
+                    onPlayPlaylist={playScenePlaylist}
+                  />
+                ) : panel === "layers" ? (
+                  <LayersPanel
+                    entries={getTabletopStackEntries(tabletop)}
+                    selectedTokenId={selectedTokenId}
+                    selectedObjectId={selectedObjectId}
+                    onSelect={(kind, id) => {
+                      if (kind === "token") {
+                        setSelectedTokenId(id);
+                        setSelectedObjectId(null);
+                      } else {
+                        setSelectedObjectId(id);
+                        setSelectedTokenId(null);
+                      }
+                      setPanel(null);
+                      if (isMobileLayout) setTool("select");
+                    }}
+                    onPatch={(kind, id, patch) => {
+                      if (kind === "token") patchToken(id, patch, true);
+                      else patchObject(id, patch, true);
+                    }}
+                    onReorder={reorderLayers}
+                    onClose={() => setPanel(null)}
+                  />
+                ) : null}
+              </div>
+            ) : null}
+          </div>
         ) : null}
       </main>
 
+      {playerMonitorOpen ? (
+        <PlayerMonitor
+          document={tabletop}
+          playerStatus={playerStatus}
+          measurementOverlay={liveMeasurement}
+          fogPreviewOverlay={liveFogPreview}
+          drawPreviewOverlay={liveDrawPreview}
+          performanceMode={performanceMode}
+          subscribePlayerPointer={subscribePlayerPointer}
+          onClose={() => setPlayerMonitorOpen(false)}
+          onOpenExternal={openPlayerView}
+        />
+      ) : null}
+
+      <input
+        ref={audioInputRef}
+        className="visually-hidden"
+        type="file"
+        multiple
+        aria-label="Selecionar arquivos de áudio"
+        accept={AUDIO_FILE_ACCEPT}
+        onChange={(event: ChangeEvent<HTMLInputElement>) => {
+          const files = [...(event.target.files ?? [])];
+          event.target.value = "";
+          if (files.length > 0) {
+            void handleAudioFiles(files);
+          }
+        }}
+      />
       <input
         ref={backgroundInputRef}
         className="visually-hidden"
         type="file"
+        aria-label="Selecionar imagem de fundo"
         accept="image/png,image/jpeg,image/webp,image/gif"
         onChange={(event: ChangeEvent<HTMLInputElement>) => {
           const file = event.target.files?.[0];
@@ -2671,6 +4165,7 @@ function EditorApp() {
         ref={tokenInputRef}
         className="visually-hidden"
         type="file"
+        aria-label="Selecionar imagem do token"
         accept="image/png,image/jpeg,image/webp,image/gif"
         onChange={(event: ChangeEvent<HTMLInputElement>) => {
           const file = event.target.files?.[0];
@@ -2684,6 +4179,7 @@ function EditorApp() {
         ref={variantInputRef}
         className="visually-hidden"
         type="file"
+        aria-label="Adicionar variante de token"
         accept="image/png,image/jpeg,image/webp,image/gif"
         onChange={(event: ChangeEvent<HTMLInputElement>) => {
           const file = event.target.files?.[0];
@@ -2697,6 +4193,7 @@ function EditorApp() {
         ref={libraryInputRef}
         className="visually-hidden"
         type="file"
+        aria-label="Selecionar imagem da biblioteca"
         accept="image/png,image/jpeg,image/webp,image/gif"
         onChange={(event: ChangeEvent<HTMLInputElement>) => {
           const file = event.target.files?.[0];
@@ -2709,33 +4206,203 @@ function EditorApp() {
         }}
       />
       <input
+        ref={libraryVariantInputRef}
+        className="visually-hidden"
+        type="file"
+        aria-label="Adicionar variante à biblioteca"
+        accept="image/png,image/jpeg,image/webp,image/gif"
+        onChange={(event: ChangeEvent<HTMLInputElement>) => {
+          const file = event.target.files?.[0];
+          event.target.value = "";
+          if (file) {
+            void handleLibraryVariantImageFile(file);
+          } else {
+            libraryVariantTargetRef.current = null;
+          }
+        }}
+      />
+      <input
+        ref={objectInputRef}
+        className="visually-hidden"
+        type="file"
+        aria-label="Selecionar imagem do objeto"
+        accept="image/png,image/jpeg,image/webp"
+        onChange={(event: ChangeEvent<HTMLInputElement>) => {
+          const file = event.target.files?.[0];
+          event.target.value = "";
+          if (file) {
+            void handleObjectImageFile(file);
+          } else {
+            objectImageTargetRef.current = null;
+          }
+        }}
+      />
+      <input
         ref={importInputRef}
         className="visually-hidden"
         type="file"
+        aria-label="Importar arquivo da mesa"
         accept="application/json,.json"
         onChange={(event: ChangeEvent<HTMLInputElement>) => {
           const file = event.target.files?.[0];
           event.target.value = "";
           if (file) {
-            void importTabletop(file);
+            setConfirmation({
+              title: `Substituir “${tabletopRef.current.title}”?`,
+              description:
+                "A mesa importada substituirá todas as cenas e bibliotecas atuais. A versão anterior continuará disponível em Desfazer durante esta sessão.",
+              actionLabel: "Importar e substituir",
+              action: () => {
+                void importTabletop(file);
+              },
+            });
           }
         }}
       />
 
-      {toast ? (
-        <div className={`toast ${toast.tone}`} role="status" key={toast.id}>
-          {toast.tone === "success" ? <CheckIcon size={17} /> : null}
-          {toast.tone === "error" ? <EyeOffIcon size={17} /> : null}
-          <span>{toast.message}</span>
-        </div>
-      ) : null}
+      <AlertDialog
+        open={confirmation !== null}
+        onOpenChange={(open) => {
+          if (!open) {
+            setConfirmation(null);
+          }
+        }}
+      >
+        <AlertDialogContent>
+          <AlertDialogHeader>
+            <AlertDialogTitle>{confirmation?.title}</AlertDialogTitle>
+            <AlertDialogDescription>
+              {confirmation?.description}
+            </AlertDialogDescription>
+          </AlertDialogHeader>
+          <AlertDialogFooter>
+            <AlertDialogCancel>Cancelar</AlertDialogCancel>
+            <AlertDialogAction
+              variant="destructive"
+              onClick={() => {
+                const action = confirmation?.action;
+                setConfirmation(null);
+                action?.();
+              }}
+            >
+              {confirmation?.actionLabel}
+            </AlertDialogAction>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
+
+      <Dialog open={shortcutsOpen} onOpenChange={setShortcutsOpen}>
+        <DialogContent className="shortcuts-dialog">
+          <DialogHeader>
+            <DialogTitle>Atalhos de teclado</DialogTitle>
+            <DialogDescription>
+              Trabalhe no canvas sem tirar as mãos do teclado. Ctrl+S exporta um
+              arquivo JSON; o salvamento local acontece automaticamente.
+            </DialogDescription>
+          </DialogHeader>
+          <div className="shortcut-grid">
+            <span>Selecionar / mover</span>
+            <kbd>V</kbd>
+            <span>Panorâmica</span>
+            <kbd>H</kbd>
+            <span>Adicionar token / objeto</span>
+            <kbd>T</kbd>
+            <kbd>O</kbd>
+            <span>Névoa: ocultar / revelar</span>
+            <kbd>F</kbd>
+            <kbd>R</kbd>
+            <span>Medir distância / área</span>
+            <kbd>M</kbd>
+            <kbd>A</kbd>
+            <span>Grade / duplicar / bloquear</span>
+            <kbd>G</kbd>
+            <kbd>D</kbd>
+            <kbd>L</kbd>
+            <span>Desfazer / refazer</span>
+            <kbd>Ctrl+Z</kbd>
+            <kbd>Ctrl+Y</kbd>
+            <span>Exportar arquivo</span>
+            <kbd>Ctrl+S</kbd>
+            <span>Pan temporário</span>
+            <kbd>Espaço</kbd>
+            <span>Excluir seleção</span>
+            <kbd>Delete</kbd>
+            <span>Aplicar variante do token</span>
+            <kbd>1–9</kbd>
+          </div>
+        </DialogContent>
+      </Dialog>
+
+      <AlertDialog
+        open={pendingImageDrop !== null}
+        onOpenChange={(open) => {
+          if (!open) setPendingImageDrop(null);
+        }}
+      >
+        <AlertDialogContent>
+          <AlertDialogHeader>
+            <AlertDialogTitle>Como usar esta imagem?</AlertDialogTitle>
+            <AlertDialogDescription>
+              Você soltou a imagem sobre o canvas. Escolha se ela substitui o
+              fundo da cena ou entra como um objeto manipulável.
+            </AlertDialogDescription>
+          </AlertDialogHeader>
+          <AlertDialogFooter>
+            <AlertDialogCancel>Cancelar</AlertDialogCancel>
+            <Button
+              type="button"
+              variant="outline"
+              onClick={() => {
+                const pending = pendingImageDrop;
+                setPendingImageDrop(null);
+                if (pending) void handleBackgroundFile(pending.file);
+              }}
+            >
+              Usar como fundo
+            </Button>
+            <AlertDialogAction
+              onClick={() => {
+                const pending = pendingImageDrop;
+                setPendingImageDrop(null);
+                if (pending)
+                  void handleDroppedObjectFile(pending.file, pending.point);
+              }}
+            >
+              Criar objeto
+            </AlertDialogAction>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
+
+      <CommandPalette
+        isOpen={commandPaletteOpen}
+        onClose={() => setCommandPaletteOpen(false)}
+        onSelectTool={(t) => selectTool(t)}
+        onTogglePanel={(p) => {
+          setSelectedTokenId(null);
+          setSelectedObjectId(null);
+          setPanel(p);
+          setTool("select");
+        }}
+        scenes={tabletop.scenes}
+        onSwitchScene={(id) => switchScene(id)}
+        onQuickRoll={(die) => {
+          const sides = die === "d20" ? 20 : die === "d6" ? 6 : 100;
+          const roll = Math.floor(Math.random() * sides) + 1;
+          showToast(`Rolagem de ${die.toUpperCase()}: ${roll}`, "neutral");
+        }}
+        onCenterView={() => setFitRequest((v) => v + 1)}
+        onTogglePlayerView={openPlayerView}
+        onToggleMonitor={() => setPlayerMonitorOpen((o) => !o)}
+        onOpenOnboarding={() => setOnboardingOpen(true)}
+        sfxItems={tabletop.audioLibrary.filter((item) => item.kind === "sfx")}
+        onTriggerEffect={triggerAudioEffect}
+      />
+
+      <OnboardingOverlay
+        isOpen={onboardingOpen}
+        onClose={() => setOnboardingOpen(false)}
+      />
     </div>
   );
-}
-
-export function App() {
-  const playerView =
-    new URLSearchParams(window.location.search).get("view") === "players";
-
-  return playerView ? <PlayerView /> : <EditorApp />;
 }

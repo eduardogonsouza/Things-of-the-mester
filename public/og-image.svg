@@ -1,0 +1,10 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1200 630">
+  <defs><linearGradient id="g" x1="0" y1="0" x2="1" y2="1"><stop stop-color="#141c29"/><stop offset="1" stop-color="#070a10"/></linearGradient></defs>
+  <rect width="1200" height="630" fill="url(#g)"/>
+  <circle cx="180" cy="70" r="320" fill="#8d9cff" opacity=".12"/>
+  <path d="m170 165 100 58v116l-100 58-100-58V223l100-58Z" fill="none" stroke="#8d9cff" stroke-width="14" stroke-linejoin="round"/>
+  <path d="m126 245 44-25 44 25v50l-44 25-44-25v-50Z" fill="none" stroke="#f8faff" stroke-width="12" stroke-linejoin="round"/>
+  <text x="350" y="260" fill="#f8faff" font-family="Inter,Arial,sans-serif" font-size="76" font-weight="650">Mester Tabletop</text>
+  <text x="350" y="335" fill="#aab4c3" font-family="Inter,Arial,sans-serif" font-size="34">Sua história, visível na mesa.</text>
+  <text x="350" y="410" fill="#8995a7" font-family="Inter,Arial,sans-serif" font-size="25">Mapas · Tokens · Cenas · Névoa de guerra</text>
+</svg>
