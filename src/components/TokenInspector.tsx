@@ -10,8 +10,6 @@ import {
   UploadIcon,
   PlusIcon,
   CheckIcon,
-  LibraryIcon,
-  EyeOffIcon,
   DuplicateIcon,
   TrashIcon,
 } from "./Icons";
@@ -57,8 +55,6 @@ interface TokenInspectorProps {
   onMoveTokenBackward: () => void;
   onMoveTokenForward: () => void;
   onDeleteToken: () => void;
-  onSaveToken: () => void;
-  onStashToken: () => void;
   onChooseTokenImage: () => void;
   onAddTokenVariant: () => void;
   onRemoveTokenVariant: (index: number) => void;
@@ -75,8 +71,6 @@ export function TokenInspector({
   onMoveTokenBackward,
   onMoveTokenForward,
   onDeleteToken,
-  onSaveToken,
-  onStashToken,
   onChooseTokenImage,
   onAddTokenVariant,
   onRemoveTokenVariant,
@@ -600,24 +594,6 @@ export function TokenInspector({
       </ScrollArea>
 
       <div className="inspector-footer token-inspector-actions">
-        <Button
-          type="button"
-          variant="outline"
-          className="secondary-button"
-          onClick={onSaveToken}
-        >
-          <LibraryIcon size={16} />
-          Guardar
-        </Button>
-        <Button
-          type="button"
-          variant="outline"
-          className="secondary-button"
-          onClick={onStashToken}
-        >
-          <EyeOffIcon size={16} />
-          Retirar
-        </Button>
         <Button
           type="button"
           variant="outline"

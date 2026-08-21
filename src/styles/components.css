@@ -595,6 +595,89 @@
   margin: 4px 0;
 }
 
+.toolbar-more-menu[data-slot="dropdown-menu-content"] {
+  width: 264px;
+  min-width: 264px;
+  padding: 6px;
+  border: 1px solid var(--border-strong);
+  border-radius: 13px;
+  background:
+    linear-gradient(145deg, rgba(24, 33, 48, 0.98), rgba(13, 18, 28, 0.99)),
+    var(--popover);
+  box-shadow: 0 22px 64px rgba(0, 0, 0, 0.55);
+  color: var(--popover-foreground);
+}
+
+.toolbar-more-heading {
+  padding: 9px 10px 5px;
+  color: var(--muted-foreground);
+  font-size: 10px;
+  font-weight: 700;
+  letter-spacing: 0.07em;
+  text-transform: uppercase;
+}
+
+.toolbar-more-menu [data-slot="dropdown-menu-item"] {
+  display: grid;
+  width: 100%;
+  grid-template-columns: 22px minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 10px;
+  min-height: 36px;
+  padding: 6px 10px;
+  border: 1px solid transparent;
+  border-radius: 9px;
+  color: var(--text-secondary);
+  font-size: 13px;
+  cursor: pointer;
+}
+
+.toolbar-more-menu [data-slot="dropdown-menu-item"] > svg {
+  justify-self: center;
+  color: var(--text-tertiary, var(--muted-foreground));
+}
+
+.toolbar-more-menu [data-slot="dropdown-menu-item"]:hover,
+.toolbar-more-menu [data-slot="dropdown-menu-item"]:focus-visible,
+.toolbar-more-menu [data-slot="dropdown-menu-item"][data-highlighted] {
+  border-color: rgba(141, 156, 255, 0.22);
+  background: var(--brand-soft);
+  color: var(--text-primary);
+  outline: none;
+}
+
+.toolbar-more-menu [data-slot="dropdown-menu-item"]:hover > svg,
+.toolbar-more-menu [data-slot="dropdown-menu-item"][data-highlighted] > svg {
+  color: var(--brand-hover);
+}
+
+.toolbar-more-menu [data-slot="dropdown-menu-item"][data-active] {
+  border-color: var(--brand);
+  background: rgba(123, 139, 255, 0.16);
+  color: var(--text-primary);
+}
+
+.toolbar-more-menu [data-slot="dropdown-menu-item"][data-active] > svg {
+  color: var(--brand-hover);
+}
+
+.toolbar-more-menu [data-slot="dropdown-menu-item"] kbd {
+  padding: 2px 6px;
+  border: 1px solid var(--border-subtle);
+  border-radius: 5px;
+  background: rgba(0, 0, 0, 0.28);
+  color: var(--muted-foreground);
+  font-family: inherit;
+  font-size: 10px;
+  font-weight: 600;
+}
+
+.toolbar-more-menu [data-slot="dropdown-menu-separator"] {
+  height: 1px;
+  margin: 5px 8px;
+  background: var(--border-subtle);
+}
+
 .toolbar-subdivider {
   width: 14px;
   height: 1px;

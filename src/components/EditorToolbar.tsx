@@ -1,6 +1,15 @@
 import React from "react";
 import { Button } from "@/components/ui/button";
 import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuGroup,
+  DropdownMenuItem,
+  DropdownMenuLabel,
+  DropdownMenuSeparator,
+  DropdownMenuTrigger,
+} from "@/components/ui/dropdown-menu";
+import {
   Tooltip,
   TooltipContent,
   TooltipTrigger,
@@ -19,6 +28,8 @@ import {
   LibraryIcon,
   MeasureAreaIcon,
   MeasureIcon,
+  MoreIcon,
+  MusicIcon,
   ObjectIcon,
   PenIcon,
   SwordsIcon,
@@ -33,6 +44,7 @@ export type PanelType =
   | "layers"
   | "dice"
   | "initiative"
+  | "audio"
   | null;
 
 interface ToolbarButtonProps {
@@ -61,6 +73,7 @@ function ToolbarButton({
             className={`toolbar-btn ${isActive ? "is-active" : ""}`}
             onClick={onClick}
             aria-label={label}
+            aria-pressed={isActive}
           >
             {icon}
           </Button>
@@ -76,20 +89,35 @@ function ToolbarButton({
   );
 }
 
+function MoreMenuItem({
+  icon,
+  label,
+  shortcut,
+  isActive = false,
+  onClick,
+}: ToolbarButtonProps) {
+  return (
+    <DropdownMenuItem
+      data-active={isActive ? "" : undefined}
+      onClick={onClick}
+    >
+      {icon}
+      <span>{label}</span>
+      {shortcut ? <kbd>{shortcut}</kbd> : null}
+    </DropdownMenuItem>
+  );
+}
+
 export function EditorToolbar({
   tool,
   effectiveTool,
   spacePanning,
   panel,
   playerMonitorOpen,
-  gridVisible,
   onSelectTool,
   onTogglePanel,
   onTogglePlayerMonitor,
   onOpenPlayerView,
-  onToggleGrid,
-  onOpenCommandPalette,
-  onOpenOnboarding,
   className,
 }: {
   tool: Tool;
@@ -97,37 +125,25 @@ export function EditorToolbar({
   spacePanning?: boolean;
   panel: PanelType;
   playerMonitorOpen?: boolean;
-  gridVisible?: boolean;
   onSelectTool: (tool: Tool) => void;
   onTogglePanel: (panel: PanelType) => void;
   onTogglePlayerMonitor?: () => void;
   onOpenPlayerView?: () => void;
-  onToggleGrid?: () => void;
-  onOpenCommandPalette?: () => void;
-  onOpenOnboarding?: () => void;
   className?: string;
 }) {
   const isSelectActive = effectiveTool === "select" && !spacePanning;
   const isPanActive = effectiveTool === "pan";
+  const measuring = tool === "measure" || tool === "measure-area";
+  const moreIsActive = measuring || panel !== null || Boolean(playerMonitorOpen);
+
+  const togglePanel = (target: Exclude<PanelType, null>) =>
+    onTogglePanel(panel === target ? null : target);
 
   return (
-    <nav className={`editor-toolbar ${className || ""}`} aria-label="Ferramentas do Tabletop">
-      <div className="toolbar-section" aria-label="Telas e Monitores">
-        <ToolbarButton
-          icon={<TvIcon size={20} />}
-          label="Monitor do Jogador (PIP)"
-          isActive={playerMonitorOpen}
-          onClick={onTogglePlayerMonitor}
-        />
-        <ToolbarButton
-          icon={<EyeIcon size={20} />}
-          label="Tela do Jogador (Nova Aba)"
-          onClick={onOpenPlayerView}
-        />
-      </div>
-
-      <div className="toolbar-divider" />
-
+    <nav
+      className={`editor-toolbar ${className || ""}`}
+      aria-label="Ferramentas do Tabletop"
+    >
       <div className="toolbar-section" aria-label="Ferramentas">
         <ToolbarButton
           icon={<CursorIcon size={20} />}
@@ -187,72 +203,139 @@ export function EditorToolbar({
           isActive={tool === "draw"}
           onClick={() => onSelectTool("draw")}
         />
-
-        <div className="toolbar-subdivider" />
-
-        <ToolbarButton
-          icon={<MeasureIcon size={20} />}
-          label="Régua de Distância"
-          shortcut="M"
-          isActive={tool === "measure"}
-          onClick={() => onSelectTool("measure")}
-        />
-        <ToolbarButton
-          icon={<MeasureAreaIcon size={20} />}
-          label="Medir Área de Efeito"
-          isActive={tool === "measure-area"}
-          onClick={() => onSelectTool("measure-area")}
-        />
       </div>
 
       <div className="toolbar-divider" />
 
-      <div className="toolbar-section" aria-label="Painéis do Mestre">
-        <ToolbarButton
-          icon={<LibraryIcon size={20} />}
-          label="Biblioteca de Tokens"
-          shortcut="B"
-          isActive={panel === "library"}
-          onClick={() => onTogglePanel(panel === "library" ? null : "library")}
-        />
-        <ToolbarButton
-          icon={<ImageIcon size={20} />}
-          label="Biblioteca de Objetos"
-          isActive={panel === "object-library"}
-          onClick={() => onTogglePanel(panel === "object-library" ? null : "object-library")}
-        />
-        <ToolbarButton
-          icon={<GridIcon size={20} />}
-          label="Fundo & Grade"
-          shortcut="G"
-          isActive={panel === "background"}
-          onClick={() => onTogglePanel(panel === "background" ? null : "background")}
-        />
-        <ToolbarButton
-          icon={<LayersIcon size={20} />}
-          label="Camadas"
-          shortcut="L"
-          isActive={panel === "layers"}
-          onClick={() => onTogglePanel(panel === "layers" ? null : "layers")}
-        />
+      <DropdownMenu>
+        <Tooltip>
+          <TooltipTrigger
+            render={
+              <DropdownMenuTrigger
+                render={
+                  <Button
+                    type="button"
+                    variant="ghost"
+                    size="icon"
+                    className={`toolbar-btn toolbar-more${
+                      moreIsActive ? " is-active" : ""
+                    }`}
+                    aria-label="Medição, painéis e telas"
+                  />
+                }
+              >
+                {tool === "measure" ? (
+                  <MeasureIcon size={20} />
+                ) : tool === "measure-area" ? (
+                  <MeasureAreaIcon size={20} />
+                ) : (
+                  <MoreIcon size={20} />
+                )}
+              </DropdownMenuTrigger>
+            }
+          />
+          <TooltipContent side="right">
+            <p>Medição, painéis e telas</p>
+          </TooltipContent>
+        </Tooltip>
 
-        <div className="toolbar-subdivider" />
+        <DropdownMenuContent
+          className="toolbar-more-menu"
+          side="right"
+          align="start"
+          sideOffset={10}
+        >
+          <DropdownMenuGroup>
+            <DropdownMenuLabel className="toolbar-more-heading">
+              Medição
+            </DropdownMenuLabel>
+            <MoreMenuItem
+              icon={<MeasureIcon size={18} />}
+              label="Régua de distância"
+              shortcut="M"
+              isActive={tool === "measure"}
+              onClick={() => onSelectTool("measure")}
+            />
+            <MoreMenuItem
+              icon={<MeasureAreaIcon size={18} />}
+              label="Medir área de efeito"
+              shortcut="A"
+              isActive={tool === "measure-area"}
+              onClick={() => onSelectTool("measure-area")}
+            />
+          </DropdownMenuGroup>
 
-        <ToolbarButton
-          icon={<DiceIcon size={20} />}
-          label="Dados Poliédricos"
-          shortcut="D"
-          isActive={panel === "dice"}
-          onClick={() => onTogglePanel(panel === "dice" ? null : "dice")}
-        />
-        <ToolbarButton
-          icon={<SwordsIcon size={20} />}
-          label="Rastreador de Iniciativa"
-          shortcut="I"
-          isActive={panel === "initiative"}
-          onClick={() => onTogglePanel(panel === "initiative" ? null : "initiative")}
-        />
-      </div>
+          <DropdownMenuSeparator />
+
+          <DropdownMenuGroup>
+            <DropdownMenuLabel className="toolbar-more-heading">
+              Painéis do mestre
+            </DropdownMenuLabel>
+            <MoreMenuItem
+              icon={<LibraryIcon size={18} />}
+              label="Biblioteca de tokens"
+              isActive={panel === "library"}
+              onClick={() => togglePanel("library")}
+            />
+            <MoreMenuItem
+              icon={<ImageIcon size={18} />}
+              label="Biblioteca de objetos"
+              isActive={panel === "object-library"}
+              onClick={() => togglePanel("object-library")}
+            />
+            <MoreMenuItem
+              icon={<GridIcon size={18} />}
+              label="Fundo e grade"
+              isActive={panel === "background"}
+              onClick={() => togglePanel("background")}
+            />
+            <MoreMenuItem
+              icon={<LayersIcon size={18} />}
+              label="Camadas"
+              isActive={panel === "layers"}
+              onClick={() => togglePanel("layers")}
+            />
+            <MoreMenuItem
+              icon={<DiceIcon size={18} />}
+              label="Dados poliédricos"
+              isActive={panel === "dice"}
+              onClick={() => togglePanel("dice")}
+            />
+            <MoreMenuItem
+              icon={<SwordsIcon size={18} />}
+              label="Ordem de combate"
+              isActive={panel === "initiative"}
+              onClick={() => togglePanel("initiative")}
+            />
+            <MoreMenuItem
+              icon={<MusicIcon size={18} />}
+              label="Trilha e efeitos sonoros"
+              shortcut="S"
+              isActive={panel === "audio"}
+              onClick={() => togglePanel("audio")}
+            />
+          </DropdownMenuGroup>
+
+          <DropdownMenuSeparator />
+
+          <DropdownMenuGroup>
+            <DropdownMenuLabel className="toolbar-more-heading">
+              Tela dos jogadores
+            </DropdownMenuLabel>
+            <MoreMenuItem
+              icon={<TvIcon size={18} />}
+              label="Monitor embutido"
+              isActive={playerMonitorOpen}
+              onClick={onTogglePlayerMonitor}
+            />
+            <MoreMenuItem
+              icon={<EyeIcon size={18} />}
+              label="Abrir em nova janela"
+              onClick={onOpenPlayerView}
+            />
+          </DropdownMenuGroup>
+        </DropdownMenuContent>
+      </DropdownMenu>
     </nav>
   );
 }

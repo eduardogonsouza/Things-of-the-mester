@@ -45,6 +45,60 @@ export function LogoMark(props: IconProps) {
   );
 }
 
+export function MusicIcon(props: IconProps) {
+  return (
+    <IconBase {...props}>
+      <path d="M9 18V6.5l10-2V16" />
+      <circle cx="6.5" cy="18" r="2.5" />
+      <circle cx="16.5" cy="16" r="2.5" />
+    </IconBase>
+  );
+}
+
+export function SpeakerIcon(props: IconProps) {
+  return (
+    <IconBase {...props}>
+      <path d="M11 5 6.5 8.75H3.5v6.5h3L11 19V5Z" />
+      <path d="M15 9.25a3.75 3.75 0 0 1 0 5.5" />
+      <path d="M17.75 6.5a7.5 7.5 0 0 1 0 11" />
+    </IconBase>
+  );
+}
+
+export function SpeakerOffIcon(props: IconProps) {
+  return (
+    <IconBase {...props}>
+      <path d="M11 5 6.5 8.75H3.5v6.5h3L11 19V5Z" />
+      <path d="m15.5 9.5 5 5m0-5-5 5" />
+    </IconBase>
+  );
+}
+
+export function PlayIcon(props: IconProps) {
+  return (
+    <IconBase {...props}>
+      <path d="M7.5 5.25 18.5 12 7.5 18.75V5.25Z" />
+    </IconBase>
+  );
+}
+
+export function StopIcon(props: IconProps) {
+  return (
+    <IconBase {...props}>
+      <rect height="12.5" rx="2" width="12.5" x="5.75" y="5.75" />
+    </IconBase>
+  );
+}
+
+export function LinkIcon(props: IconProps) {
+  return (
+    <IconBase {...props}>
+      <path d="M10 13.5a3.5 3.5 0 0 0 5 0l3-3a3.5 3.5 0 0 0-5-5l-1.5 1.5" />
+      <path d="M14 10.5a3.5 3.5 0 0 0-5 0l-3 3a3.5 3.5 0 0 0 5 5l1.5-1.5" />
+    </IconBase>
+  );
+}
+
 export function CursorIcon(props: IconProps) {
   return (
     <IconBase {...props}>
@@ -571,3 +625,45 @@ export function ObjectIcon(props: IconProps) {
   );
 }
 export function PencilIcon(props: IconProps) { return <IconBase {...props}><path d="M21.174 6.812a1 1 0 0 0-3.986-3.987L3.842 16.174a2 2 0 0 0-.5.83l-1.321 4.352a.5.5 0 0 0 .623.622l4.353-1.32a2 2 0 0 0 .83-.497zM15 5.5l3.5 3.5z" /></IconBase>; }
+
+export function PauseIcon(props: IconProps) {
+  return (
+    <IconBase {...props}>
+      <path d="M7.5 5.75v12.5M16.5 5.75v12.5" />
+    </IconBase>
+  );
+}
+
+export function ShuffleIcon(props: IconProps) {
+  return (
+    <IconBase {...props}>
+      <path d="M3.5 6.5h3.2l9.3 11h4.5M3.5 17.5h3.2l3.35-3.95M16 6.5h4.5" />
+      <path d="m17.5 3.5 3 3-3 3M17.5 14.5l3 3-3 3" />
+    </IconBase>
+  );
+}
+
+export function QueueIcon(props: IconProps) {
+  return (
+    <IconBase {...props}>
+      <path d="M4 6.5h13M4 12h13M4 17.5h9" />
+      <circle cx="19.5" cy="17.5" r="1.6" fill="currentColor" stroke="none" />
+    </IconBase>
+  );
+}
+
+export function ArrowUpIcon(props: IconProps) {
+  return (
+    <IconBase {...props}>
+      <path d="M12 18.5v-13M6.5 10.5 12 5l5.5 5.5" />
+    </IconBase>
+  );
+}
+
+export function ArrowDownIcon(props: IconProps) {
+  return (
+    <IconBase {...props}>
+      <path d="M12 5.5v13M6.5 13.5 12 19l5.5-5.5" />
+    </IconBase>
+  );
+}

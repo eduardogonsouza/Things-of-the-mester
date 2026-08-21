@@ -82,6 +82,7 @@ interface TabletopStageProps {
   fogPreviewOverlay?: FogStroke | null;
   drawPreviewOverlay?: DrawStroke | null;
   tool: Tool;
+  tapSelectsWhilePanning?: boolean;
   brushSize: number;
   drawColor: string;
   drawSize: number;
@@ -141,6 +142,7 @@ interface TokenNodeProps {
   selected: boolean;
   presentation: boolean;
   tool: Tool;
+  tapSelectsWhilePanning: boolean;
   worldWidth: number;
   worldHeight: number;
   lowDetail: boolean;
@@ -164,6 +166,7 @@ interface ObjectNodeProps {
   selected: boolean;
   presentation: boolean;
   tool: Tool;
+  tapSelectsWhilePanning: boolean;
   worldWidth: number;
   worldHeight: number;
   lowDetail: boolean;
@@ -443,6 +446,7 @@ function TokenNode({
   selected,
   presentation,
   tool,
+  tapSelectsWhilePanning,
   worldWidth,
   worldHeight,
   lowDetail,
@@ -516,7 +520,9 @@ function TokenNode({
       desiredMaxEdge: Math.max(64, Math.ceil(token.size * 2)),
     },
   );
-  const canInteract = !presentation && tool === "select" && !token.locked;
+  const selectableTool =
+    tool === "select" || (tapSelectsWhilePanning && tool === "pan");
+  const canInteract = !presentation && selectableTool && !token.locked;
   const simplified = lowDetail && !selected;
   const labelWidth = clamp(token.name.length * 7.2 + 18, 58, 180);
   const tokenId = token.id;
@@ -556,13 +562,13 @@ function TokenNode({
       opacity={token.opacity * (!presentation && !token.visible ? 0.42 : 1)}
       onClick={(event) => {
         event.cancelBubble = true;
-        if (!presentation && tool === "select") {
+        if (!presentation && selectableTool) {
           onSelect(tokenId);
         }
       }}
       onTap={(event) => {
         event.cancelBubble = true;
-        if (!presentation && tool === "select") {
+        if (!presentation && selectableTool) {
           onSelect(tokenId);
         }
       }}
@@ -868,6 +874,7 @@ function tokenNodePropsEqual(
     previous.selected === next.selected &&
     previous.presentation === next.presentation &&
     previous.tool === next.tool &&
+    previous.tapSelectsWhilePanning === next.tapSelectsWhilePanning &&
     previous.worldWidth === next.worldWidth &&
     previous.worldHeight === next.worldHeight &&
     previous.lowDetail === next.lowDetail
@@ -880,6 +887,7 @@ function ObjectNode({
   selected,
   presentation,
   tool,
+  tapSelectsWhilePanning,
   worldWidth,
   worldHeight,
   lowDetail,
@@ -899,7 +907,9 @@ function ObjectNode({
       Math.ceil(Math.max(object.width, object.height) * 2),
     ),
   });
-  const canInteract = !presentation && tool === "select" && !object.locked;
+  const selectableTool =
+    tool === "select" || (tapSelectsWhilePanning && tool === "pan");
+  const canInteract = !presentation && selectableTool && !object.locked;
   const simplified = lowDetail && !selected;
   const homeLayerRef = useRef<Konva.Layer | null>(null);
   const homeZIndexRef = useRef(0);
@@ -931,13 +941,13 @@ function ObjectNode({
       opacity={object.opacity * (!presentation && !object.visible ? 0.42 : 1)}
       onClick={(event) => {
         event.cancelBubble = true;
-        if (!presentation && tool === "select") {
+        if (!presentation && selectableTool) {
           onSelect(objectId);
         }
       }}
       onTap={(event) => {
         event.cancelBubble = true;
-        if (!presentation && tool === "select") {
+        if (!presentation && selectableTool) {
           onSelect(objectId);
         }
       }}
@@ -1108,6 +1118,7 @@ function objectNodePropsEqual(
     previous.selected === next.selected &&
     previous.presentation === next.presentation &&
     previous.tool === next.tool &&
+    previous.tapSelectsWhilePanning === next.tapSelectsWhilePanning &&
     previous.worldWidth === next.worldWidth &&
     previous.worldHeight === next.worldHeight &&
     previous.lowDetail === next.lowDetail
@@ -1123,6 +1134,7 @@ export function TabletopStage({
   fogPreviewOverlay = null,
   drawPreviewOverlay = null,
   tool,
+  tapSelectsWhilePanning = false,
   brushSize,
   drawColor,
   drawSize,
@@ -2843,6 +2855,7 @@ export function TabletopStage({
           selected={token.id === selectedTokenId}
           presentation={presentation}
           tool={tool}
+          tapSelectsWhilePanning={tapSelectsWhilePanning}
           worldWidth={document.world.width}
           worldHeight={document.world.height}
           lowDetail={lowDetailEntities}
@@ -2867,6 +2880,7 @@ export function TabletopStage({
         selected={object.id === selectedObjectId}
         presentation={presentation}
         tool={tool}
+        tapSelectsWhilePanning={tapSelectsWhilePanning}
         worldWidth={document.world.width}
         worldHeight={document.world.height}
         lowDetail={lowDetailEntities}
