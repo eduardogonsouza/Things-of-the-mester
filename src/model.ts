@@ -123,6 +123,25 @@ export interface DrawStroke {
   points: Point[];
 }
 
+export type AudioTrackKind = "music" | "sfx";
+
+export interface AudioLibraryItem {
+  id: string;
+  name: string;
+  kind: AudioTrackKind;
+  url: string | null;
+  blobId: string | null;
+  volume: number;
+  loop: boolean;
+}
+
+export interface SceneAudio {
+  trackId: string | null;
+  volume: number;
+  playlist: string[];
+  shuffle: boolean;
+}
+
 export interface TabletopScene {
   id: string;
   name: string;
@@ -139,6 +158,7 @@ export interface TabletopScene {
     strokes: FogStroke[];
   };
   drawings: DrawStroke[];
+  audio: SceneAudio;
 }
 
 export interface TokenLibraryItem {
@@ -182,14 +202,28 @@ export interface TabletopDocument {
     strokes: FogStroke[];
   };
   drawings: DrawStroke[];
+  audio: SceneAudio;
   scenes: TabletopScene[];
   activeSceneId: string;
   tokenLibrary: TokenLibraryItem[];
   objectLibrary: ObjectLibraryItem[];
+  audioLibrary: AudioLibraryItem[];
   updatedAt: string;
   initiative: InitiativeState;
   playerSceneId: string | null;
 }
+
+export type SceneProjection = Pick<
+  TabletopScene,
+  | "world"
+  | "background"
+  | "grid"
+  | "objects"
+  | "tokens"
+  | "fog"
+  | "drawings"
+  | "audio"
+>;
 
 export const WORLD_WIDTH = 1600 as const;
 export const WORLD_HEIGHT = 1000 as const;
@@ -214,10 +248,20 @@ const DEFAULT_GRID: GridSettings = {
   metersPerCell: 1.5,
 };
 
+const DEFAULT_SCENE_AUDIO: SceneAudio = {
+  trackId: null,
+  volume: 1,
+  playlist: [],
+  shuffle: false,
+};
+
+const MAX_PLAYLIST_TRACKS = 50;
+
 const MAX_TOKENS = 1_000;
 const MAX_OBJECTS = 2_000;
 const MAX_SCENES = 200;
 const MAX_LIBRARY_ITEMS = 1_000;
+const MAX_AUDIO_LIBRARY_ITEMS = 200;
 const MAX_FOG_STROKES = 5_000;
 const MAX_DRAWING_STROKES = 5_000;
 const MAX_POINTS_PER_STROKE = 20_000;
@@ -240,6 +284,7 @@ export function createInitialDocument(): TabletopDocument {
     activeSceneId: scene.id,
     tokenLibrary: [],
     objectLibrary: [],
+    audioLibrary: [],
     updatedAt: new Date().toISOString(),
     initiative: createEmptyInitiative(),
     playerSceneId: null,
@@ -280,21 +325,13 @@ export function createBlankScene(name = "Nova cena"): TabletopScene {
       strokes: [],
     },
     drawings: [],
+    audio: { ...DEFAULT_SCENE_AUDIO },
   };
 }
 
 function shareDocumentProjection(
   document: TabletopDocument,
-): Pick<
-  TabletopScene,
-  | "world"
-  | "background"
-  | "grid"
-  | "objects"
-  | "tokens"
-  | "fog"
-  | "drawings"
-> {
+): SceneProjection {
   return {
     world: document.world,
     background: document.background,
@@ -303,6 +340,7 @@ function shareDocumentProjection(
     tokens: document.tokens,
     fog: document.fog,
     drawings: document.drawings,
+    audio: document.audio,
   };
 }
 
@@ -317,7 +355,8 @@ function projectionAlreadyShared(
     scene.objects === document.objects &&
     scene.tokens === document.tokens &&
     scene.fog === document.fog &&
-    scene.drawings === document.drawings
+    scene.drawings === document.drawings &&
+    scene.audio === document.audio
   );
 }
 
@@ -331,6 +370,7 @@ function freezeProjectionInDevelopment(document: TabletopDocument): void {
   Object.freeze(document.fog);
   Object.freeze(document.fog.strokes);
   Object.freeze(document.drawings);
+  Object.freeze(document.audio);
   Object.freeze(document.scenes);
 }
 
@@ -485,6 +525,7 @@ export function normalizeTabletopDocument(input: unknown): TabletopDocument {
 
   normalized.tokenLibrary = normalizeTokenLibrary(input.tokenLibrary);
   normalized.objectLibrary = normalizeObjectLibrary(input.objectLibrary);
+  normalized.audioLibrary = normalizeAudioLibrary(input.audioLibrary);
   normalized.initiative = normalizeInitiative(input.initiative);
 
   const usedSceneIds = new Set<string>();
@@ -510,6 +551,14 @@ export function normalizeTabletopDocument(input: unknown): TabletopDocument {
   const objectLibraryIds = new Set(
     normalized.objectLibrary.map((item) => item.id),
   );
+  const musicLibraryIds = new Set(
+    normalized.audioLibrary
+      .filter((item) => item.kind === "music")
+      .map((item) => item.id),
+  );
+  const audioLibraryIds = new Set(
+    normalized.audioLibrary.map((item) => item.id),
+  );
   normalized.scenes = normalized.scenes.map((scene) => ({
     ...scene,
     objects: scene.objects.filter((object) =>
@@ -520,6 +569,7 @@ export function normalizeTabletopDocument(input: unknown): TabletopDocument {
         ? token
         : { ...token, libraryId: null },
     ),
+    audio: sanitizeSceneAudioReferences(scene.audio, audioLibraryIds, musicLibraryIds),
   }));
 
   const requestedActiveSceneId = readOptionalText(input.activeSceneId);
@@ -562,26 +612,8 @@ function normalizeScene(
 
 function normalizeProjection(
   input: UnknownRecord,
-  fallback: Pick<
-    TabletopScene,
-    | "world"
-    | "background"
-    | "grid"
-    | "objects"
-    | "tokens"
-    | "fog"
-    | "drawings"
-  >,
-): Pick<
-  TabletopScene,
-  | "world"
-  | "background"
-  | "grid"
-  | "objects"
-  | "tokens"
-  | "fog"
-  | "drawings"
-> {
+  fallback: SceneProjection,
+): SceneProjection {
   return {
     world: {
       width: WORLD_WIDTH,
@@ -593,6 +625,102 @@ function normalizeProjection(
     tokens: normalizeTokens(input.tokens, fallback.tokens),
     fog: normalizeFog(input.fog, fallback.fog),
     drawings: normalizeDrawings(input.drawings, fallback.drawings),
+    audio: normalizeSceneAudio(input.audio, fallback.audio),
+  };
+}
+
+function normalizeSceneAudio(
+  input: unknown,
+  fallback: SceneAudio,
+): SceneAudio {
+  if (!isRecord(input)) {
+    return cloneSceneAudio(fallback);
+  }
+
+  return {
+    trackId: readOptionalText(input.trackId),
+    volume: readBoundedNumber(input.volume, fallback.volume, 0, 1),
+    playlist: readAudioPlaylist(input.playlist),
+    shuffle: readBoolean(input.shuffle, fallback.shuffle),
+  };
+}
+
+function readAudioPlaylist(input: unknown): string[] {
+  if (!Array.isArray(input)) {
+    return [];
+  }
+
+  const seen = new Set<string>();
+  const result: string[] = [];
+  for (const entry of input) {
+    if (typeof entry !== "string") continue;
+    const trimmed = entry.trim();
+    if (trimmed.length === 0 || seen.has(trimmed)) continue;
+    seen.add(trimmed);
+    result.push(trimmed);
+    if (result.length >= MAX_PLAYLIST_TRACKS) break;
+  }
+  return result;
+}
+
+function cloneSceneAudio(audio: SceneAudio): SceneAudio {
+  return { ...audio, playlist: [...audio.playlist] };
+}
+
+function sanitizeSceneAudioReferences(
+  audio: SceneAudio,
+  audioLibraryIds: Set<string>,
+  musicLibraryIds: Set<string>,
+): SceneAudio {
+  const trackId =
+    audio.trackId === null || audioLibraryIds.has(audio.trackId)
+      ? audio.trackId
+      : null;
+  const playlist = audio.playlist.filter((id) => musicLibraryIds.has(id));
+
+  if (trackId === audio.trackId && playlist.length === audio.playlist.length) {
+    return audio;
+  }
+  return { ...audio, trackId, playlist };
+}
+
+function normalizeAudioLibrary(input: unknown): AudioLibraryItem[] {
+  if (!Array.isArray(input)) {
+    return [];
+  }
+
+  const usedIds = new Set<string>();
+  return input
+    .slice(0, MAX_AUDIO_LIBRARY_ITEMS)
+    .map((item, index) => normalizeAudioLibraryItem(item, index, usedIds))
+    .filter((item): item is AudioLibraryItem => item !== null);
+}
+
+function normalizeAudioLibraryItem(
+  input: unknown,
+  index: number,
+  usedIds: Set<string>,
+): AudioLibraryItem | null {
+  if (!isRecord(input)) {
+    return null;
+  }
+
+  const url = readAudioUrl(input.url);
+  const blobId = readOptionalText(input.blobId);
+  if (url === null && blobId === null) {
+    return null;
+  }
+
+  const kind = input.kind === "sfx" ? "sfx" : "music";
+
+  return {
+    id: readUniqueId(input.id, `audio-${index + 1}`, usedIds),
+    name: readText(input.name, `Áudio ${index + 1}`),
+    kind,
+    url,
+    blobId: url === null ? blobId : null,
+    volume: readBoundedNumber(input.volume, 1, 0, 1),
+    loop: readBoolean(input.loop, kind === "music"),
   };
 }
 
@@ -1023,16 +1151,7 @@ function projectSceneWithoutSync(
 
 function cloneDocumentProjection(
   document: TabletopDocument,
-): Pick<
-  TabletopScene,
-  | "world"
-  | "background"
-  | "grid"
-  | "objects"
-  | "tokens"
-  | "fog"
-  | "drawings"
-> {
+): SceneProjection {
   return {
     world: { ...document.world },
     background: { ...document.background },
@@ -1041,21 +1160,11 @@ function cloneDocumentProjection(
     tokens: document.tokens.map(cloneToken),
     fog: cloneFog(document.fog),
     drawings: document.drawings.map(cloneDrawStroke),
+    audio: cloneSceneAudio(document.audio),
   };
 }
 
-function cloneSceneProjection(
-  scene: TabletopScene,
-): Pick<
-  TabletopScene,
-  | "world"
-  | "background"
-  | "grid"
-  | "objects"
-  | "tokens"
-  | "fog"
-  | "drawings"
-> {
+function cloneSceneProjection(scene: TabletopScene): SceneProjection {
   return {
     world: { ...scene.world },
     background: { ...scene.background },
@@ -1064,6 +1173,7 @@ function cloneSceneProjection(
     tokens: scene.tokens.map(cloneToken),
     fog: cloneFog(scene.fog),
     drawings: scene.drawings.map(cloneDrawStroke),
+    audio: cloneSceneAudio(scene.audio),
   };
 }
 
@@ -1160,6 +1270,26 @@ function readImageDataUrl(value: unknown): string | null {
   }
 
   return null;
+}
+
+function readAudioUrl(value: unknown): string | null {
+  if (typeof value !== "string") {
+    return null;
+  }
+
+  const trimmed = value.trim();
+  if (trimmed.length === 0 || trimmed.length > 2_048) {
+    return null;
+  }
+
+  try {
+    const parsed = new URL(trimmed);
+    return parsed.protocol === "http:" || parsed.protocol === "https:"
+      ? parsed.href
+      : null;
+  } catch {
+    return null;
+  }
 }
 
 function readBackgroundFit(

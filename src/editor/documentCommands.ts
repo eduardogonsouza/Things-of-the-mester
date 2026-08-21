@@ -71,6 +71,7 @@ type DocumentMetadata = Pick<
   | "activeSceneId"
   | "tokenLibrary"
   | "objectLibrary"
+  | "audioLibrary"
 >;
 
 interface StructuralCommand {
@@ -114,6 +115,7 @@ const METADATA_KEYS: Array<keyof DocumentMetadata> = [
   "activeSceneId",
   "tokenLibrary",
   "objectLibrary",
+  "audioLibrary",
 ];
 
 function activeScene(document: TabletopDocument): TabletopScene | null {
@@ -135,7 +137,8 @@ function projectCanonicalActiveScene(
     document.objects === scene.objects &&
     document.tokens === scene.tokens &&
     document.fog === scene.fog &&
-    document.drawings === scene.drawings
+    document.drawings === scene.drawings &&
+    document.audio === scene.audio
   ) {
     return document;
   }
@@ -149,6 +152,7 @@ function projectCanonicalActiveScene(
     tokens: scene.tokens,
     fog: scene.fog,
     drawings: scene.drawings,
+    audio: scene.audio,
   };
 }
 
@@ -504,6 +508,7 @@ function metadataStructuralCost(metadata: Partial<DocumentMetadata>): number {
     );
   }
   if (metadata.objectLibrary) cost += metadata.objectLibrary.length;
+  if (metadata.audioLibrary) cost += metadata.audioLibrary.length;
   return cost;
 }
 

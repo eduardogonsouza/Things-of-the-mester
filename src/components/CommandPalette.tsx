@@ -1,11 +1,17 @@
 import React, { useEffect, useState, useMemo } from "react";
 import { Command } from "cmdk";
-import type { Tool, TabletopScene } from "../model";
+import type { AudioLibraryItem, Tool, TabletopScene } from "../model";
 import type { PanelType } from "./EditorToolbar";
 
 export interface CommandItem {
   id: string;
-  category: "Ferramentas" | "Painéis" | "Cenas" | "Ações Rápidas" | "Dados";
+  category:
+    | "Ferramentas"
+    | "Painéis"
+    | "Cenas"
+    | "Ações Rápidas"
+    | "Dados"
+    | "Sons";
   label: string;
   sublabel?: string;
   icon?: string;
@@ -25,6 +31,8 @@ export function CommandPalette({
   onTogglePlayerView,
   onToggleMonitor,
   onOpenOnboarding,
+  sfxItems = [],
+  onTriggerEffect,
 }: {
   isOpen: boolean;
   onClose: () => void;
@@ -37,6 +45,8 @@ export function CommandPalette({
   onTogglePlayerView?: () => void;
   onToggleMonitor?: () => void;
   onOpenOnboarding?: () => void;
+  sfxItems?: AudioLibraryItem[];
+  onTriggerEffect?: (itemId: string) => void;
 }) {
   const [search, setSearch] = useState("");
 
@@ -130,6 +140,18 @@ export function CommandPalette({
         },
       },
       {
+        id: "tool-draw",
+        category: "Ferramentas",
+        label: "Ferramenta: Caneta",
+        sublabel: "Desenho livre sobre o mapa",
+        icon: "🖊️",
+        shortcut: "P",
+        perform: () => {
+          onSelectTool("draw");
+          onClose();
+        },
+      },
+      {
         id: "tool-measure",
         category: "Ferramentas",
         label: "Régua: Medir Distância",
@@ -142,12 +164,23 @@ export function CommandPalette({
         },
       },
       {
+        id: "tool-measure-area",
+        category: "Ferramentas",
+        label: "Régua: Medir Área de Efeito",
+        sublabel: "Área de magias e explosões",
+        icon: "🎯",
+        shortcut: "A",
+        perform: () => {
+          onSelectTool("measure-area");
+          onClose();
+        },
+      },
+      {
         id: "panel-tokens",
         category: "Painéis",
         label: "Abrir Biblioteca de Tokens",
         sublabel: "Galeria de personagens e monstros",
         icon: "📚",
-        shortcut: "B",
         perform: () => {
           onTogglePanel("library");
           onClose();
@@ -170,7 +203,6 @@ export function CommandPalette({
         label: "Abrir Fundo & Grade",
         sublabel: "Cores, imagem do mapa e alinhamento métrico",
         icon: "📐",
-        shortcut: "G",
         perform: () => {
           onTogglePanel("background");
           onClose();
@@ -182,7 +214,6 @@ export function CommandPalette({
         label: "Abrir Camadas (Layers)",
         sublabel: "Ordem de profundidade do canvas",
         icon: "📑",
-        shortcut: "L",
         perform: () => {
           onTogglePanel("layers");
           onClose();
@@ -194,7 +225,6 @@ export function CommandPalette({
         label: "Abrir Dados Poliédricos",
         sublabel: "Rolador rápido d4-d100",
         icon: "🎲",
-        shortcut: "D",
         perform: () => {
           onTogglePanel("dice");
           onClose();
@@ -206,9 +236,20 @@ export function CommandPalette({
         label: "Abrir Rastreador de Iniciativa",
         sublabel: "Controle de combate e turnos",
         icon: "⚔️",
-        shortcut: "I",
         perform: () => {
           onTogglePanel("initiative");
+          onClose();
+        },
+      },
+      {
+        id: "panel-audio",
+        category: "Painéis",
+        label: "Abrir Trilha & Efeitos Sonoros",
+        sublabel: "Música ambiente da cena e sons disparáveis",
+        icon: "🎵",
+        shortcut: "S",
+        perform: () => {
+          onTogglePanel("audio");
           onClose();
         },
       },
@@ -251,7 +292,6 @@ export function CommandPalette({
         label: "Centralizar Mapa na Tela",
         sublabel: "Ajustar visualização e zoom",
         icon: "🎯",
-        shortcut: "Shift+1",
         perform: () => {
           onCenterView?.();
           onClose();
@@ -308,6 +348,20 @@ export function CommandPalette({
       }
     }
 
+    for (const item of sfxItems) {
+      list.push({
+        id: `sfx-${item.id}`,
+        category: "Sons",
+        label: `Tocar efeito: ${item.name}`,
+        sublabel: "Dispara este som imediatamente",
+        icon: "🔊",
+        perform: () => {
+          onTriggerEffect?.(item.id);
+          onClose();
+        },
+      });
+    }
+
     return list;
   }, [
     scenes,
@@ -320,12 +374,15 @@ export function CommandPalette({
     onToggleMonitor,
     onOpenOnboarding,
     onClose,
+    sfxItems,
+    onTriggerEffect,
   ]);
 
   const categories: Array<CommandItem["category"]> = [
     "Ferramentas",
     "Painéis",
     "Cenas",
+    "Sons",
     "Dados",
     "Ações Rápidas",
   ];

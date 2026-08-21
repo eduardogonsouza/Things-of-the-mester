@@ -15,17 +15,19 @@ O arquivo exportado representa `TabletopDocument` e usa `version: 2`.
   "tokens": [],
   "fog": { "baseHidden": false, "strokes": [] },
   "drawings": [],
+  "audio": { "trackId": null, "volume": 1 },
   "scenes": [],
   "activeSceneId": "scene-...",
   "tokenLibrary": [],
   "objectLibrary": [],
+  "audioLibrary": [],
   "updatedAt": "2026-08-03T12:00:00.000Z",
   "initiative": { "combatants": [], "round": 1, "currentTurnIndex": 0 },
   "playerSceneId": null
 }
 ```
 
-Os campos `background`, `grid`, `objects`, `tokens`, `fog` e `drawings` na raiz são a projeção da cena ativa. Eles coexistem com `scenes` para facilitar a edição. O aplicativo mantém a projeção e a cena ativa sincronizadas antes de salvar alterações.
+Os campos `background`, `grid`, `objects`, `tokens`, `fog`, `drawings` e `audio` na raiz são a projeção da cena ativa. Eles coexistem com `scenes` para facilitar a edição. O aplicativo mantém a projeção e a cena ativa sincronizadas antes de salvar alterações.
 
 O campo `initiative` pertence ao documento, não à cena: a ordem de combate é uma só para a mesa inteira e não muda ao trocar de cena.
 
@@ -131,11 +133,36 @@ Cada `FogStroke` contém:
 
 A camada de desenhos fica abaixo da névoa: um traço feito sobre uma área ainda oculta permanece invisível aos jogadores até a área ser revelada.
 
-## 10. Cena
+## 10. Áudio
 
-Cada `TabletopScene` contém `id`, `name`, `world`, `background`, `grid`, `objects`, `tokens`, `fog` e `drawings`. O campo `activeSceneId` do documento identifica a cena projetada na raiz.
+O áudio se divide em dois lugares: `audioLibrary` no documento guarda as faixas disponíveis; `audio` na cena diz qual delas é a trilha daquela cena.
 
-## 11. Ordem de combate
+`audio` da cena:
+
+| Campo | Tipo | Faixa normalizada | Descrição |
+| --- | --- | --- | --- |
+| `trackId` | string \| null | — | Faixa de `audioLibrary` tocada nesta cena. A normalização zera o valor se o id não existir mais na biblioteca. |
+| `volume` | number | 0 a 1 | Volume da trilha nesta cena, multiplicado pelo volume da faixa e pelo volume geral. |
+
+Cada item de `audioLibrary`:
+
+| Campo | Tipo | Faixa normalizada | Descrição |
+| --- | --- | --- | --- |
+| `id` | string | — | Identificador único dentro da biblioteca. |
+| `name` | string | 160 caracteres | Nome exibido no painel. |
+| `kind` | `"music"` \| `"sfx"` | — | Música ambiente de cena ou efeito disparável. |
+| `url` | string \| null | 2.048 caracteres | Endereço `http`/`https` externo. Qualquer outro protocolo é descartado. |
+| `blobId` | string \| null | — | Chave do arquivo guardado localmente. Preenchido apenas quando `url` é `null`. |
+| `volume` | number | 0 a 1 | Volume próprio da faixa. |
+| `loop` | boolean | — | Repete ao terminar. Padrão `true` para música e `false` para efeito. |
+
+**O áudio em si nunca entra no JSON.** Arquivos importados vão para o object store `tabletop-audio` do IndexedDB e o documento guarda só o `blobId`. Um item precisa de `url` ou `blobId` — sem nenhum dos dois, a normalização o descarta. Como consequência, um documento exportado leva as referências, não os arquivos: ao abri-lo em outro navegador, faixas com `blobId` aparecem no painel marcadas como indisponíveis, enquanto faixas com `url` continuam tocando.
+
+## 11. Cena
+
+Cada `TabletopScene` contém `id`, `name`, `world`, `background`, `grid`, `objects`, `tokens`, `fog`, `drawings` e `audio`. O campo `activeSceneId` do documento identifica a cena projetada na raiz.
+
+## 12. Ordem de combate
 
 `initiative` guarda a ordem de combate da mesa.
 
@@ -157,7 +184,7 @@ Cada item de `combatants`:
 | `conditions` | array | até 20 | Condições exibidas como etiquetas. |
 | `color` | string | `#rrggbb` | Cor herdada do token na importação. |
 
-## 12. Limites de normalização
+## 13. Limites de normalização
 
 | Recurso | Limite |
 | --- | ---: |
@@ -165,6 +192,7 @@ Cada item de `combatants`:
 | Tokens | 1.000 por cena |
 | Objetos | 2.000 por cena |
 | Itens da biblioteca | 1.000 por documento |
+| Faixas de áudio | 200 por documento |
 | Traços de névoa | 5.000 por cena |
 | Traços de caneta | 5.000 por cena |
 | Pontos por traço | 20.000 |
@@ -175,7 +203,7 @@ Cada item de `combatants`:
 
 Os controles da interface podem impor limites menores, como 48 caracteres para nomes de cenas, tokens e objetos e 64 para o título da mesa.
 
-## 13. Compatibilidade e migração
+## 14. Compatibilidade e migração
 
 A importação aceita versões 1 e 2. Documentos versão 1 são migrados automaticamente para a versão 2 com `objects` e `objectLibrary` vazios. Campos desconhecidos são ignorados e campos ausentes ou inválidos recebem valores padrão quando possível.
 
