@@ -1,11 +1,12 @@
 const DATABASE_NAME = "things-of-the-mester";
-const DATABASE_VERSION = 4;
+const DATABASE_VERSION = 5;
 
 export const LOCAL_DOCUMENT_STORE = "tabletop-documents";
 export const LOCAL_ACTIVE_KEY = "active";
 export const LOCAL_DOCUMENT_META_STORE = "tabletop-document-meta";
 export const LOCAL_SCENE_STORE = "tabletop-scenes";
 export const LOCAL_LIBRARY_STORE = "tabletop-libraries";
+export const AUDIO_BLOB_STORE = "tabletop-audio";
 
 export const REMOTE_TABLETOP_STORE = "remote-tabletops";
 export const REMOTE_TABLETOP_META_STORE = "remote-tabletop-meta";
@@ -40,6 +41,9 @@ export function openDatabase(): Promise<IDBDatabase> {
       }
       if (!database.objectStoreNames.contains(LOCAL_LIBRARY_STORE)) {
         database.createObjectStore(LOCAL_LIBRARY_STORE);
+      }
+      if (!database.objectStoreNames.contains(AUDIO_BLOB_STORE)) {
+        database.createObjectStore(AUDIO_BLOB_STORE, { keyPath: "id" });
       }
       if (!database.objectStoreNames.contains(REMOTE_TABLETOP_STORE)) {
         database.createObjectStore(REMOTE_TABLETOP_STORE, { keyPath: "id" });

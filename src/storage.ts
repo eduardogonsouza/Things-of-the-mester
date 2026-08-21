@@ -1,5 +1,6 @@
 import {
   normalizeImportedDocument,
+  type AudioLibraryItem,
   type InitiativeState,
   type ObjectLibraryItem,
   type TabletopDocument,
@@ -33,6 +34,7 @@ export interface StoredDocumentHeader {
 export interface StoredDocumentLibraries {
   tokenLibrary: TokenLibraryItem[];
   objectLibrary: ObjectLibraryItem[];
+  audioLibrary?: AudioLibraryItem[];
 }
 
 export function createStoredDocumentHeader(
@@ -63,6 +65,7 @@ export function assembleStoredDocument(
     scenes,
     tokenLibrary: libraries?.tokenLibrary ?? [],
     objectLibrary: libraries?.objectLibrary ?? [],
+    audioLibrary: libraries?.audioLibrary ?? [],
     updatedAt: header.updatedAt,
     initiative: header.initiative,
     playerSceneId: header.playerSceneId,
@@ -247,6 +250,7 @@ async function writeIncrementalDocument(
       {
         tokenLibrary: document.tokenLibrary,
         objectLibrary: document.objectLibrary,
+        audioLibrary: document.audioLibrary,
       } satisfies StoredDocumentLibraries,
       LOCAL_ACTIVE_KEY,
     );

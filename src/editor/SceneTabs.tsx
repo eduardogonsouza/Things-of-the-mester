@@ -6,9 +6,16 @@ import {
   CloseIcon,
   DuplicateIcon,
   EyeIcon,
+  PauseIcon,
   PencilIcon,
+  PlayIcon,
   PlusIcon,
 } from "../components/Icons";
+
+export interface MusicNowPlaying {
+  name: string;
+  playing: boolean;
+}
 
 export function SceneTabs({
   scenes,
@@ -20,6 +27,9 @@ export function SceneTabs({
   onDuplicate,
   onAdd,
   onSetPlayerScene,
+  nowPlaying = null,
+  onTogglePlayback,
+  onOpenAudioPanel,
 }: {
   scenes: TabletopScene[];
   activeSceneId: string;
@@ -30,14 +40,35 @@ export function SceneTabs({
   onDuplicate: () => void;
   onAdd: () => void;
   onSetPlayerScene: (sceneId: string | null) => void;
+  nowPlaying?: MusicNowPlaying | null;
+  onTogglePlayback?: () => void;
+  onOpenAudioPanel?: () => void;
 }) {
   const [editingId, setEditingId] = useState<string | null>(null);
   const inputRef = useRef<HTMLInputElement>(null);
   const tabRefs = useRef(new Map<string, HTMLButtonElement>());
+  const scrollRef = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
     if (editingId) inputRef.current?.select();
   }, [editingId]);
+
+  useEffect(() => {
+    const container = scrollRef.current;
+    const tab = tabRefs.current.get(activeSceneId)?.closest(".scene-tab");
+    if (!container || !(tab instanceof HTMLElement)) return;
+
+    const containerRect = container.getBoundingClientRect();
+    const tabRect = tab.getBoundingClientRect();
+    const tabStart = tabRect.left - containerRect.left + container.scrollLeft;
+    const tabEnd = tabStart + tabRect.width;
+
+    if (tabStart < container.scrollLeft) {
+      container.scrollLeft = tabStart;
+    } else if (tabEnd > container.scrollLeft + container.clientWidth) {
+      container.scrollLeft = tabEnd - container.clientWidth;
+    }
+  }, [activeSceneId]);
 
   function moveFocus(event: KeyboardEvent<HTMLButtonElement>, index: number) {
     let nextIndex = index;
@@ -56,7 +87,44 @@ export function SceneTabs({
 
   return (
     <nav className="scene-tabs" aria-label="Cenas da mesa">
-      <div className="scene-tabs-scroll" role="tablist" aria-label="Cenas">
+      {nowPlaying !== null ? (
+        <div
+          className={`mini-player${nowPlaying.playing ? " is-playing" : ""}`}
+          role="status"
+        >
+          <button
+            type="button"
+            className="mini-player-info"
+            onClick={onOpenAudioPanel}
+            title={`Abrir áudio · ${nowPlaying.name}`}
+          >
+            <span className="mini-player-eq" aria-hidden="true">
+              <i></i>
+              <i></i>
+              <i></i>
+            </span>
+            <span className="mini-player-name">{nowPlaying.name}</span>
+          </button>
+          <button
+            type="button"
+            className="mini-player-toggle"
+            aria-label={nowPlaying.playing ? "Pausar" : "Retomar"}
+            onClick={onTogglePlayback}
+          >
+            {nowPlaying.playing ? (
+              <PauseIcon size={11} />
+            ) : (
+              <PlayIcon size={11} />
+            )}
+          </button>
+        </div>
+      ) : null}
+      <div
+        ref={scrollRef}
+        className="scene-tabs-scroll"
+        role="tablist"
+        aria-label="Cenas"
+      >
         {scenes.map((scene, index) => {
           const active = scene.id === activeSceneId;
           const editing = editingId === scene.id;

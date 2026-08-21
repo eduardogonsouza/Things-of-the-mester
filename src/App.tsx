@@ -80,6 +80,7 @@ import {
   EMPTY_QUICK_DICE_STATE,
   type QuickDiceState,
 } from "./components/QuickDice";
+import { AudioPanel } from "./components/AudioPanel";
 import { CommandPalette } from "./components/CommandPalette";
 import { InitiativeTracker } from "./components/InitiativeTracker";
 import { OnboardingOverlay } from "./components/OnboardingOverlay";
@@ -107,6 +108,9 @@ import {
   type ObjectEntity,
   type ObjectLibraryItem,
   projectSceneForPlayers,
+  type AudioLibraryItem,
+  type AudioTrackKind,
+  type SceneAudio,
   type InitiativeState,
   type TabletopDocument,
   type TabletopScene,
@@ -120,6 +124,27 @@ import {
   readImageFile,
   readJsonFile,
 } from "./files";
+import {
+  pauseSoundtrack,
+  playEffect,
+  resumeBlockedAudio,
+  resumeSoundtrack,
+  seekSoundtrack,
+  setSoundtrack,
+  setSoundtrackEndedListener,
+  shutdownAudioEngine,
+  stopEffect,
+} from "./audio/audioEngine";
+import {
+  createAudioItemFromFile,
+  createAudioItemFromUrl,
+  AUDIO_FILE_ACCEPT,
+} from "./audio/audioLibrary";
+import { deleteAudioBlob } from "./audio/audioStore";
+import {
+  useAudioEngineState,
+  useAudioSettings,
+} from "./audio/useAudioSettings";
 import { rememberRecoveryDocument } from "./recovery";
 import { localTabletopStore, type TabletopStore } from "./stores/tabletopStore";
 import { PlayerView } from "./PlayerView";
@@ -211,11 +236,36 @@ function persistSeenContentScene(sceneId: string, scenes: Set<string>): void {
   } catch {}
 }
 
+function pickNextPlaylistTrack(
+  playlist: string[],
+  currentId: string,
+  shuffle: boolean,
+): string | null {
+  if (playlist.length === 0) return null;
+
+  if (shuffle) {
+    const candidates = playlist.filter((id) => id !== currentId);
+    const pool = candidates.length > 0 ? candidates : playlist;
+    return pool[Math.floor(Math.random() * pool.length)];
+  }
+
+  const index = playlist.indexOf(currentId);
+  if (index < 0) return playlist[0];
+  return playlist[(index + 1) % playlist.length];
+}
+
 const MAX_HISTORY = 60;
 const MAX_HISTORY_STRUCTURAL_COST = 100_000;
 const LIVE_STATE_SYNC_DELAY = 100;
 const LIVE_STATE_CHECKPOINT_INTERVAL = 5_000;
-const SIDE_BY_SIDE_PANELS_QUERY = "(min-width: 1400px)";
+const MOBILE_LAYOUT_QUERY = "(max-width: 800px)";
+
+function matchesMobileLayout(): boolean {
+  return (
+    typeof window !== "undefined" &&
+    window.matchMedia(MOBILE_LAYOUT_QUERY).matches
+  );
+}
 
 interface ContentTally {
   scenes: number;
@@ -360,26 +410,6 @@ function stackOrderForNewObject(
   return tokenOrders.length > 0
     ? Math.min(...tokenOrders) - 1
     : Math.max(...entries.map((entry) => entry.order)) + 1;
-}
-
-function libraryItemFromToken(
-  token: TokenEntity,
-  id = createId("library-token"),
-): TokenLibraryItem {
-  return {
-    id,
-    name: token.name,
-    imageDataUrl: token.imageDataUrl,
-    variants: [...token.variants],
-    color: token.color,
-    frame: token.frame,
-    opacity: token.opacity,
-    defaultSize: token.size,
-    rotation: token.rotation,
-    mirrorX: token.mirrorX,
-    mirrorY: token.mirrorY,
-    showLabel: token.showLabel,
-  };
 }
 
 type TokenImageState = Pick<TokenEntity, "imageDataUrl" | "variants">;
@@ -543,7 +573,10 @@ export function EditorApp({
   const [historyRevision, setHistoryRevision] = useState(0);
   const [hydrated, setHydrated] = useState(false);
   const [saveStatus, setSaveStatus] = useState<SaveStatus>("loading");
-  const [tool, setTool] = useState<Tool>("select");
+  const [isMobileLayout, setIsMobileLayout] = useState(matchesMobileLayout);
+  const [tool, setTool] = useState<Tool>(() =>
+    matchesMobileLayout() ? "pan" : "select",
+  );
   const [spacePanning, setSpacePanning] = useState(false);
   const [selectedTokenId, setSelectedTokenId] = useState<string | null>(null);
   const [selectedObjectId, setSelectedObjectId] = useState<string | null>(null);
@@ -583,16 +616,12 @@ export function EditorApp({
   const [seenContentScenes, setSeenContentScenes] = useState<Set<string>>(() =>
     readSeenContentScenes(),
   );
-  const [dockPercent, setDockPercent] = useState(52);
   const [railWidth, setRailWidth] = useState(DEFAULT_RAIL_WIDTH);
   const [quickDiceState, setQuickDiceState] = useState<QuickDiceState>(
     EMPTY_QUICK_DICE_STATE,
   );
-  const [sideBySidePanels, setSideBySidePanels] = useState(
-    () =>
-      typeof window !== "undefined" &&
-      window.matchMedia(SIDE_BY_SIDE_PANELS_QUERY).matches,
-  );
+  const audioSettings = useAudioSettings();
+  const audioEngineState = useAudioEngineState();
   const [commandPaletteOpen, setCommandPaletteOpen] = useState(false);
   const [onboardingOpen, setOnboardingOpen] = useState(false);
   const [canvasSize, setCanvasSize] = useState({ width: 1600, height: 1000 });
@@ -622,12 +651,13 @@ export function EditorApp({
   }, []);
 
   useEffect(() => {
-    const query = window.matchMedia(SIDE_BY_SIDE_PANELS_QUERY);
-    const sync = () => setSideBySidePanels(query.matches);
+    const query = window.matchMedia(MOBILE_LAYOUT_QUERY);
+    const sync = () => setIsMobileLayout(query.matches);
     sync();
     query.addEventListener("change", sync);
     return () => query.removeEventListener("change", sync);
   }, []);
+
   const backgroundInputRef = useRef<HTMLInputElement | null>(null);
   const tokenInputRef = useRef<HTMLInputElement | null>(null);
   const variantInputRef = useRef<HTMLInputElement | null>(null);
@@ -637,6 +667,8 @@ export function EditorApp({
   const libraryVariantTargetRef = useRef<string | null>(null);
   const objectInputRef = useRef<HTMLInputElement | null>(null);
   const objectImageTargetRef = useRef<string | null>(null);
+  const audioInputRef = useRef<HTMLInputElement | null>(null);
+  const audioImportKindRef = useRef<AudioTrackKind>("music");
   const importInputRef = useRef<HTMLInputElement | null>(null);
   const appRef = useRef<HTMLDivElement | null>(null);
   const liveChannelRef = useRef<BroadcastChannel | null>(null);
@@ -1166,6 +1198,30 @@ export function EditorApp({
     queueLiveStateForCommit();
   }, [hydrated, queueLiveStateForCommit, tabletop]);
 
+  useEffect(() => {
+    if (!hydrated) {
+      return;
+    }
+
+    const track =
+      tabletop.audio.trackId === null
+        ? null
+        : (tabletop.audioLibrary.find(
+            (item) => item.id === tabletop.audio.trackId,
+          ) ?? null);
+
+    const rotating =
+      tabletop.audio.trackId !== null &&
+      tabletop.audio.playlist.length > 1 &&
+      tabletop.audio.playlist.includes(tabletop.audio.trackId);
+
+    void setSoundtrack(track, tabletop.audio.volume, {
+      forceNoLoop: rotating,
+    });
+  }, [hydrated, tabletop.audio, tabletop.audioLibrary]);
+
+  useEffect(() => shutdownAudioEngine, []);
+
   const commitDocument = useCallback(
     (
       next: TabletopDocument,
@@ -1566,8 +1622,12 @@ export function EditorApp({
         (item) => item.id === selectedObject.libraryId,
       ) ?? null)
     : null;
-  const railIsSplit = Boolean((selectedObject || selectedToken) && panel);
-  const railSplitsIntoColumns = railIsSplit && sideBySidePanels;
+
+  const returnToMobilePanTool = useCallback(() => {
+    if (isMobileLayout) {
+      setTool((current) => (current === "select" ? "pan" : current));
+    }
+  }, [isMobileLayout]);
 
   const duplicateSelectedToken = useCallback(() => {
     const selected = tabletopRef.current.tokens.find(
@@ -1615,7 +1675,8 @@ export function EditorApp({
       tokens: document.tokens.filter((token) => token.id !== selectedTokenId),
     }));
     setSelectedTokenId(null);
-  }, [applyChange, selectedTokenId]);
+    returnToMobilePanTool();
+  }, [applyChange, selectedTokenId, returnToMobilePanTool]);
 
   const duplicateSelectedObject = useCallback(() => {
     const selected = tabletopRef.current.objects.find(
@@ -1654,7 +1715,8 @@ export function EditorApp({
       ),
     }));
     setSelectedObjectId(null);
-  }, [applyChange, selectedObjectId]);
+    returnToMobilePanTool();
+  }, [applyChange, selectedObjectId, returnToMobilePanTool]);
 
   const moveSelectedEntity = useCallback(
     (
@@ -1970,71 +2032,6 @@ export function EditorApp({
     [applyChange, showToast],
   );
 
-  const saveSelectedTokenToLibrary = useCallback(() => {
-    const token = tabletopRef.current.tokens.find(
-      (item) => item.id === selectedTokenId,
-    );
-    if (!token) {
-      return;
-    }
-
-    const existing = token.libraryId
-      ? tabletopRef.current.tokenLibrary.find(
-          (item) => item.id === token.libraryId,
-        )
-      : null;
-    const item = libraryItemFromToken(token, existing?.id);
-
-    applyChange((document) => ({
-      ...document,
-      tokenLibrary: existing
-        ? document.tokenLibrary.map((entry) =>
-            entry.id === existing.id ? item : entry,
-          )
-        : [...document.tokenLibrary, item],
-      tokens: document.tokens.map((entry) =>
-        entry.id === token.id ? { ...entry, libraryId: item.id } : entry,
-      ),
-    }));
-    setSelectedLibraryId(item.id);
-    showToast(
-      existing
-        ? "Token salvo na biblioteca."
-        : "Token adicionado à biblioteca.",
-      "success",
-    );
-  }, [applyChange, selectedTokenId, showToast]);
-
-  const stashSelectedToken = useCallback(() => {
-    const token = tabletopRef.current.tokens.find(
-      (item) => item.id === selectedTokenId,
-    );
-    if (!token) {
-      return;
-    }
-
-    const existing = token.libraryId
-      ? tabletopRef.current.tokenLibrary.find(
-          (item) => item.id === token.libraryId,
-        )
-      : null;
-    const item = libraryItemFromToken(token, existing?.id);
-
-    applyChange((document) => ({
-      ...document,
-      tokenLibrary: existing
-        ? document.tokenLibrary.map((entry) =>
-            entry.id === existing.id ? item : entry,
-          )
-        : [...document.tokenLibrary, item],
-      tokens: document.tokens.filter((entry) => entry.id !== token.id),
-    }));
-    setSelectedTokenId(null);
-    setSelectedLibraryId(item.id);
-    setPanel("library");
-    showToast("Token guardado e retirado da cena.", "success");
-  }, [applyChange, selectedTokenId, showToast]);
-
   const deleteLibraryToken = useCallback(
     (itemId: string) => {
       const item = tabletopRef.current.tokenLibrary.find(
@@ -2176,6 +2173,262 @@ export function EditorApp({
     },
     [applyChange, showToast],
   );
+
+  const patchSceneAudio = useCallback(
+    (patch: Partial<SceneAudio>) => {
+      applyChange(
+        (document) => ({
+          ...document,
+          audio: { ...document.audio, ...patch },
+        }),
+        false,
+      );
+    },
+    [applyChange],
+  );
+
+  useEffect(() => {
+    setSoundtrackEndedListener(() => {
+      const audio = tabletopRef.current.audio;
+      if (
+        audio.trackId === null ||
+        audio.playlist.length < 2 ||
+        !audio.playlist.includes(audio.trackId)
+      ) {
+        return;
+      }
+
+      const next = pickNextPlaylistTrack(
+        audio.playlist,
+        audio.trackId,
+        audio.shuffle,
+      );
+      if (next !== null) {
+        patchSceneAudio({ trackId: next });
+      }
+    });
+    return () => setSoundtrackEndedListener(null);
+  }, [patchSceneAudio]);
+
+  const addToScenePlaylist = useCallback(
+    (itemId: string) => {
+      const current = tabletopRef.current.audio;
+      if (current.playlist.includes(itemId)) return;
+      patchSceneAudio({
+        playlist: [...current.playlist, itemId],
+        trackId: current.trackId ?? itemId,
+      });
+    },
+    [patchSceneAudio],
+  );
+
+  const removeFromScenePlaylist = useCallback(
+    (itemId: string) => {
+      const current = tabletopRef.current.audio;
+      patchSceneAudio({
+        playlist: current.playlist.filter((id) => id !== itemId),
+      });
+    },
+    [patchSceneAudio],
+  );
+
+  const reorderScenePlaylist = useCallback(
+    (itemId: string, direction: "up" | "down") => {
+      const current = tabletopRef.current.audio;
+      const index = current.playlist.indexOf(itemId);
+      if (index < 0) return;
+      const swapWith = direction === "up" ? index - 1 : index + 1;
+      if (swapWith < 0 || swapWith >= current.playlist.length) return;
+      const next = [...current.playlist];
+      [next[index], next[swapWith]] = [next[swapWith], next[index]];
+      patchSceneAudio({ playlist: next });
+    },
+    [patchSceneAudio],
+  );
+
+  const toggleScenePlaylistShuffle = useCallback(() => {
+    const current = tabletopRef.current.audio;
+    patchSceneAudio({ shuffle: !current.shuffle });
+  }, [patchSceneAudio]);
+
+  const playScenePlaylist = useCallback(() => {
+    const current = tabletopRef.current.audio;
+    if (current.playlist.length === 0) return;
+    patchSceneAudio({ trackId: current.playlist[0] });
+  }, [patchSceneAudio]);
+
+  const patchAudioItem = useCallback(
+    (itemId: string, patch: Partial<AudioLibraryItem>) => {
+      applyChange(
+        (document) => ({
+          ...document,
+          audioLibrary: document.audioLibrary.map((item) =>
+            item.id === itemId ? { ...item, ...patch } : item,
+          ),
+        }),
+        false,
+      );
+    },
+    [applyChange],
+  );
+
+  const addAudioItems = useCallback(
+    (items: AudioLibraryItem[]) => {
+      if (items.length === 0) return;
+      applyChange(
+        (document) => ({
+          ...document,
+          audioLibrary: [...document.audioLibrary, ...items],
+        }),
+        false,
+      );
+    },
+    [applyChange],
+  );
+
+  const importAudioFiles = useCallback((kind: AudioTrackKind) => {
+    audioImportKindRef.current = kind;
+    audioInputRef.current?.click();
+  }, []);
+
+  const handleAudioFiles = useCallback(
+    async (files: File[]) => {
+      const kind = audioImportKindRef.current;
+      const created: AudioLibraryItem[] = [];
+      let failures = 0;
+
+      for (const [index, file] of files.entries()) {
+        try {
+          created.push(
+            await createAudioItemFromFile(
+              file,
+              kind,
+              `Áudio ${tabletopRef.current.audioLibrary.length + index + 1}`,
+            ),
+          );
+        } catch (error) {
+          failures += 1;
+          if (files.length === 1) {
+            showToast(
+              error instanceof Error
+                ? error.message
+                : "Não foi possível ler o arquivo de áudio.",
+              "error",
+            );
+          }
+        }
+      }
+
+      addAudioItems(created);
+
+      if (created.length > 0) {
+        showToast(
+          created.length === 1
+            ? `“${created[0].name}” adicionado.`
+            : `${created.length} faixas adicionadas.`,
+          "success",
+        );
+      }
+      if (failures > 0 && files.length > 1) {
+        showToast(
+          `${failures} ${failures === 1 ? "arquivo foi ignorado" : "arquivos foram ignorados"}.`,
+          "warning",
+        );
+      }
+    },
+    [addAudioItems, showToast],
+  );
+
+  const addAudioUrl = useCallback(
+    (url: string, kind: AudioTrackKind) => {
+      try {
+        const item = createAudioItemFromUrl(
+          url,
+          kind,
+          `Áudio ${tabletopRef.current.audioLibrary.length + 1}`,
+        );
+        addAudioItems([item]);
+        showToast(`“${item.name}” adicionado.`, "success");
+      } catch (error) {
+        showToast(
+          error instanceof Error
+            ? error.message
+            : "Não foi possível adicionar o endereço.",
+          "error",
+        );
+      }
+    },
+    [addAudioItems, showToast],
+  );
+
+  const deleteAudioItem = useCallback(
+    (itemId: string) => {
+      const item = tabletopRef.current.audioLibrary.find(
+        (entry) => entry.id === itemId,
+      );
+      if (!item) return;
+
+      const usedIn = tabletopRef.current.scenes.filter(
+        (scene) => scene.audio.trackId === itemId,
+      ).length;
+
+      setConfirmation({
+        title: "Excluir faixa de áudio",
+        description:
+          usedIn > 0
+            ? `“${item.name}” será removida e ${usedIn} ${usedIn === 1 ? "cena ficará" : "cenas ficarão"} sem trilha.`
+            : `“${item.name}” será removida da biblioteca.`,
+        actionLabel: "Excluir faixa",
+        action: () => {
+          stopEffect(itemId);
+          const stripReference = (audio: SceneAudio): SceneAudio =>
+            audio.trackId === itemId || audio.playlist.includes(itemId)
+              ? {
+                  ...audio,
+                  trackId: audio.trackId === itemId ? null : audio.trackId,
+                  playlist: audio.playlist.filter((id) => id !== itemId),
+                }
+              : audio;
+
+          applyChange(
+            (document) => ({
+              ...document,
+              audioLibrary: document.audioLibrary.filter(
+                (entry) => entry.id !== itemId,
+              ),
+              audio: stripReference(document.audio),
+              scenes: document.scenes.map((scene) => ({
+                ...scene,
+                audio: stripReference(scene.audio),
+              })),
+            }),
+            false,
+          );
+
+          if (item.blobId !== null) {
+            void deleteAudioBlob(item.blobId);
+          }
+          showToast("Faixa excluída.");
+        },
+      });
+    },
+    [applyChange, showToast],
+  );
+
+  const triggerAudioEffect = useCallback((itemId: string) => {
+    const item = tabletopRef.current.audioLibrary.find(
+      (entry) => entry.id === itemId,
+    );
+    if (item) void playEffect(item);
+  }, []);
+
+  const togglePlaybackAudio = useCallback(() => {
+    if (audioEngineState.soundtrackPlaying) {
+      pauseSoundtrack();
+    } else {
+      void resumeSoundtrack();
+    }
+  }, [audioEngineState.soundtrackPlaying]);
 
   const patchBackground = useCallback(
     (patch: Partial<TabletopDocument["background"]>, recordHistory = true) => {
@@ -2338,6 +2591,8 @@ export function EditorApp({
           },
           true,
         );
+        setSelectedTokenId(null);
+        setSelectedObjectId(null);
         setPanel("background");
         setFitRequest((value) => value + 1);
         showToast("Fundo atualizado.", "success");
@@ -2755,7 +3010,7 @@ export function EditorApp({
         setMultiObjectIds([]);
         setPanel(null);
         setMoreOpen(false);
-        setTool("select");
+        setTool(isMobileLayout ? "pan" : "select");
         return;
       }
 
@@ -2774,6 +3029,15 @@ export function EditorApp({
       if (shortcut === "g") {
         event.preventDefault();
         patchGrid({ visible: !tabletopRef.current.grid.visible }, true);
+        return;
+      }
+      if (shortcut === "s") {
+        event.preventDefault();
+        if (panel !== "audio") {
+          setSelectedTokenId(null);
+          setSelectedObjectId(null);
+        }
+        setPanel((current) => (current === "audio" ? null : "audio"));
         return;
       }
       if (shortcut === "d" && selectedTokenId) {
@@ -2828,8 +3092,10 @@ export function EditorApp({
     duplicateSelectedObject,
     duplicateSelectedToken,
     exportTabletop,
+    isMobileLayout,
     multiObjectIds,
     multiTokenIds,
+    panel,
     patchGrid,
     patchObject,
     patchToken,
@@ -3182,11 +3448,12 @@ export function EditorApp({
           spacePanning={spacePanning}
           panel={panel}
           playerMonitorOpen={playerMonitorOpen}
-          gridVisible={tabletop.grid.visible}
           onSelectTool={selectTool}
           onTogglePanel={(p) => {
             setPanel((current) => (current === p ? null : p));
             if (p !== null) {
+              setSelectedTokenId(null);
+              setSelectedObjectId(null);
               setTool("select");
               if (p === "library") {
                 setSelectedLibraryId(
@@ -3201,11 +3468,6 @@ export function EditorApp({
           }}
           onTogglePlayerMonitor={() => setPlayerMonitorOpen((open) => !open)}
           onOpenPlayerView={openPlayerView}
-          onToggleGrid={() =>
-            patchGrid({ visible: !tabletop.grid.visible }, true)
-          }
-          onOpenCommandPalette={() => setCommandPaletteOpen(true)}
-          onOpenOnboarding={() => setOnboardingOpen(true)}
         />
 
         <section
@@ -3225,6 +3487,20 @@ export function EditorApp({
             onDelete={deleteScene}
             onDuplicate={duplicateActiveScene}
             onAdd={addScene}
+            nowPlaying={
+              tabletop.audio.trackId === null
+                ? null
+                : (() => {
+                    const track = tabletop.audioLibrary.find(
+                      (item) => item.id === tabletop.audio.trackId,
+                    );
+                    return track === undefined
+                      ? null
+                      : { name: track.name, playing: audioEngineState.soundtrackPlaying };
+                  })()
+            }
+            onTogglePlayback={togglePlaybackAudio}
+            onOpenAudioPanel={() => setPanel("audio")}
           />
 
           <TabletopStage
@@ -3232,6 +3508,7 @@ export function EditorApp({
             animationFps={performanceMode ? 24 : 60}
             performanceMode={performanceMode}
             tool={effectiveTool}
+            tapSelectsWhilePanning={isMobileLayout}
             brushSize={brushSize}
             fogShape={fogShape}
             drawColor={drawColor}
@@ -3252,18 +3529,26 @@ export function EditorApp({
               setSelectedTokenId(tokenId);
               if (tokenId) {
                 setSelectedObjectId(null);
+                setPanel(null);
+                if (isMobileLayout) setTool("select");
                 if (!multiTokenIds.includes(tokenId)) {
                   clearMultiSelection();
                 }
+              } else {
+                returnToMobilePanTool();
               }
             }}
             onSelectObject={(objectId) => {
               setSelectedObjectId(objectId);
               if (objectId) {
                 setSelectedTokenId(null);
+                setPanel(null);
+                if (isMobileLayout) setTool("select");
                 if (!multiObjectIds.includes(objectId)) {
                   clearMultiSelection();
                 }
+              } else {
+                returnToMobilePanTool();
               }
             }}
             onAddToken={addToken}
@@ -3579,12 +3864,7 @@ export function EditorApp({
         </section>
 
         {selectedObject || selectedToken || panel ? (
-          <div
-            className={`editor-right-rail${railIsSplit ? " is-split" : ""}${
-              railSplitsIntoColumns ? " is-split-columns" : ""
-            }`}
-            style={{ "--dock-size": `${dockPercent}%` } as CSSProperties}
-          >
+          <div className="editor-right-rail">
             <div
               className="editor-rail-resizer"
               role="separator"
@@ -3612,9 +3892,7 @@ export function EditorApp({
                   return;
                 const shell = appRef.current?.getBoundingClientRect();
                 if (!shell) return;
-                const next = railSplitsIntoColumns
-                  ? (shell.right - event.clientX - 10) / 2
-                  : shell.right - event.clientX;
+                const next = shell.right - event.clientX;
                 setRailWidth(
                   clamp(Math.round(next), MIN_RAIL_WIDTH, MAX_RAIL_WIDTH),
                 );
@@ -3632,7 +3910,10 @@ export function EditorApp({
                   tabletop={tabletop}
                   object={selectedObject}
                   definition={selectedObjectDefinition}
-                  onClose={() => setSelectedObjectId(null)}
+                  onClose={() => {
+                    setSelectedObjectId(null);
+                    returnToMobilePanTool();
+                  }}
                   onPatch={patchObject}
                   onChooseImage={() => {
                     objectImageTargetRef.current = selectedObject.libraryId;
@@ -3650,14 +3931,15 @@ export function EditorApp({
                 <TokenInspector
                   tabletop={tabletop}
                   selectedToken={selectedToken}
-                  onClose={() => setSelectedTokenId(null)}
+                  onClose={() => {
+                    setSelectedTokenId(null);
+                    returnToMobilePanTool();
+                  }}
                   onPatchToken={patchToken}
                   onDuplicateToken={duplicateSelectedToken}
                   onMoveTokenBackward={() => moveSelectedToken("backward")}
                   onMoveTokenForward={() => moveSelectedToken("forward")}
                   onDeleteToken={deleteSelectedToken}
-                  onSaveToken={saveSelectedTokenToLibrary}
-                  onStashToken={stashSelectedToken}
                   onChooseTokenImage={() => tokenInputRef.current?.click()}
                   onAddTokenVariant={() => variantInputRef.current?.click()}
                   onRemoveTokenVariant={(index) => {
@@ -3684,46 +3966,6 @@ export function EditorApp({
                     }
                   }}
                 />
-              </div>
-            ) : null}
-
-            {railIsSplit ? (
-              <div
-                className="editor-dock-resizer"
-                role="separator"
-                aria-label="Redimensionar dock"
-                aria-orientation={
-                  railSplitsIntoColumns ? "vertical" : "horizontal"
-                }
-                aria-valuemin={25}
-                aria-valuemax={75}
-                aria-valuenow={dockPercent}
-                tabIndex={0}
-                onKeyDown={(event) => {
-                  if (event.key === "ArrowUp" || event.key === "ArrowLeft")
-                    setDockPercent((value) => Math.min(75, value + 5));
-                  if (event.key === "ArrowDown" || event.key === "ArrowRight")
-                    setDockPercent((value) => Math.max(25, value - 5));
-                }}
-                onPointerDown={(event) => {
-                  event.currentTarget.setPointerCapture(event.pointerId);
-                }}
-                onPointerMove={(event) => {
-                  if (!event.currentTarget.hasPointerCapture(event.pointerId))
-                    return;
-                  const bounds =
-                    event.currentTarget.parentElement?.getBoundingClientRect();
-                  if (!bounds) return;
-                  const next = railSplitsIntoColumns
-                    ? ((bounds.right - event.clientX) / bounds.width) * 100
-                    : ((bounds.bottom - event.clientY) / bounds.height) * 100;
-                  setDockPercent(clamp(Math.round(next), 25, 75));
-                }}
-                onPointerUp={(event) =>
-                  event.currentTarget.releasePointerCapture(event.pointerId)
-                }
-              >
-                <span />
               </div>
             ) : null}
 
@@ -3805,7 +4047,46 @@ export function EditorApp({
                     onFocusToken={(tokenId) => {
                       setSelectedTokenId(tokenId);
                       setSelectedObjectId(null);
+                      setPanel(null);
+                      if (isMobileLayout) setTool("select");
                     }}
+                  />
+                ) : panel === "audio" ? (
+                  <AudioPanel
+                    library={tabletop.audioLibrary}
+                    sceneAudio={tabletop.audio}
+                    sceneName={
+                      tabletop.scenes.find(
+                        (scene) => scene.id === tabletop.activeSceneId,
+                      )?.name ?? "cena atual"
+                    }
+                    engine={audioEngineState}
+                    masterVolume={audioSettings.volume}
+                    muted={audioSettings.muted}
+                    crossfadeMs={audioSettings.crossfadeMs}
+                    duckingEnabled={audioSettings.duckingEnabled}
+                    onClose={() => setPanel(null)}
+                    onSetMasterVolume={audioSettings.setVolume}
+                    onToggleMuted={audioSettings.toggleMuted}
+                    onSetCrossfadeMs={audioSettings.setCrossfadeMs}
+                    onToggleDucking={() =>
+                      audioSettings.setDucking(!audioSettings.duckingEnabled)
+                    }
+                    onImportFiles={importAudioFiles}
+                    onAddUrl={addAudioUrl}
+                    onPatchItem={patchAudioItem}
+                    onDeleteItem={deleteAudioItem}
+                    onPatchSceneAudio={patchSceneAudio}
+                    onSeekSoundtrack={seekSoundtrack}
+                    onTogglePlayback={togglePlaybackAudio}
+                    onPlayEffect={triggerAudioEffect}
+                    onStopEffect={stopEffect}
+                    onResumeBlocked={() => void resumeBlockedAudio()}
+                    onAddToPlaylist={addToScenePlaylist}
+                    onRemoveFromPlaylist={removeFromScenePlaylist}
+                    onReorderPlaylist={reorderScenePlaylist}
+                    onToggleShuffle={toggleScenePlaylistShuffle}
+                    onPlayPlaylist={playScenePlaylist}
                   />
                 ) : panel === "layers" ? (
                   <LayersPanel
@@ -3820,6 +4101,8 @@ export function EditorApp({
                         setSelectedObjectId(id);
                         setSelectedTokenId(null);
                       }
+                      setPanel(null);
+                      if (isMobileLayout) setTool("select");
                     }}
                     onPatch={(kind, id, patch) => {
                       if (kind === "token") patchToken(id, patch, true);
@@ -3849,6 +4132,21 @@ export function EditorApp({
         />
       ) : null}
 
+      <input
+        ref={audioInputRef}
+        className="visually-hidden"
+        type="file"
+        multiple
+        aria-label="Selecionar arquivos de áudio"
+        accept={AUDIO_FILE_ACCEPT}
+        onChange={(event: ChangeEvent<HTMLInputElement>) => {
+          const files = [...(event.target.files ?? [])];
+          event.target.value = "";
+          if (files.length > 0) {
+            void handleAudioFiles(files);
+          }
+        }}
+      />
       <input
         ref={backgroundInputRef}
         className="visually-hidden"
@@ -4081,6 +4379,8 @@ export function EditorApp({
         onClose={() => setCommandPaletteOpen(false)}
         onSelectTool={(t) => selectTool(t)}
         onTogglePanel={(p) => {
+          setSelectedTokenId(null);
+          setSelectedObjectId(null);
           setPanel(p);
           setTool("select");
         }}
@@ -4095,6 +4395,8 @@ export function EditorApp({
         onTogglePlayerView={openPlayerView}
         onToggleMonitor={() => setPlayerMonitorOpen((o) => !o)}
         onOpenOnboarding={() => setOnboardingOpen(true)}
+        sfxItems={tabletop.audioLibrary.filter((item) => item.kind === "sfx")}
+        onTriggerEffect={triggerAudioEffect}
       />
 
       <OnboardingOverlay
