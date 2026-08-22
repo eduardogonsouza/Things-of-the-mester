@@ -55,6 +55,7 @@ import {
   FocusIcon,
   FolderOpenIcon,
   GridIcon,
+  LoaderIcon,
   LogoMark,
   MinusIcon,
   MeasureAreaIcon,
@@ -91,6 +92,8 @@ import {
   resumeBackgroundWork,
   suspendBackgroundWork,
 } from "./sync/interactionGate";
+import { createRemoteLiveChannel } from "./sync/realtimeLiveChannel";
+import { getSupabaseClient } from "./auth/supabaseClient";
 import {
   clamp,
   createBlankScene,
@@ -179,6 +182,7 @@ import {
   type LiveOverlayMessage,
   type LivePlayerStatusMessage,
   type LiveStateMessage,
+  type LiveSyncChannel,
   type LiveSyncMessage,
   type LiveTokenMoveMessage,
   type LiveViewportMessage,
@@ -558,12 +562,14 @@ export interface EditorAppProps {
   store?: TabletopStore;
   topbarNavigation?: ReactNode;
   topbarStatus?: ReactNode;
+  remoteTabletopId?: string;
 }
 
 export function EditorApp({
   store = localTabletopStore,
   topbarNavigation,
   topbarStatus,
+  remoteTabletopId,
 }: EditorAppProps = {}) {
   const initialDocument = useMemo(() => createInitialDocument(), []);
   const [tabletop, setTabletop] = useState<TabletopDocument>(initialDocument);
@@ -671,7 +677,7 @@ export function EditorApp({
   const audioImportKindRef = useRef<AudioTrackKind>("music");
   const importInputRef = useRef<HTMLInputElement | null>(null);
   const appRef = useRef<HTMLDivElement | null>(null);
-  const liveChannelRef = useRef<BroadcastChannel | null>(null);
+  const liveChannelRef = useRef<LiveSyncChannel | null>(null);
   const playerLastSeenRef = useRef(0);
   const liveStateTimerRef = useRef<number | null>(null);
   const liveStateSentAtRef = useRef(0);
@@ -744,7 +750,11 @@ export function EditorApp({
 
   useEffect(() => {
     editorActiveRef.current = true;
-    const channel = createLiveSyncChannel();
+    const supabase = remoteTabletopId ? getSupabaseClient() : null;
+    const channel =
+      remoteTabletopId && supabase
+        ? createRemoteLiveChannel(supabase, remoteTabletopId)
+        : createLiveSyncChannel();
     liveChannelRef.current = channel;
 
     if (channel) {
@@ -830,7 +840,7 @@ export function EditorApp({
       }
       liveChannelRef.current = null;
     };
-  }, []);
+  }, [remoteTabletopId]);
 
   const queueLiveState = useCallback(() => {
     if (
@@ -3190,6 +3200,7 @@ export function EditorApp({
         menusCollapsed ? " menus-collapsed" : ""
       }`}
       style={{ "--inspector-width": `${railWidth}px` } as CSSProperties}
+      inert={!hydrated}
       onDragOver={(event) => {
         event.preventDefault();
         event.dataTransfer.dropEffect = "copy";
@@ -3235,6 +3246,13 @@ export function EditorApp({
         }
       }}
     >
+      {!hydrated ? (
+        <div className="editor-loading-overlay" role="status" aria-live="polite">
+          <LoaderIcon className="animate-spin" size={26} />
+          <span>Carregando mesa…</span>
+        </div>
+      ) : null}
+
       <header className="topbar">
         {topbarNavigation ? (
           <nav className="topbar-navigation" aria-label="Navegação da mesa">

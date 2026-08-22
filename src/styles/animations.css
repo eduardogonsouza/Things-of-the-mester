@@ -1,3 +1,13 @@
+@keyframes spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+.animate-spin {
+  animation: spin 0.8s linear infinite;
+}
+
 @keyframes arcaneGlowPulse {
   0%, 100% {
     box-shadow: 0 0 15px rgba(123, 139, 255, 0.2), inset 0 0 10px rgba(123, 139, 255, 0.05);

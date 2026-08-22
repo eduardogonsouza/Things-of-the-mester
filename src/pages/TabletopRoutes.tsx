@@ -21,22 +21,25 @@ function TabletopSurface({
   forcePlayerView = false,
   topbarNavigation,
   topbarStatus,
+  remoteTabletopId,
 }: {
   store: TabletopStore;
   forcePlayerView?: boolean;
   topbarNavigation?: ReactNode;
   topbarStatus?: ReactNode;
+  remoteTabletopId?: string;
 }) {
   const [searchParams] = useSearchParams();
   const playerView = forcePlayerView || searchParams.get("view") === "players";
 
   return playerView ? (
-    <PlayerView store={store} />
+    <PlayerView store={store} remoteTabletopId={remoteTabletopId} />
   ) : (
     <EditorApp
       store={store}
       topbarNavigation={topbarNavigation}
       topbarStatus={topbarStatus}
+      remoteTabletopId={remoteTabletopId}
     />
   );
 }
@@ -106,6 +109,7 @@ export function RemoteTabletopPage({
     <TabletopSurface
       store={store}
       forcePlayerView={playerView}
+      remoteTabletopId={id}
       topbarStatus={<SyncIndicator tabletopId={id} />}
       topbarNavigation={
         <>

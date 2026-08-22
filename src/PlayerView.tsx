@@ -15,9 +15,12 @@ import {
   type LivePlayerPointerMessage,
   type LivePlayerStatusMessage,
   type LiveReadyMessage,
+  type LiveSyncChannel,
   type LiveTokenMoveMessage,
   type LiveViewportMessage,
 } from "./liveSync";
+import { getSupabaseClient } from "./auth/supabaseClient";
+import { createRemoteLiveChannel } from "./sync/realtimeLiveChannel";
 import {
   normalizeImportedDocument,
   type DrawStroke,
@@ -228,13 +231,16 @@ function withinWorld(
 }
 
 export interface PlayerViewProps {
-
-store?: TabletopStore;
+  store?: TabletopStore;
+  remoteTabletopId?: string;
 }
 
-export function PlayerView({ store = localTabletopStore }: PlayerViewProps = {}) {
+export function PlayerView({
+  store = localTabletopStore,
+  remoteTabletopId,
+}: PlayerViewProps = {}) {
   const viewRef = useRef<HTMLDivElement | null>(null);
-  const channelRef = useRef<BroadcastChannel | null>(null);
+  const channelRef = useRef<LiveSyncChannel | null>(null);
   const pointerFrameRef = useRef<number | null>(null);
   const pendingPointerRef = useRef<Point | null>(null);
   const [tabletop, setTabletop] = useState<TabletopDocument | null>(null);
@@ -501,7 +507,11 @@ export function PlayerView({ store = localTabletopStore }: PlayerViewProps = {})
   useEffect(() => {
     let active = true;
     let polling = false;
-    const channel = createLiveSyncChannel();
+    const supabase = remoteTabletopId ? getSupabaseClient() : null;
+    const channel =
+      remoteTabletopId && supabase
+        ? createRemoteLiveChannel(supabase, remoteTabletopId)
+        : createLiveSyncChannel();
     channelRef.current = channel;
 
     const postPlayerStatus = (connected: boolean) => {
@@ -634,7 +644,7 @@ export function PlayerView({ store = localTabletopStore }: PlayerViewProps = {})
       }
       channelRef.current = null;
     };
-  }, [store, pushDiceRoll]);
+  }, [store, pushDiceRoll, remoteTabletopId]);
 
   useEffect(() => {
     const channel = channelRef.current;

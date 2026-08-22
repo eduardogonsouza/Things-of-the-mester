@@ -91,7 +91,13 @@ export type LiveSyncMessage =
   | LivePlayerPointerMessage
   | LiveDiceRollMessage;
 
-export function createLiveSyncChannel(): BroadcastChannel | null {
+export interface LiveSyncChannel {
+  postMessage(message: unknown): void;
+  onmessage: ((event: MessageEvent) => void) | null;
+  close(): void;
+}
+
+export function createLiveSyncChannel(): LiveSyncChannel | null {
   if (typeof globalThis.BroadcastChannel !== "function") {
     return null;
   }
