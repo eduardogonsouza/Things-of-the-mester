@@ -27,9 +27,13 @@ import {
 } from "react";
 import {
   clamp,
+  computeDoorFogBounds,
   createId,
   getTabletopStackEntries,
   snapValue,
+  type AreaTemplate,
+  type AreaTemplateShape,
+  type DoorMarker,
   type DrawStroke,
   type FogStroke,
   type FogShape,
@@ -39,6 +43,7 @@ import {
   type TokenEntity,
   type Tool,
 } from "../model";
+import { RPG_CONDITIONS, type ConditionDef } from "./ConditionBadges";
 import { isGifImageSource } from "../files";
 import { useLoadedImage } from "../useLoadedImage";
 import { useRenderableImage } from "../useRenderableImage";
@@ -64,6 +69,16 @@ const interactionCssEnabled = queryFlag("interactionCss", true);
 const VIEWPORT_SETTLE_MS = 320;
 const ENTITY_CULLING_THRESHOLD = 300;
 const FOG_MASK_MAX_PIXELS = 8000000;
+const EXPLORED_MEMORY_ALPHA = 0.58;
+const EDITOR_DARKNESS_RELIEF = 0.6;
+const MAX_TOKEN_CONDITION_ICONS = 5;
+const TEMPLATE_FILL_ALPHA = 0.22;
+const TEMPLATE_CLICK_TOLERANCE = 6;
+const DOOR_HIT_TOLERANCE = 16;
+const DOOR_LINE_WIDTH = 7;
+const DOOR_HANDLE_RADIUS = 12;
+const DOOR_CLOSED_COLOR = "#a8724a";
+const DOOR_OPEN_COLOR = "#6dd39d";
 export interface Viewport {
   x: number;
   y: number;
@@ -93,6 +108,7 @@ interface TabletopStageProps {
   fitRequest: number;
   fitMode?: "contain" | "cover";
   fogShape?: FogShape;
+  templateShape?: AreaTemplateShape;
   onViewportChange: (viewport: Viewport) => void;
   onPreviewViewport?: (viewport: Viewport) => void;
   onSelectToken: (tokenId: string | null) => void;
@@ -113,6 +129,12 @@ interface TabletopStageProps {
   ) => void;
   onAddFogStroke: (stroke: FogStroke) => void;
   onAddDrawStroke: (stroke: DrawStroke) => void;
+  onAddAreaTemplate?: (template: AreaTemplate) => void;
+  onRemoveAreaTemplate?: (templateId: string) => void;
+  onMoveAreaTemplate?: (templateId: string, points: Point[]) => void;
+  onAddDoor?: (door: DoorMarker) => void;
+  onMoveDoor?: (doorId: string, points: Point[]) => void;
+  onToggleDoor?: (doorId: string) => void;
   onMeasurementChange?: (measurement: LiveMeasurementOverlay | null) => void;
   onFogPreviewChange?: (stroke: FogStroke | null) => void;
   onDrawPreviewChange?: (stroke: DrawStroke | null) => void;
@@ -213,6 +235,7 @@ const OBJECT_TRANSFORMER_ANCHORS = [
   "bottom-right",
 ];
 const TRANSFORMER_BORDER_DASH = [5, 4];
+const TEMPLATE_PREVIEW_DASH = [10, 6];
 const EMPTY_POINTS: number[] = [];
 const constrainTokenTransformerBox: NonNullable<
   Konva.TransformerConfig["boundBoxFunc"]
@@ -263,17 +286,21 @@ function useAbandonedDragRecovery(
   homeLayerRef: RefObject<Konva.Layer | null>,
   homeZIndexRef: RefObject<number>,
   onInteractionEnd: () => void,
+  onAbandon?: () => void,
 ): void {
   const onInteractionEndRef = useRef(onInteractionEnd);
+  const onAbandonRef = useRef(onAbandon);
   useEffect(() => {
     onInteractionEndRef.current = onInteractionEnd;
-  }, [onInteractionEnd]);
+    onAbandonRef.current = onAbandon;
+  }, [onAbandon, onInteractionEnd]);
   useEffect(() => {
     const abandonDrag = () => {
       if (!draggingRef.current) {
         return;
       }
       draggingRef.current = false;
+      onAbandonRef.current?.();
       groupRef.current?.stopDrag();
       restoreEntityHome(
         groupRef.current,
@@ -412,6 +439,290 @@ function drawFogStroke(
   context.stroke();
   context.restore();
 }
+const CONDITION_BY_ID = new Map(
+  RPG_CONDITIONS.map((condition) => [condition.id, condition]),
+);
+function withAlpha(color: string, alpha: number): string {
+  const match = /^#([\da-f]{6})$/i.exec(color.trim());
+  if (!match) {
+    return color;
+  }
+  const value = Number.parseInt(match[1], 16);
+  return `rgba(${(value >> 16) & 255}, ${(value >> 8) & 255}, ${value & 255}, ${alpha})`;
+}
+function healthBarColor(ratio: number): string {
+  if (ratio > 0.5) return "#4ade80";
+  if (ratio > 0.25) return "#facc15";
+  return "#f87171";
+}
+function counterRotatedOffset(
+  worldOffsetX: number,
+  worldOffsetY: number,
+  rotationDegrees: number,
+): Point {
+  const radians = (-rotationDegrees * Math.PI) / 180;
+  const cos = Math.cos(radians);
+  const sin = Math.sin(radians);
+  return {
+    x: worldOffsetX * cos - worldOffsetY * sin,
+    y: worldOffsetX * sin + worldOffsetY * cos,
+  };
+}
+type TemplateFigure =
+  | { kind: "circle"; x: number; y: number; radius: number }
+  | { kind: "polygon"; points: number[] }
+  | {
+      kind: "rect";
+      x: number;
+      y: number;
+      width: number;
+      height: number;
+      offsetY: number;
+      rotation: number;
+    };
+function templateFigure(template: AreaTemplate): TemplateFigure {
+  const [start, end] = template.points;
+  const deltaX = end.x - start.x;
+  const deltaY = end.y - start.y;
+  const length = Math.hypot(deltaX, deltaY);
+
+  if (template.shape === "circle") {
+    return { kind: "circle", x: start.x, y: start.y, radius: Math.max(1, length) };
+  }
+  if (template.shape === "square") {
+    const side = Math.max(1, Math.max(Math.abs(deltaX), Math.abs(deltaY)));
+    return {
+      kind: "rect",
+      x: start.x + (deltaX < 0 ? -side : 0),
+      y: start.y + (deltaY < 0 ? -side : 0),
+      width: side,
+      height: side,
+      offsetY: 0,
+      rotation: 0,
+    };
+  }
+  if (template.shape === "line") {
+    return {
+      kind: "rect",
+      x: start.x,
+      y: start.y,
+      width: Math.max(1, length),
+      height: Math.max(1, template.size),
+      offsetY: Math.max(1, template.size) / 2,
+      rotation: (Math.atan2(deltaY, deltaX) * 180) / Math.PI,
+    };
+  }
+
+  const safeLength = Math.max(1, length);
+  const directionX = deltaX / safeLength;
+  const directionY = deltaY / safeLength;
+  const halfWidth = safeLength / 2;
+  const normalX = -directionY * halfWidth;
+  const normalY = directionX * halfWidth;
+  const tipX = start.x + directionX * safeLength;
+  const tipY = start.y + directionY * safeLength;
+  return {
+    kind: "polygon",
+    points: [
+      start.x,
+      start.y,
+      tipX + normalX,
+      tipY + normalY,
+      tipX - normalX,
+      tipY - normalY,
+    ],
+  };
+}
+function pointInPolygon(points: number[], point: Point): boolean {
+  let inside = false;
+  for (
+    let index = 0, previous = points.length / 2 - 1;
+    index < points.length / 2;
+    previous = index, index += 1
+  ) {
+    const currentX = points[index * 2];
+    const currentY = points[index * 2 + 1];
+    const previousX = points[previous * 2];
+    const previousY = points[previous * 2 + 1];
+    if (
+      currentY > point.y !== previousY > point.y &&
+      point.x <
+        ((previousX - currentX) * (point.y - currentY)) /
+          (previousY - currentY) +
+          currentX
+    ) {
+      inside = !inside;
+    }
+  }
+  return inside;
+}
+function pointInTemplate(template: AreaTemplate, point: Point): boolean {
+  const figure = templateFigure(template);
+  if (figure.kind === "circle") {
+    return Math.hypot(point.x - figure.x, point.y - figure.y) <= figure.radius;
+  }
+  if (figure.kind === "polygon") {
+    return pointInPolygon(figure.points, point);
+  }
+  const radians = (figure.rotation * Math.PI) / 180;
+  const cos = Math.cos(-radians);
+  const sin = Math.sin(-radians);
+  const deltaX = point.x - figure.x;
+  const deltaY = point.y - figure.y;
+  const localX = deltaX * cos - deltaY * sin;
+  const localY = deltaX * sin + deltaY * cos + figure.offsetY;
+  return (
+    localX >= 0 &&
+    localX <= figure.width &&
+    localY >= 0 &&
+    localY <= figure.height
+  );
+}
+function templateAtPoint(
+  templates: readonly AreaTemplate[],
+  point: Point,
+): AreaTemplate | null {
+  for (let index = templates.length - 1; index >= 0; index -= 1) {
+    if (pointInTemplate(templates[index], point)) {
+      return templates[index];
+    }
+  }
+  return null;
+}
+function TemplateShape({
+  template,
+  shapeRef,
+}: {
+  template: AreaTemplate;
+  shapeRef?: (node: Konva.Shape | null) => void;
+}) {
+  const figure = templateFigure(template);
+  const fill = withAlpha(template.color, TEMPLATE_FILL_ALPHA);
+  if (figure.kind === "circle") {
+    return (
+      <Circle
+        ref={shapeRef}
+        x={figure.x}
+        y={figure.y}
+        radius={figure.radius}
+        fill={fill}
+        stroke={template.color}
+        strokeWidth={2}
+        dash={TEMPLATE_PREVIEW_DASH}
+        perfectDrawEnabled={false}
+        listening={false}
+      />
+    );
+  }
+  if (figure.kind === "polygon") {
+    return (
+      <Line
+        ref={shapeRef}
+        points={figure.points}
+        closed
+        fill={fill}
+        stroke={template.color}
+        strokeWidth={2}
+        dash={TEMPLATE_PREVIEW_DASH}
+        perfectDrawEnabled={false}
+        listening={false}
+      />
+    );
+  }
+  return (
+    <Rect
+      ref={shapeRef}
+      x={figure.x}
+      y={figure.y}
+      width={figure.width}
+      height={figure.height}
+      offsetY={figure.offsetY}
+      rotation={figure.rotation}
+      fill={fill}
+      stroke={template.color}
+      strokeWidth={2}
+      dash={TEMPLATE_PREVIEW_DASH}
+      perfectDrawEnabled={false}
+      listening={false}
+    />
+  );
+}
+function distanceToSegment(point: Point, start: Point, end: Point): number {
+  const dx = end.x - start.x;
+  const dy = end.y - start.y;
+  const lengthSquared = dx * dx + dy * dy;
+  if (lengthSquared === 0) {
+    return Math.hypot(point.x - start.x, point.y - start.y);
+  }
+  const t = clamp(
+    ((point.x - start.x) * dx + (point.y - start.y) * dy) / lengthSquared,
+    0,
+    1,
+  );
+  const projX = start.x + t * dx;
+  const projY = start.y + t * dy;
+  return Math.hypot(point.x - projX, point.y - projY);
+}
+function doorAtPoint(
+  doors: readonly DoorMarker[],
+  point: Point,
+): DoorMarker | null {
+  for (let index = doors.length - 1; index >= 0; index -= 1) {
+    const door = doors[index];
+    if (
+      distanceToSegment(point, door.points[0], door.points[1]) <=
+      DOOR_HIT_TOLERANCE
+    ) {
+      return door;
+    }
+  }
+  return null;
+}
+function DoorShape({
+  door,
+  shapeRef,
+}: {
+  door: DoorMarker;
+  shapeRef?: (node: Konva.Group | null) => void;
+}) {
+  const [start, end] = door.points;
+  const color = door.open ? DOOR_OPEN_COLOR : DOOR_CLOSED_COLOR;
+  const midX = (start.x + end.x) / 2;
+  const midY = (start.y + end.y) / 2;
+  return (
+    <Group ref={shapeRef} listening={false}>
+      <Line
+        points={[start.x, start.y, end.x, end.y]}
+        stroke={color}
+        strokeWidth={DOOR_LINE_WIDTH}
+        dash={door.open ? [10, 6] : undefined}
+        opacity={door.open ? 0.65 : 1}
+        lineCap="round"
+        perfectDrawEnabled={false}
+        listening={false}
+      />
+      <Circle
+        x={midX}
+        y={midY}
+        radius={DOOR_HANDLE_RADIUS}
+        fill="rgba(9, 10, 14, 0.88)"
+        stroke={color}
+        strokeWidth={2}
+        perfectDrawEnabled={false}
+        listening={false}
+      />
+      <Text
+        x={midX - DOOR_HANDLE_RADIUS}
+        y={midY - DOOR_HANDLE_RADIUS * 0.72}
+        width={DOOR_HANDLE_RADIUS * 2}
+        align="center"
+        text={door.open ? "🚶" : "🚪"}
+        fontSize={DOOR_HANDLE_RADIUS * 1.2}
+        listening={false}
+      />
+    </Group>
+  );
+}
 function entityIntersectsViewport(
   entry: ReturnType<typeof getTabletopStackEntries>[number],
   bounds: {
@@ -524,7 +835,40 @@ function TokenNode({
     tool === "select" || (tapSelectsWhilePanning && tool === "pan");
   const canInteract = !presentation && selectableTool && !token.locked;
   const simplified = lowDetail && !selected;
+  const healthBar =
+    token.hp && token.hp.max > 0 && !(presentation && token.hpHiddenFromPlayers)
+      ? {
+          ratio: clamp(token.hp.current / token.hp.max, 0, 1),
+          height: clamp(token.size * 0.13, 8, 13),
+          text: `${token.hp.current}/${token.hp.max}`,
+        }
+      : null;
+  const conditionIcons =
+    token.conditions && token.conditions.length > 0 && !simplified
+      ? token.conditions
+          .map((id) => CONDITION_BY_ID.get(id))
+          .filter((condition): condition is ConditionDef => Boolean(condition))
+          .slice(0, MAX_TOKEN_CONDITION_ICONS)
+      : [];
+  const conditionRadius = clamp(token.size * 0.13, 7, 14);
   const labelWidth = clamp(token.name.length * 7.2 + 18, 58, 180);
+  const labelOffset = token.size / 2 + (healthBar ? healthBar.height + 13 : 10);
+  const labelAnchor = counterRotatedOffset(0, labelOffset, token.rotation);
+  const healthBarAnchor = counterRotatedOffset(
+    -token.size / 2,
+    token.size / 2 + 5,
+    token.rotation,
+  );
+  const conditionAnchor = counterRotatedOffset(
+    0,
+    -token.size / 2 - conditionRadius - 5,
+    token.rotation,
+  );
+  const hiddenBadgeAnchor = counterRotatedOffset(
+    token.size / 2 - 8,
+    -token.size / 2 + 8,
+    token.rotation,
+  );
   const tokenId = token.id;
   useEffect(() => {
     onNodeReady(tokenId, groupRef.current);
@@ -587,10 +931,9 @@ function TokenNode({
       }}
       onDragMove={(event) => {
         const half = token.size / 2;
-        onPreview(tokenId, {
-          x: clamp(event.target.x(), half, worldWidth - half),
-          y: clamp(event.target.y(), half, worldHeight - half),
-        });
+        const x = clamp(event.target.x(), half, worldWidth - half);
+        const y = clamp(event.target.y(), half, worldHeight - half);
+        onPreview(tokenId, { x, y });
       }}
       onDragEnd={(event) => {
         const half = token.size / 2;
@@ -813,37 +1156,117 @@ function TokenNode({
 
         {token.showLabel && !simplified ? (
           <Group
-            x={-labelWidth / 2}
-            y={token.size / 2 + 10}
+            x={labelAnchor.x}
+            y={labelAnchor.y}
+            rotation={-token.rotation}
+            listening={false}
+          >
+            <Group x={-labelWidth / 2}>
+              <Rect
+                width={labelWidth}
+                height={25}
+                cornerRadius={8}
+                fill="rgba(9, 10, 14, 0.88)"
+                stroke="rgba(255,255,255,0.12)"
+                strokeWidth={1}
+              />
+              <Text
+                x={7}
+                y={6}
+                width={labelWidth - 14}
+                text={token.name}
+                align="center"
+                fill="#f4f4f5"
+                fontFamily="Inter, Arial, sans-serif"
+                fontSize={11}
+                ellipsis
+                wrap="none"
+              />
+            </Group>
+          </Group>
+        ) : null}
+        {healthBar ? (
+          <Group
+            x={healthBarAnchor.x}
+            y={healthBarAnchor.y}
             rotation={-token.rotation}
             listening={false}
           >
             <Rect
-              width={labelWidth}
-              height={25}
-              cornerRadius={8}
-              fill="rgba(9, 10, 14, 0.88)"
-              stroke="rgba(255,255,255,0.12)"
+              width={token.size}
+              height={healthBar.height}
+              cornerRadius={healthBar.height / 2}
+              fill="rgba(6, 7, 10, 0.86)"
+              stroke="rgba(255, 255, 255, 0.24)"
               strokeWidth={1}
+              perfectDrawEnabled={false}
             />
-            <Text
-              x={7}
-              y={6}
-              width={labelWidth - 14}
-              text={token.name}
-              align="center"
-              fill="#f4f4f5"
-              fontFamily="Inter, Arial, sans-serif"
-              fontSize={11}
-              ellipsis
-              wrap="none"
+            <Rect
+              x={1.5}
+              y={1.5}
+              width={Math.max(0, (token.size - 3) * healthBar.ratio)}
+              height={healthBar.height - 3}
+              cornerRadius={(healthBar.height - 3) / 2}
+              fill={healthBarColor(healthBar.ratio)}
+              perfectDrawEnabled={false}
             />
+            {!simplified ? (
+              <Text
+                width={token.size}
+                y={healthBar.height / 2 - (healthBar.height - 2.5) * 0.6}
+                align="center"
+                text={healthBar.text}
+                fill="#f8fafc"
+                fontFamily="Inter, Arial, sans-serif"
+                fontSize={healthBar.height - 2.5}
+                fontStyle="bold"
+                wrap="none"
+                listening={false}
+              />
+            ) : null}
           </Group>
         ) : null}
+
+        {conditionIcons.length > 0 ? (
+          <Group
+            x={conditionAnchor.x}
+            y={conditionAnchor.y}
+            rotation={-token.rotation}
+            listening={false}
+          >
+            {conditionIcons.map((condition, index) => (
+              <Group
+                key={condition.id}
+                x={
+                  (index - (conditionIcons.length - 1) / 2) *
+                  (conditionRadius * 2 + 3)
+                }
+              >
+                <Circle
+                  radius={conditionRadius}
+                  fill={condition.color}
+                  stroke="rgba(4, 5, 8, 0.75)"
+                  strokeWidth={1.5}
+                  perfectDrawEnabled={false}
+                />
+                <Text
+                  x={-conditionRadius}
+                  y={-conditionRadius * 0.62}
+                  width={conditionRadius * 2}
+                  align="center"
+                  text={condition.emoji}
+                  fontSize={conditionRadius * 1.2}
+                  listening={false}
+                />
+              </Group>
+            ))}
+          </Group>
+        ) : null}
+
         {!token.visible && !presentation ? (
           <Group
-            x={token.size / 2 - 8}
-            y={-token.size / 2 + 8}
+            x={hiddenBadgeAnchor.x}
+            y={hiddenBadgeAnchor.y}
             rotation={-token.rotation}
           >
             <Circle
@@ -1145,6 +1568,7 @@ export function TabletopStage({
   fitRequest,
   fitMode = "contain",
   fogShape = "brush",
+  templateShape = "circle",
   onViewportChange,
   onPreviewViewport,
   onSelectToken,
@@ -1157,6 +1581,12 @@ export function TabletopStage({
   onPreviewObject,
   onAddFogStroke,
   onAddDrawStroke,
+  onAddAreaTemplate,
+  onRemoveAreaTemplate,
+  onMoveAreaTemplate,
+  onAddDoor,
+  onMoveDoor,
+  onToggleDoor,
   onMeasurementChange,
   onFogPreviewChange,
   onDrawPreviewChange,
@@ -1257,6 +1687,11 @@ export function TabletopStage({
   const groupBoxRef = useRef<Konva.Rect | null>(null);
   const drawingsLayerRef = useRef<Konva.Layer | null>(null);
   const drawPreviewLineRef = useRef<Konva.Line | null>(null);
+  const templatePreviewCircleRef = useRef<Konva.Circle | null>(null);
+  const templatePreviewPolygonRef = useRef<Konva.Line | null>(null);
+  const templatePreviewRectRef = useRef<Konva.Rect | null>(null);
+  const doorPreviewLineRef = useRef<Konva.Line | null>(null);
+  const doorPreviewHandleRef = useRef<Konva.Circle | null>(null);
   const measurementLayerRef = useRef<Konva.Layer | null>(null);
   const measurementArrowRef = useRef<Konva.Arrow | null>(null);
   const measurementStartRef = useRef<Konva.Circle | null>(null);
@@ -1434,6 +1869,22 @@ export function TabletopStage({
   const draftFlatPointsRef = useRef<number[]>([]);
   const draftPenStrokeRef = useRef<DrawStroke | null>(null);
   const draftPenFlatPointsRef = useRef<number[]>([]);
+  const templatingRef = useRef(false);
+  const draftTemplateRef = useRef<AreaTemplate | null>(null);
+  const templateNodesRef = useRef(new Map<string, Konva.Shape>());
+  const templateMoveRef = useRef<{
+    id: string;
+    origin: Point;
+    points: [Point, Point];
+  } | null>(null);
+  const doorDraftingRef = useRef(false);
+  const doorDraftPointsRef = useRef<[Point, Point] | null>(null);
+  const doorNodesRef = useRef(new Map<string, Konva.Group>());
+  const doorMoveRef = useRef<{
+    id: string;
+    origin: Point;
+    points: [Point, Point];
+  } | null>(null);
   const lastFitRequestRef = useRef<number | null>(null);
   const [size, setSize] = useState<StageSize>({ width: 0, height: 0 });
   const [rightPanning, setRightPanning] = useState(false);
@@ -1511,6 +1962,83 @@ export function TabletopStage({
     };
     fogLayerRef.current?.batchDraw();
   }, [document.fog.baseHidden, document.fog.strokes, fogMask]);
+  const explorationActive =
+    document.fog.exploration && document.fog.explored.length > 0;
+  const exploredMask = useMemo(() => {
+    if (!explorationActive || typeof globalThis.document === "undefined") {
+      return null;
+    }
+    const worldPixels = Math.max(
+      1,
+      document.world.width * document.world.height,
+    );
+    const pixelBudget = performanceMode
+      ? Math.min(2000000, FOG_MASK_MAX_PIXELS)
+      : FOG_MASK_MAX_PIXELS;
+    const scale = Math.min(
+      1,
+      Math.sqrt(pixelBudget / worldPixels),
+      16384 / document.world.width,
+      16384 / document.world.height,
+    );
+    const canvas = globalThis.document.createElement("canvas");
+    canvas.width = Math.max(1, Math.ceil(document.world.width * scale));
+    canvas.height = Math.max(1, Math.ceil(document.world.height * scale));
+    return { canvas, scale };
+  }, [
+    explorationActive,
+    document.world.height,
+    document.world.width,
+    performanceMode,
+  ]);
+  const exploredMaskStateRef = useRef<{
+    canvas: HTMLCanvasElement;
+    strokes: FogStroke[];
+  } | null>(null);
+  useLayoutEffect(() => {
+    if (!exploredMask) {
+      exploredMaskStateRef.current = null;
+      return;
+    }
+    const context = exploredMask.canvas.getContext("2d");
+    if (!context) {
+      return;
+    }
+    const previous = exploredMaskStateRef.current;
+    const explored = document.fog.explored;
+    const canAppend =
+      previous?.canvas === exploredMask.canvas &&
+      explored.length >= previous.strokes.length &&
+      previous.strokes.every((stroke, index) => explored[index] === stroke);
+    const startIndex = canAppend ? previous.strokes.length : 0;
+    if (!canAppend) {
+      context.setTransform(1, 0, 0, 1, 0, 0);
+      context.globalCompositeOperation = "source-over";
+      context.clearRect(
+        0,
+        0,
+        exploredMask.canvas.width,
+        exploredMask.canvas.height,
+      );
+    }
+    context.setTransform(
+      exploredMask.scale,
+      0,
+      0,
+      exploredMask.scale,
+      0,
+      0,
+    );
+    for (let index = startIndex; index < explored.length; index += 1) {
+      drawFogStroke(context, { ...explored[index], mode: "hide" });
+    }
+    context.setTransform(1, 0, 0, 1, 0, 0);
+    exploredMaskStateRef.current = {
+      canvas: exploredMask.canvas,
+      strokes: explored,
+    };
+    fogLayerRef.current?.batchDraw();
+  }, [document.fog.explored, exploredMask]);
   const applyFogPreview = useCallback(
     (stroke: FogStroke | null, flatPoints?: number[]) => {
       const line = fogPreviewLineRef.current;
@@ -1617,6 +2145,127 @@ export function TabletopStage({
     },
     [],
   );
+  const applyTemplatePreview = useCallback((template: AreaTemplate | null) => {
+    const circle = templatePreviewCircleRef.current;
+    const polygon = templatePreviewPolygonRef.current;
+    const rectangle = templatePreviewRectRef.current;
+    circle?.visible(false);
+    polygon?.visible(false);
+    rectangle?.visible(false);
+    if (template) {
+      const figure = templateFigure(template);
+      const fill = withAlpha(template.color, TEMPLATE_FILL_ALPHA);
+      if (figure.kind === "circle") {
+        circle?.setAttrs({
+          x: figure.x,
+          y: figure.y,
+          radius: figure.radius,
+          fill,
+          stroke: template.color,
+          visible: true,
+        });
+      } else if (figure.kind === "polygon") {
+        polygon?.setAttrs({
+          points: figure.points,
+          fill,
+          stroke: template.color,
+          visible: true,
+        });
+      } else {
+        rectangle?.setAttrs({
+          x: figure.x,
+          y: figure.y,
+          width: figure.width,
+          height: figure.height,
+          offsetY: figure.offsetY,
+          rotation: figure.rotation,
+          fill,
+          stroke: template.color,
+          visible: true,
+        });
+      }
+    }
+    drawingsLayerRef.current?.batchDraw();
+  }, []);
+  const setTemplateNodeVisible = useCallback((id: string, visible: boolean) => {
+    const node = templateNodesRef.current.get(id);
+    if (!node) {
+      return;
+    }
+    node.visible(visible);
+    node.getLayer()?.batchDraw();
+  }, []);
+  const cancelTemplateMove = useCallback(() => {
+    const move = templateMoveRef.current;
+    if (!move) {
+      return;
+    }
+    templateMoveRef.current = null;
+    applyTemplatePreview(null);
+    setTemplateNodeVisible(move.id, true);
+  }, [applyTemplatePreview, setTemplateNodeVisible]);
+  useEffect(() => {
+    window.addEventListener("pointercancel", cancelTemplateMove);
+    window.addEventListener("blur", cancelTemplateMove);
+    return () => {
+      window.removeEventListener("pointercancel", cancelTemplateMove);
+      window.removeEventListener("blur", cancelTemplateMove);
+      cancelTemplateMove();
+    };
+  }, [cancelTemplateMove]);
+  const applyDoorPreview = useCallback(
+    (points: [Point, Point] | null, open?: boolean) => {
+      const line = doorPreviewLineRef.current;
+      const handle = doorPreviewHandleRef.current;
+      if (!points) {
+        line?.visible(false);
+        handle?.visible(false);
+        drawingsLayerRef.current?.batchDraw();
+        return;
+      }
+      const [start, end] = points;
+      const color = open ? DOOR_OPEN_COLOR : DOOR_CLOSED_COLOR;
+      line?.setAttrs({
+        points: [start.x, start.y, end.x, end.y],
+        stroke: color,
+        visible: true,
+      });
+      handle?.setAttrs({
+        x: (start.x + end.x) / 2,
+        y: (start.y + end.y) / 2,
+        stroke: color,
+        visible: true,
+      });
+      drawingsLayerRef.current?.batchDraw();
+    },
+    [],
+  );
+  const setDoorNodeVisible = useCallback((id: string, visible: boolean) => {
+    const node = doorNodesRef.current.get(id);
+    if (!node) {
+      return;
+    }
+    node.visible(visible);
+    node.getLayer()?.batchDraw();
+  }, []);
+  const cancelDoorMove = useCallback(() => {
+    const move = doorMoveRef.current;
+    if (!move) {
+      return;
+    }
+    doorMoveRef.current = null;
+    applyDoorPreview(null);
+    setDoorNodeVisible(move.id, true);
+  }, [applyDoorPreview, setDoorNodeVisible]);
+  useEffect(() => {
+    window.addEventListener("pointercancel", cancelDoorMove);
+    window.addEventListener("blur", cancelDoorMove);
+    return () => {
+      window.removeEventListener("pointercancel", cancelDoorMove);
+      window.removeEventListener("blur", cancelDoorMove);
+      cancelDoorMove();
+    };
+  }, [cancelDoorMove]);
   const applyMeasurementPreview = useCallback(
     (next: LiveMeasurementOverlay | null) => {
       const layer = measurementLayerRef.current;
@@ -1908,6 +2557,9 @@ export function TabletopStage({
     visibleWorldBounds,
   ]);
   const lowDetailEntities = performanceMode || viewport.scale < 0.42;
+  const renderedDarkness = presentation
+    ? document.lighting.darkness
+    : document.lighting.darkness * EDITOR_DARKNESS_RELIEF;
   const selectedKeyboardEntry = stackEntries.find((entry) =>
     entry.kind === "token"
       ? entry.entity.id === selectedTokenId
@@ -2189,6 +2841,56 @@ export function TabletopStage({
         onFogPreviewChange?.(nextStroke);
         return;
       }
+      if (tool === "door" && !presentation) {
+        event.evt.preventDefault();
+        const doorHit = doorAtPoint(document.doors, point);
+        if (doorHit) {
+          beginGesture();
+          doorMoveRef.current = {
+            id: doorHit.id,
+            origin: point,
+            points: [doorHit.points[0], doorHit.points[1]],
+          };
+          setDoorNodeVisible(doorHit.id, false);
+          applyDoorPreview(
+            [doorHit.points[0], doorHit.points[1]],
+            doorHit.open,
+          );
+          return;
+        }
+        beginGesture();
+        doorDraftingRef.current = true;
+        doorDraftPointsRef.current = [point, point];
+        applyDoorPreview([point, point], false);
+        return;
+      }
+      if (tool === "template" && !presentation) {
+        event.evt.preventDefault();
+        const hit = templateAtPoint(document.templates, point);
+        if (hit) {
+          beginGesture();
+          templateMoveRef.current = {
+            id: hit.id,
+            origin: point,
+            points: [hit.points[0], hit.points[1]],
+          };
+          setTemplateNodeVisible(hit.id, false);
+          applyTemplatePreview(hit);
+          return;
+        }
+        beginGesture();
+        templatingRef.current = true;
+        const nextTemplate: AreaTemplate = {
+          id: createId("template"),
+          shape: templateShape,
+          points: [point, point],
+          color: drawColor,
+          size: Math.max(8, document.grid.size),
+        };
+        draftTemplateRef.current = nextTemplate;
+        applyTemplatePreview(nextTemplate);
+        return;
+      }
       if (tool === "draw" && !presentation) {
         event.evt.preventDefault();
         beginGesture();
@@ -2223,13 +2925,21 @@ export function TabletopStage({
       fogShape,
       onAddToken,
       onAddObject,
+      applyDoorPreview,
       applyFogPreview,
       applyDrawPreview,
       applyMarqueePreview,
       applyMeasurementPreview,
+      applyTemplatePreview,
       beginGesture,
+      document.doors,
+      document.grid.size,
+      document.templates,
       drawColor,
       drawSize,
+      setDoorNodeVisible,
+      setTemplateNodeVisible,
+      templateShape,
       onMarqueeSelect,
       onDrawPreviewChange,
       onFogPreviewChange,
@@ -2282,6 +2992,89 @@ export function TabletopStage({
         event.evt.preventDefault();
         marqueeRef.current = { ...marqueeRef.current, end: marqueePoint };
         applyMarqueePreview(marqueeRef.current);
+        return;
+      }
+      if (doorMoveRef.current) {
+        const movePoint = pointerInWorld();
+        const move = doorMoveRef.current;
+        if (!movePoint) {
+          return;
+        }
+        event.evt.preventDefault();
+        const deltaX = movePoint.x - move.origin.x;
+        const deltaY = movePoint.y - move.origin.y;
+        const originalDoor = document.doors.find(
+          (candidate) => candidate.id === move.id,
+        );
+        if (!originalDoor) {
+          return;
+        }
+        const translated: [Point, Point] = [
+          {
+            x: clamp(move.points[0].x + deltaX, 0, document.world.width),
+            y: clamp(move.points[0].y + deltaY, 0, document.world.height),
+          },
+          {
+            x: clamp(move.points[1].x + deltaX, 0, document.world.width),
+            y: clamp(move.points[1].y + deltaY, 0, document.world.height),
+          },
+        ];
+        applyDoorPreview(translated, originalDoor.open);
+        return;
+      }
+      if (doorDraftingRef.current) {
+        const draftPoint = pointerInWorld();
+        const draft = doorDraftPointsRef.current;
+        if (!draftPoint || !draft) {
+          return;
+        }
+        event.evt.preventDefault();
+        const nextDraft: [Point, Point] = [draft[0], draftPoint];
+        doorDraftPointsRef.current = nextDraft;
+        applyDoorPreview(nextDraft, false);
+        return;
+      }
+      if (templateMoveRef.current) {
+        const movePoint = pointerInWorld();
+        const move = templateMoveRef.current;
+        if (!movePoint) {
+          return;
+        }
+        event.evt.preventDefault();
+        const deltaX = movePoint.x - move.origin.x;
+        const deltaY = movePoint.y - move.origin.y;
+        const original = document.templates.find(
+          (candidate) => candidate.id === move.id,
+        );
+        if (!original) {
+          return;
+        }
+        const translated: [Point, Point] = [
+          {
+            x: clamp(move.points[0].x + deltaX, 0, document.world.width),
+            y: clamp(move.points[0].y + deltaY, 0, document.world.height),
+          },
+          {
+            x: clamp(move.points[1].x + deltaX, 0, document.world.width),
+            y: clamp(move.points[1].y + deltaY, 0, document.world.height),
+          },
+        ];
+        applyTemplatePreview({ ...original, points: translated });
+        return;
+      }
+      if (templatingRef.current) {
+        const templatePoint = pointerInWorld();
+        const currentTemplate = draftTemplateRef.current;
+        if (!templatePoint || !currentTemplate) {
+          return;
+        }
+        event.evt.preventDefault();
+        const nextTemplate = {
+          ...currentTemplate,
+          points: [currentTemplate.points[0], templatePoint],
+        };
+        draftTemplateRef.current = nextTemplate;
+        applyTemplatePreview(nextTemplate);
         return;
       }
       if (penDrawingRef.current) {
@@ -2372,12 +3165,16 @@ export function TabletopStage({
       onFogPreviewChange?.({ ...current, points: [...current.points] });
     },
     [
+      document.doors,
+      document.templates,
       document.world.height,
       document.world.width,
+      applyDoorPreview,
       applyFogPreview,
       applyDrawPreview,
       applyMarqueePreview,
       applyMeasurementPreview,
+      applyTemplatePreview,
       onDrawPreviewChange,
       onFogPreviewChange,
       onMeasurementChange,
@@ -2433,6 +3230,98 @@ export function TabletopStage({
     if (measuringRef.current) {
       measuringRef.current = false;
       endGesture();
+      return;
+    }
+    if (doorMoveRef.current) {
+      const move = doorMoveRef.current;
+      doorMoveRef.current = null;
+      endGesture();
+      applyDoorPreview(null);
+      setDoorNodeVisible(move.id, true);
+      const point = pointerInWorld();
+      if (point) {
+        const deltaX = point.x - move.origin.x;
+        const deltaY = point.y - move.origin.y;
+        if (Math.hypot(deltaX, deltaY) < DOOR_HIT_TOLERANCE) {
+          onToggleDoor?.(move.id);
+        } else {
+          const translated = [
+            {
+              x: clamp(move.points[0].x + deltaX, 0, document.world.width),
+              y: clamp(move.points[0].y + deltaY, 0, document.world.height),
+            },
+            {
+              x: clamp(move.points[1].x + deltaX, 0, document.world.width),
+              y: clamp(move.points[1].y + deltaY, 0, document.world.height),
+            },
+          ];
+          onMoveDoor?.(move.id, translated);
+        }
+      }
+      return;
+    }
+    if (doorDraftingRef.current) {
+      doorDraftingRef.current = false;
+      endGesture();
+      const draft = doorDraftPointsRef.current;
+      doorDraftPointsRef.current = null;
+      applyDoorPreview(null);
+      if (
+        draft &&
+        Math.hypot(draft[1].x - draft[0].x, draft[1].y - draft[0].y) >=
+          DOOR_HIT_TOLERANCE
+      ) {
+        onAddDoor?.({
+          id: createId("door"),
+          points: [draft[0], draft[1]],
+          open: false,
+        });
+      }
+      return;
+    }
+    if (templateMoveRef.current) {
+      const move = templateMoveRef.current;
+      templateMoveRef.current = null;
+      endGesture();
+      applyTemplatePreview(null);
+      setTemplateNodeVisible(move.id, true);
+      const point = pointerInWorld();
+      if (point) {
+        const deltaX = point.x - move.origin.x;
+        const deltaY = point.y - move.origin.y;
+        if (Math.hypot(deltaX, deltaY) < TEMPLATE_CLICK_TOLERANCE) {
+          onRemoveAreaTemplate?.(move.id);
+        } else {
+          const translated = [
+            {
+              x: clamp(move.points[0].x + deltaX, 0, document.world.width),
+              y: clamp(move.points[0].y + deltaY, 0, document.world.height),
+            },
+            {
+              x: clamp(move.points[1].x + deltaX, 0, document.world.width),
+              y: clamp(move.points[1].y + deltaY, 0, document.world.height),
+            },
+          ];
+          onMoveAreaTemplate?.(move.id, translated);
+        }
+      }
+      return;
+    }
+    if (templatingRef.current) {
+      templatingRef.current = false;
+      endGesture();
+      const currentTemplate = draftTemplateRef.current;
+      draftTemplateRef.current = null;
+      applyTemplatePreview(null);
+      if (
+        currentTemplate &&
+        Math.hypot(
+          currentTemplate.points[1].x - currentTemplate.points[0].x,
+          currentTemplate.points[1].y - currentTemplate.points[0].y,
+        ) >= TEMPLATE_CLICK_TOLERANCE
+      ) {
+        onAddAreaTemplate?.(currentTemplate);
+      }
       return;
     }
     if (penDrawingRef.current) {
@@ -2504,17 +3393,29 @@ export function TabletopStage({
     commitViewport,
     document.world.height,
     document.world.width,
+    applyDoorPreview,
     applyFogPreview,
     applyDrawPreview,
     applyMarqueePreview,
+    applyTemplatePreview,
     document.objects,
+    document.templates,
     document.tokens,
     endGesture,
     onMarqueeSelect,
+    onAddAreaTemplate,
+    onAddDoor,
     onAddDrawStroke,
     onAddFogStroke,
+    onMoveAreaTemplate,
+    onMoveDoor,
+    onRemoveAreaTemplate,
+    onToggleDoor,
     onDrawPreviewChange,
     onFogPreviewChange,
+    pointerInWorld,
+    setDoorNodeVisible,
+    setTemplateNodeVisible,
   ]);
   const handleWheel = useCallback(
     (event: KonvaEventObject<WheelEvent>) => {
@@ -2563,6 +3464,14 @@ export function TabletopStage({
       draftPenStrokeRef.current = null;
       draftPenFlatPointsRef.current = [];
       applyDrawPreview(null);
+      templatingRef.current = false;
+      draftTemplateRef.current = null;
+      cancelTemplateMove();
+      applyTemplatePreview(null);
+      doorDraftingRef.current = false;
+      doorDraftPointsRef.current = null;
+      cancelDoorMove();
+      applyDoorPreview(null);
       measuringRef.current = false;
       measurementRef.current = null;
       applyMeasurementPreview(null);
@@ -2610,10 +3519,14 @@ export function TabletopStage({
     },
     [
       applyViewportPreview,
+      applyDoorPreview,
       applyFogPreview,
       applyDrawPreview,
       applyMeasurementPreview,
+      applyTemplatePreview,
       beginViewportInteraction,
+      cancelDoorMove,
+      cancelTemplateMove,
       continueDrawing,
       onDrawPreviewChange,
       onFogPreviewChange,
@@ -2630,6 +3543,8 @@ export function TabletopStage({
         : tool === "fog-hide" ||
             tool === "fog-reveal" ||
             tool === "draw" ||
+            tool === "template" ||
+            tool === "door" ||
             tool === "measure" ||
             tool === "measure-area"
           ? "crosshair"
@@ -3133,6 +4048,19 @@ export function TabletopStage({
           </Layer>
 
           <Layer ref={drawingsLayerRef} name="drawings-layer" listening={false}>
+            {renderedDarkness > 0 ? (
+              <Rect
+                name="scene-darkness"
+                x={0}
+                y={0}
+                width={document.world.width}
+                height={document.world.height}
+                fill={document.lighting.color}
+                opacity={renderedDarkness}
+                listening={false}
+                perfectDrawEnabled={false}
+              />
+            ) : null}
             {document.drawings.map((stroke) => (
               <Line
                 key={stroke.id}
@@ -3153,6 +4081,79 @@ export function TabletopStage({
               lineCap="round"
               lineJoin="round"
               tension={0.25}
+              perfectDrawEnabled={false}
+              listening={false}
+            />
+            {document.templates.map((template) => (
+              <TemplateShape
+                key={template.id}
+                template={template}
+                shapeRef={(node) => {
+                  if (node) {
+                    templateNodesRef.current.set(template.id, node);
+                  } else {
+                    templateNodesRef.current.delete(template.id);
+                  }
+                }}
+              />
+            ))}
+            <Circle
+              ref={templatePreviewCircleRef}
+              visible={false}
+              radius={0}
+              strokeWidth={2}
+              dash={TEMPLATE_PREVIEW_DASH}
+              perfectDrawEnabled={false}
+              listening={false}
+            />
+            <Line
+              ref={templatePreviewPolygonRef}
+              visible={false}
+              points={EMPTY_POINTS}
+              closed
+              strokeWidth={2}
+              dash={TEMPLATE_PREVIEW_DASH}
+              perfectDrawEnabled={false}
+              listening={false}
+            />
+            <Rect
+              ref={templatePreviewRectRef}
+              visible={false}
+              width={0}
+              height={0}
+              strokeWidth={2}
+              dash={TEMPLATE_PREVIEW_DASH}
+              perfectDrawEnabled={false}
+              listening={false}
+            />
+            {document.doors.map((door) => (
+              <DoorShape
+                key={door.id}
+                door={door}
+                shapeRef={(node) => {
+                  if (node) {
+                    doorNodesRef.current.set(door.id, node);
+                  } else {
+                    doorNodesRef.current.delete(door.id);
+                  }
+                }}
+              />
+            ))}
+            <Line
+              ref={doorPreviewLineRef}
+              visible={false}
+              points={EMPTY_POINTS}
+              strokeWidth={DOOR_LINE_WIDTH}
+              lineCap="round"
+              perfectDrawEnabled={false}
+              listening={false}
+            />
+            <Circle
+              ref={doorPreviewHandleRef}
+              visible={false}
+              radius={DOOR_HANDLE_RADIUS}
+              fill="rgba(9, 10, 14, 0.88)"
+              strokeWidth={2}
               perfectDrawEnabled={false}
               listening={false}
             />
@@ -3235,6 +4236,19 @@ export function TabletopStage({
                   );
                 })
               : null}
+            {exploredMask ? (
+              <KonvaImage
+                image={exploredMask.canvas}
+                x={0}
+                y={0}
+                width={document.world.width}
+                height={document.world.height}
+                globalCompositeOperation="destination-out"
+                opacity={EXPLORED_MEMORY_ALPHA}
+                listening={false}
+                perfectDrawEnabled={false}
+              />
+            ) : null}
             <Line
               ref={fogPreviewLineRef}
               visible={false}

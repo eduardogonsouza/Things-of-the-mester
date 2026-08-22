@@ -337,6 +337,59 @@ export function EllipseIcon(props: IconProps) {
   );
 }
 
+export function ConeIcon(props: IconProps) {
+  return (
+    <IconBase {...props}>
+      <path d="M12 3.5 4.5 19.5h15L12 3.5Z" />
+      <path d="M6.4 15.5h11.2" />
+    </IconBase>
+  );
+}
+
+export function TemplateIcon(props: IconProps) {
+  return (
+    <IconBase {...props}>
+      <circle cx="12" cy="12" r="8.5" />
+      <path d="M12 3.5v17M3.5 12h17" strokeDasharray="2.6 2.6" />
+    </IconBase>
+  );
+}
+
+export function DoorIcon(props: IconProps) {
+  return (
+    <IconBase {...props}>
+      <path d="M7 21V4.6L16 3v18" />
+      <path d="M7 21h9M13.2 12.4v.1" />
+    </IconBase>
+  );
+}
+
+export function MoonIcon(props: IconProps) {
+  return (
+    <IconBase {...props}>
+      <path d="M20 14.2A8.4 8.4 0 0 1 9.8 4 8.5 8.5 0 1 0 20 14.2Z" />
+    </IconBase>
+  );
+}
+
+export function SunIcon(props: IconProps) {
+  return (
+    <IconBase {...props}>
+      <circle cx="12" cy="12" r="4.2" />
+      <path d="M12 2.5v2.2M12 19.3v2.2M4.2 4.2l1.6 1.6M18.2 18.2l1.6 1.6M2.5 12h2.2M19.3 12h2.2M4.2 19.8l1.6-1.6M18.2 5.8l1.6-1.6" />
+    </IconBase>
+  );
+}
+
+export function FootprintsIcon(props: IconProps) {
+  return (
+    <IconBase {...props}>
+      <path d="M5.5 20.5c-1 0-1.6-.7-1.6-1.7 0-1.2.5-2 .5-3.3 0-1-.4-1.5-.4-2.8 0-2.2 1-3.7 2.6-3.7s2.4 1.4 2.4 3.4c0 1.5-.4 2.3-.4 3.4 0 1.3.5 2 .5 3.1 0 1-.6 1.6-1.6 1.6Z" />
+      <path d="M15.6 14.5c-1 0-1.6-.7-1.6-1.7 0-1.2.5-2 .5-3.3 0-1-.4-1.5-.4-2.8 0-2.2 1-3.7 2.6-3.7s2.4 1.4 2.4 3.4c0 1.5-.4 2.3-.4 3.4 0 1.3.5 2 .5 3.1 0 1-.6 1.6-1.6 1.6Z" />
+    </IconBase>
+  );
+}
+
 export function PresentIcon(props: IconProps) {
   return (
     <IconBase {...props}>

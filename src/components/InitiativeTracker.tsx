@@ -1,4 +1,4 @@
-import React, { useState } from "react";
+import React, { useEffect, useMemo, useRef, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { ScrollArea } from "@/components/ui/scroll-area";
@@ -11,7 +11,9 @@ import {
 import { ConditionTagList } from "./ConditionBadges";
 import {
   CloseIcon,
+  FlameIcon,
   PlusIcon,
+  ShieldIcon,
   TokenIcon,
   TrashIcon,
 } from "./Icons";
@@ -23,17 +25,75 @@ export function InitiativeTracker({
   onFocusToken,
   state,
   onStateChange,
+  selectedTokenIds,
+  onApplyHealthDelta,
   className,
 }: {
   tokens?: TokenEntity[];
   onFocusToken?: (tokenId: string) => void;
   state: InitiativeState;
   onStateChange: React.Dispatch<React.SetStateAction<InitiativeState>>;
+  selectedTokenIds?: string[];
+  onApplyHealthDelta?: (
+    targets: Array<{ combatantId?: string; tokenId?: string }>,
+    delta: number,
+  ) => void;
   className?: string;
 }) {
   const { combatants, round, currentTurnIndex } = state;
   const [newCombatantName, setNewCombatantName] = useState("");
   const [newCombatantScore, setNewCombatantScore] = useState<number>(10);
+  const [batchIds, setBatchIds] = useState<string[]>([]);
+  const [batchAmount, setBatchAmount] = useState<number>(5);
+
+  const canvasSelectionKey = (selectedTokenIds ?? []).join(",");
+  const previousCanvasKeyRef = useRef<string | null>(null);
+
+  useEffect(() => {
+    if (previousCanvasKeyRef.current === canvasSelectionKey) return;
+    previousCanvasKeyRef.current = canvasSelectionKey;
+    if (canvasSelectionKey === "") return;
+    const selected = new Set(canvasSelectionKey.split(","));
+    setBatchIds(
+      combatants
+        .filter(
+          (combatant) =>
+            combatant.hp &&
+            combatant.tokenId !== undefined &&
+            selected.has(combatant.tokenId),
+        )
+        .map((combatant) => combatant.id),
+    );
+  }, [canvasSelectionKey, combatants]);
+
+  const batchTargets = useMemo(
+    () =>
+      combatants.filter(
+        (combatant) => Boolean(combatant.hp) && batchIds.includes(combatant.id),
+      ),
+    [batchIds, combatants],
+  );
+
+  const applyBatch = (sign: 1 | -1) => {
+    if (!onApplyHealthDelta || batchTargets.length === 0) return;
+    const amount = Math.abs(Math.round(batchAmount));
+    if (!Number.isFinite(amount) || amount === 0) return;
+    onApplyHealthDelta(
+      batchTargets.map((combatant) => ({
+        combatantId: combatant.id,
+        tokenId: combatant.tokenId,
+      })),
+      amount * sign,
+    );
+  };
+
+  const toggleBatchTarget = (id: string) => {
+    setBatchIds((current) =>
+      current.includes(id)
+        ? current.filter((entry) => entry !== id)
+        : [...current, id],
+    );
+  };
 
   const importTokensFromScene = () => {
     onStateChange((prev) => {
@@ -207,6 +267,74 @@ export function InitiativeTracker({
         )}
       </div>
 
+      {onApplyHealthDelta && combatants.some((combatant) => combatant.hp) ? (
+        <div className="initiative-batch">
+          <div className="initiative-batch-head">
+            <span>Dano e cura em lote</span>
+            <span className="initiative-batch-count">
+              {batchTargets.length === 0
+                ? "nenhum alvo"
+                : `${batchTargets.length} ${
+                    batchTargets.length === 1 ? "alvo" : "alvos"
+                  }`}
+            </span>
+          </div>
+          <div className="initiative-batch-actions">
+            <Input
+              type="number"
+              min="1"
+              max="9999"
+              value={batchAmount}
+              onChange={(e) =>
+                setBatchAmount(Math.abs(parseInt(e.target.value, 10) || 0))
+              }
+              className="h-7 w-14 text-center text-xs"
+              aria-label="Quantidade de dano ou cura"
+            />
+            <Button
+              type="button"
+              variant="outline"
+              size="xs"
+              disabled={batchTargets.length === 0}
+              onClick={() => applyBatch(-1)}
+              className="flex-1 gap-1 text-[11px] text-rose-300 hover:text-rose-200"
+              title="Aplicar dano aos alvos marcados"
+            >
+              <FlameIcon size={13} />
+              Dano
+            </Button>
+            <Button
+              type="button"
+              variant="outline"
+              size="xs"
+              disabled={batchTargets.length === 0}
+              onClick={() => applyBatch(1)}
+              className="flex-1 gap-1 text-[11px] text-emerald-300 hover:text-emerald-200"
+              title="Aplicar cura aos alvos marcados"
+            >
+              <ShieldIcon size={13} />
+              Cura
+            </Button>
+            {batchIds.length > 0 && (
+              <Button
+                type="button"
+                variant="ghost"
+                size="icon-xs"
+                onClick={() => setBatchIds([])}
+                title="Desmarcar todos"
+                className="text-muted-foreground"
+              >
+                <CloseIcon size={12} />
+              </Button>
+            )}
+          </div>
+          <p className="initiative-batch-hint">
+            Marque os combatentes abaixo. Selecionar tokens na mesa marca os
+            correspondentes aqui; a partir daí a lista manda.
+          </p>
+        </div>
+      ) : null}
+
       <ScrollArea className="flex-1">
         <div className="p-3 flex flex-col gap-1.5">
           {combatants.length === 0 ? (
@@ -223,7 +351,9 @@ export function InitiativeTracker({
               return (
                 <div
                   key={c.id}
-                  className={`initiative-card ${isCurrentTurn ? "is-active-turn" : ""}`}
+                  className={`initiative-card${
+                    onApplyHealthDelta && c.hp ? " has-batch" : ""
+                  }${isCurrentTurn ? " is-active-turn" : ""}`}
                   onClick={() => {
                     onStateChange((prev) => ({
                       ...prev,
@@ -247,6 +377,19 @@ export function InitiativeTracker({
                     }
                   }}
                 >
+                  {onApplyHealthDelta && c.hp ? (
+                    <input
+                      type="checkbox"
+                      className="initiative-batch-check"
+                      checked={batchIds.includes(c.id)}
+                      onClick={(e) => e.stopPropagation()}
+                      onKeyDown={(e) => e.stopPropagation()}
+                      onChange={() => toggleBatchTarget(c.id)}
+                      aria-label={`Incluir ${c.name} no lote`}
+                      title="Incluir no dano/cura em lote"
+                    />
+                  ) : null}
+
                   <Input
                     type="number"
                     value={c.score}

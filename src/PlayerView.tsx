@@ -1,6 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { Button } from "@/components/ui/button";
-import { ConditionBadgesList } from "./components/ConditionBadges";
 import { CloseIcon, ExpandIcon } from "./components/Icons";
 import {
   TabletopStage,
@@ -735,47 +734,6 @@ export function PlayerView({
           <span>{fullscreen ? "Sair" : "Tela cheia"}</span>
         </Button>
       </div>
-
-      {tabletop && tabletop.initiative.combatants.length > 0 ? (
-        <div className="player-initiative" role="status">
-          <div className="player-initiative-header">
-            <span>ORDEM DE COMBATE</span>
-            <span className="player-initiative-round">
-              Rodada {tabletop.initiative.round}
-            </span>
-          </div>
-          <ol className="player-initiative-list">
-            {tabletop.initiative.combatants.map((combatant, index) => {
-              const isCurrentTurn =
-                index === tabletop.initiative.currentTurnIndex;
-              return (
-                <li
-                  key={combatant.id}
-                  className={`player-initiative-item${
-                    isCurrentTurn ? " is-active-turn" : ""
-                  }`}
-                >
-                  <span
-                    className="player-initiative-dot"
-                    style={{ backgroundColor: combatant.color ?? "#7a8698" }}
-                  />
-                  <span className="player-initiative-name">
-                    {combatant.name}
-                  </span>
-                  {combatant.hp && (
-                    <span className="player-initiative-hp">
-                      {combatant.hp.current}/{combatant.hp.max}
-                    </span>
-                  )}
-                  {combatant.conditions && combatant.conditions.length > 0 && (
-                    <ConditionBadgesList conditions={combatant.conditions} />
-                  )}
-                </li>
-              );
-            })}
-          </ol>
-        </div>
-      ) : null}
 
       {diceRolls.length > 0 && (
         <div className="player-dice-rolls">

@@ -51,6 +51,8 @@ import {
   EyeClosedIcon,
   EyeIcon,
   EyeOffIcon,
+  ConeIcon,
+  DoorIcon,
   EllipseIcon,
   FocusIcon,
   FolderOpenIcon,
@@ -64,6 +66,7 @@ import {
   PenIcon,
   PlusIcon,
   RectangleIcon,
+  TemplateIcon,
   RedoIcon,
   SparklesIcon,
   TrashIcon,
@@ -100,14 +103,22 @@ import {
   createId,
   createInitialDocument,
   getTabletopStackEntries,
+  computeDoorFogBounds,
+  MAX_AREA_TEMPLATES,
+  MAX_DOORS,
   MAX_TOKEN_IMAGE_VARIANTS,
+  NIGHT_DARKNESS,
   normalizeImportedDocument,
   projectScene,
   syncActiveScene,
   type Point,
+  type AreaTemplate,
+  type AreaTemplateShape,
+  type DoorMarker,
   type DrawStroke,
   type FogStroke,
   type FogShape,
+  type SceneLighting,
   type ObjectEntity,
   type ObjectLibraryItem,
   projectSceneForPlayers,
@@ -163,6 +174,8 @@ import {
   createPatchObjectCommand,
   createPatchTokenCommand,
   createReplaceFogCommand,
+  createReplaceDoorsCommand,
+  createReplaceTemplatesCommand,
   createStructuralCommand,
   isPositionOnlyCommand,
   trimDocumentCommandHistory,
@@ -388,6 +401,10 @@ function objectNameFromFile(file: File, fallback: string): string {
   return (withoutExtension || fallback).slice(0, 48);
 }
 
+function doorFogStrokeId(doorId: string): string {
+  return `door-fog-${doorId}`;
+}
+
 function nextFrontStackOrder(
   document: Pick<TabletopDocument, "tokens" | "objects">,
 ): number {
@@ -514,6 +531,20 @@ function duplicateSceneSnapshot(
   scene: TabletopScene,
   name: string,
 ): TabletopScene {
+  const doorIdMap = new Map(
+    scene.doors.map((door) => [door.id, createId("door")]),
+  );
+  const DOOR_FOG_PREFIX = "door-fog-";
+  const remapFogStrokeId = (strokeId: string): string => {
+    if (strokeId.startsWith(DOOR_FOG_PREFIX)) {
+      const newDoorId = doorIdMap.get(strokeId.slice(DOOR_FOG_PREFIX.length));
+      if (newDoorId) {
+        return doorFogStrokeId(newDoorId);
+      }
+    }
+    return createId("fog");
+  };
+
   return {
     ...scene,
     id: createId("scene"),
@@ -534,7 +565,12 @@ function duplicateSceneSnapshot(
       ...scene.fog,
       strokes: scene.fog.strokes.map((stroke) => ({
         ...stroke,
-        id: createId("fog"),
+        id: remapFogStrokeId(stroke.id),
+        points: stroke.points.map((point) => ({ ...point })),
+      })),
+      explored: scene.fog.explored.map((stroke) => ({
+        ...stroke,
+        id: remapFogStrokeId(stroke.id),
         points: stroke.points.map((point) => ({ ...point })),
       })),
     },
@@ -543,6 +579,17 @@ function duplicateSceneSnapshot(
       id: createId("draw"),
       points: stroke.points.map((point) => ({ ...point })),
     })),
+    templates: scene.templates.map((template) => ({
+      ...template,
+      id: createId("template"),
+      points: template.points.map((point) => ({ ...point })),
+    })),
+    doors: scene.doors.map((door) => ({
+      ...door,
+      id: doorIdMap.get(door.id) ?? createId("door"),
+      points: door.points.map((point) => ({ ...point })),
+    })),
+    lighting: { ...scene.lighting },
   };
 }
 
@@ -595,6 +642,8 @@ export function EditorApp({
   const [panel, setPanel] = useState<SidePanel>(null);
   const [brushSize, setBrushSize] = useState(120);
   const [fogShape, setFogShape] = useState<FogShape>("brush");
+  const [templateShape, setTemplateShape] =
+    useState<AreaTemplateShape>("circle");
   const [multiTokenIds, setMultiTokenIds] = useState<string[]>([]);
   const [multiObjectIds, setMultiObjectIds] = useState<string[]>([]);
   const [drawColor, setDrawColor] = useState(DRAW_COLORS[0]);
@@ -2567,11 +2616,15 @@ export function EditorApp({
   const appendFogStroke = useCallback(
     (stroke: FogStroke) => {
       const current = tabletopRef.current;
-      const command = createAppendFogStrokeCommand(
-        current,
-        current.activeSceneId,
-        stroke,
-      );
+      const remembersExploration =
+        current.fog.exploration && stroke.mode === "reveal";
+      const command = remembersExploration
+        ? createReplaceFogCommand(current, current.activeSceneId, {
+            ...current.fog,
+            strokes: [...current.fog.strokes, stroke],
+            explored: [...current.fog.explored, stroke],
+          })
+        : createAppendFogStrokeCommand(current, current.activeSceneId, stroke);
       if (command) commitCommand(command);
     },
     [commitCommand],
@@ -2588,6 +2641,298 @@ export function EditorApp({
       if (command) commitCommand(command);
     },
     [commitCommand],
+  );
+
+  const patchFogSettings = useCallback(
+    (patch: Partial<Pick<TabletopScene["fog"], "exploration" | "explored">>) => {
+      const current = tabletopRef.current;
+      const command = createReplaceFogCommand(current, current.activeSceneId, {
+        ...current.fog,
+        ...patch,
+      });
+      if (command) commitCommand(command);
+    },
+    [commitCommand],
+  );
+
+  const toggleFogExploration = useCallback(() => {
+    const current = tabletopRef.current;
+    if (current.fog.exploration) {
+      patchFogSettings({ exploration: false });
+      showToast("Memória de exploração desligada.", "neutral");
+      return;
+    }
+
+    const remembered = new Set(current.fog.explored.map((stroke) => stroke.id));
+    const explored = [
+      ...current.fog.explored,
+      ...current.fog.strokes.filter(
+        (stroke) => stroke.mode === "reveal" && !remembered.has(stroke.id),
+      ),
+    ];
+    patchFogSettings({ exploration: true, explored });
+    showToast(
+      "Memória de exploração ligada — o já revelado volta em penumbra.",
+      "success",
+    );
+  }, [patchFogSettings, showToast]);
+
+  const patchLighting = useCallback(
+    (patch: Partial<SceneLighting>, recordHistory = true) => {
+      applyChange(
+        (document) => ({
+          ...document,
+          lighting: { ...document.lighting, ...patch },
+        }),
+        recordHistory,
+      );
+    },
+    [applyChange],
+  );
+
+  const addAreaTemplate = useCallback(
+    (template: AreaTemplate) => {
+      const current = tabletopRef.current;
+      if (current.templates.length >= MAX_AREA_TEMPLATES) {
+        showToast(
+          `Limite de ${MAX_AREA_TEMPLATES} gabaritos por cena atingido.`,
+          "warning",
+        );
+        return;
+      }
+      const command = createReplaceTemplatesCommand(
+        current,
+        current.activeSceneId,
+        [...current.templates, template],
+      );
+      if (command) commitCommand(command);
+    },
+    [commitCommand, showToast],
+  );
+
+  const removeAreaTemplate = useCallback(
+    (templateId: string) => {
+      const current = tabletopRef.current;
+      const templates = current.templates.filter(
+        (template) => template.id !== templateId,
+      );
+      if (templates.length === current.templates.length) return;
+      const command = createReplaceTemplatesCommand(
+        current,
+        current.activeSceneId,
+        templates,
+      );
+      if (command) commitCommand(command);
+    },
+    [commitCommand],
+  );
+
+  const moveAreaTemplate = useCallback(
+    (templateId: string, points: Point[]) => {
+      const current = tabletopRef.current;
+      const templates = current.templates.map((template) =>
+        template.id === templateId ? { ...template, points } : template,
+      );
+      if (templates === current.templates) return;
+      const command = createReplaceTemplatesCommand(
+        current,
+        current.activeSceneId,
+        templates,
+      );
+      if (command) commitCommand(command);
+    },
+    [commitCommand],
+  );
+
+  const clearAreaTemplates = useCallback(() => {
+    const current = tabletopRef.current;
+    const command = createReplaceTemplatesCommand(
+      current,
+      current.activeSceneId,
+      [],
+    );
+    if (command) commitCommand(command);
+  }, [commitCommand]);
+
+  const addDoor = useCallback(
+    (door: DoorMarker) => {
+      const current = tabletopRef.current;
+      if (current.doors.length >= MAX_DOORS) {
+        showToast(`Limite de ${MAX_DOORS} portas por cena atingido.`, "warning");
+        return;
+      }
+      const command = createReplaceDoorsCommand(
+        current,
+        current.activeSceneId,
+        [...current.doors, door],
+      );
+      if (command) commitCommand(command);
+    },
+    [commitCommand, showToast],
+  );
+
+  const moveDoor = useCallback(
+    (doorId: string, points: Point[]) => {
+      applyChange((document) => {
+        const door = document.doors.find(
+          (candidate) => candidate.id === doorId,
+        );
+        if (!door) return document;
+
+        const doors = document.doors.map((candidate) =>
+          candidate.id === doorId ? { ...candidate, points } : candidate,
+        );
+
+        if (!door.open) {
+          return { ...document, doors };
+        }
+
+        const strokeId = doorFogStrokeId(doorId);
+        const strokes = document.fog.strokes.map((stroke) =>
+          stroke.id === strokeId
+            ? { ...stroke, points: computeDoorFogBounds(points) }
+            : stroke,
+        );
+        return { ...document, doors, fog: { ...document.fog, strokes } };
+      });
+    },
+    [applyChange],
+  );
+
+  const toggleDoor = useCallback(
+    (doorId: string) => {
+      applyChange((document) => {
+        const door = document.doors.find(
+          (candidate) => candidate.id === doorId,
+        );
+        if (!door) return document;
+
+        const nextOpen = !door.open;
+        const doors = document.doors.map((candidate) =>
+          candidate.id === doorId
+            ? { ...candidate, open: nextOpen }
+            : candidate,
+        );
+        const strokeId = doorFogStrokeId(doorId);
+
+        if (!nextOpen) {
+          const strokes = document.fog.strokes.filter(
+            (stroke) => stroke.id !== strokeId,
+          );
+          return strokes.length === document.fog.strokes.length
+            ? { ...document, doors }
+            : { ...document, doors, fog: { ...document.fog, strokes } };
+        }
+
+        if (document.fog.strokes.some((stroke) => stroke.id === strokeId)) {
+          return { ...document, doors };
+        }
+
+        const newStroke: FogStroke = {
+          id: strokeId,
+          mode: "reveal",
+          shape: "rectangle",
+          points: computeDoorFogBounds(door.points),
+          size: 100,
+        };
+        const strokes = [...document.fog.strokes, newStroke];
+        const explored = document.fog.exploration
+          ? [...document.fog.explored, newStroke]
+          : document.fog.explored;
+        return {
+          ...document,
+          doors,
+          fog: { ...document.fog, strokes, explored },
+        };
+      });
+    },
+    [applyChange],
+  );
+
+  const clearDoors = useCallback(() => {
+    const current = tabletopRef.current;
+    if (current.doors.length === 0) return;
+    const doorStrokeIds = new Set(
+      current.doors.map((door) => doorFogStrokeId(door.id)),
+    );
+    applyChange((document) => {
+      const strokes = document.fog.strokes.filter(
+        (stroke) => !doorStrokeIds.has(stroke.id),
+      );
+      return {
+        ...document,
+        doors: [],
+        fog:
+          strokes.length === document.fog.strokes.length
+            ? document.fog
+            : { ...document.fog, strokes },
+      };
+    });
+  }, [applyChange]);
+
+  const applyHealthDelta = useCallback(
+    (
+      targets: Array<{ combatantId?: string; tokenId?: string }>,
+      delta: number,
+    ) => {
+      if (targets.length === 0 || delta === 0) return;
+      const combatantIds = new Set(
+        targets
+          .map((target) => target.combatantId)
+          .filter((id): id is string => Boolean(id)),
+      );
+      const tokenIds = new Set(
+        targets
+          .map((target) => target.tokenId)
+          .filter((id): id is string => Boolean(id)),
+      );
+
+      const shift = (hp: { current: number; max: number }) => ({
+        ...hp,
+        current: clamp(hp.current + delta, 0, hp.max),
+      });
+
+      applyChange((document) => {
+        const tokens = document.tokens.map((token) =>
+          token.hp && tokenIds.has(token.id)
+            ? { ...token, hp: shift(token.hp) }
+            : token,
+        );
+        const combatants = document.initiative.combatants.map((combatant) => {
+          const matches =
+            combatantIds.has(combatant.id) ||
+            (combatant.tokenId !== undefined &&
+              tokenIds.has(combatant.tokenId));
+          return combatant.hp && matches
+            ? { ...combatant, hp: shift(combatant.hp) }
+            : combatant;
+        });
+        const tokensChanged = tokens.some(
+          (token, index) => token !== document.tokens[index],
+        );
+        const combatantsChanged = combatants.some(
+          (combatant, index) =>
+            combatant !== document.initiative.combatants[index],
+        );
+        if (!tokensChanged && !combatantsChanged) return document;
+        return {
+          ...document,
+          tokens: tokensChanged ? tokens : document.tokens,
+          initiative: combatantsChanged
+            ? { ...document.initiative, combatants }
+            : document.initiative,
+        };
+      });
+
+      const label = delta < 0 ? "de dano" : "de cura";
+      showToast(
+        `${Math.abs(delta)} ${label} em ${targets.length} ${
+          targets.length === 1 ? "alvo" : "alvos"
+        }.`,
+        delta < 0 ? "warning" : "success",
+      );
+    },
+    [applyChange, showToast],
   );
 
   const handleBackgroundFile = useCallback(
@@ -3035,6 +3380,8 @@ export function EditorApp({
         p: "draw",
         m: "measure",
         a: "measure-area",
+        e: "template",
+        j: "door",
       };
       if (shortcut === "g") {
         event.preventDefault();
@@ -3137,6 +3484,16 @@ export function EditorApp({
     });
   }, []);
 
+  const initiativeSelectedTokenIds = useMemo(
+    () =>
+      multiTokenIds.length > 0
+        ? multiTokenIds
+        : selectedTokenId
+          ? [selectedTokenId]
+          : [],
+    [multiTokenIds, selectedTokenId],
+  );
+
   const effectiveTool: Tool = spacePanning ? "pan" : tool;
   const hasContent =
     Boolean(tabletop.background.imageDataUrl) ||
@@ -3144,7 +3501,10 @@ export function EditorApp({
     tabletop.tokens.length > 0 ||
     tabletop.fog.baseHidden ||
     tabletop.fog.strokes.length > 0 ||
-    tabletop.drawings.length > 0;
+    tabletop.drawings.length > 0 ||
+    tabletop.templates.length > 0 ||
+    tabletop.doors.length > 0 ||
+    tabletop.lighting.darkness > 0;
   const canUndo = pastRef.current.length > 0;
   const canRedo = futureRef.current.length > 0;
   void historyRevision;
@@ -3529,6 +3889,7 @@ export function EditorApp({
             tapSelectsWhilePanning={isMobileLayout}
             brushSize={brushSize}
             fogShape={fogShape}
+            templateShape={templateShape}
             drawColor={drawColor}
             drawSize={drawSize}
             drawPreviewOverlay={liveDrawPreview}
@@ -3581,6 +3942,12 @@ export function EditorApp({
             onInteractionEnd={handleInteractionEnd}
             onAddFogStroke={appendFogStroke}
             onAddDrawStroke={appendDrawStroke}
+            onAddAreaTemplate={addAreaTemplate}
+            onRemoveAreaTemplate={removeAreaTemplate}
+            onMoveAreaTemplate={moveAreaTemplate}
+            onAddDoor={addDoor}
+            onMoveDoor={moveDoor}
+            onToggleDoor={toggleDoor}
             onMeasurementChange={updateLiveMeasurement}
             onFogPreviewChange={updateLiveFogPreview}
             onDrawPreviewChange={updateLiveDrawPreview}
@@ -3756,7 +4123,13 @@ export function EditorApp({
               <Button
                 type="button"
                 variant="ghost"
-                onClick={() => replaceFog({ baseHidden: true, strokes: [] })}
+                onClick={() =>
+                  replaceFog({
+                    ...tabletopRef.current.fog,
+                    baseHidden: true,
+                    strokes: [],
+                  })
+                }
               >
                 <EyeClosedIcon size={16} />
                 Ocultar tudo
@@ -3771,7 +4144,12 @@ export function EditorApp({
                     description: `Isso remove ${strokeCount} ${strokeCount === 1 ? "traço" : "traços"} e revela todo o mapa. Você ainda poderá usar Desfazer nesta sessão.`,
                     actionLabel: "Limpar névoa",
                     action: () => {
-                      replaceFog({ baseHidden: false, strokes: [] });
+                      replaceFog({
+                        ...tabletopRef.current.fog,
+                        baseHidden: false,
+                        strokes: [],
+                        explored: [],
+                      });
                       showToast("Névoa limpa.", "success");
                     },
                   });
@@ -3852,6 +4230,133 @@ export function EditorApp({
                     count === 1
                       ? "Traço removido."
                       : `${count} traços removidos.`,
+                    "success",
+                  );
+                }}
+              >
+                <TrashIcon size={16} />
+                Limpar
+              </Button>
+            </div>
+          ) : null}
+
+          {tool === "template" ? (
+            <div className="brush-control">
+              <span className="brush-mode draw">
+                <TemplateIcon size={16} />
+                Gabaritos
+              </span>
+              <ToggleGroup
+                className="fog-shape-switch"
+                aria-label="Forma do gabarito"
+                value={[templateShape]}
+                onValueChange={(value) => {
+                  const shape = value[0];
+                  if (
+                    shape === "cone" ||
+                    shape === "circle" ||
+                    shape === "line" ||
+                    shape === "square"
+                  ) {
+                    setTemplateShape(shape);
+                  }
+                }}
+                spacing={0}
+              >
+                {(
+                  [
+                    [
+                      "circle",
+                      "Esfera",
+                      <EllipseIcon key="circle" size={16} />,
+                    ],
+                    ["cone", "Cone", <ConeIcon key="cone" size={16} />],
+                    ["line", "Linha", <MeasureIcon key="line" size={16} />],
+                    [
+                      "square",
+                      "Cubo",
+                      <RectangleIcon key="square" size={16} />,
+                    ],
+                  ] as const
+                ).map(([shape, label, icon]) => (
+                  <ToggleGroupItem
+                    key={shape}
+                    value={shape}
+                    className={`fog-shape-button${
+                      templateShape === shape ? " is-active" : ""
+                    }`}
+                    aria-label={label}
+                    title={label}
+                  >
+                    {icon}
+                  </ToggleGroupItem>
+                ))}
+              </ToggleGroup>
+              <div className="swatch-list">
+                {DRAW_COLORS.map((color) => (
+                  <Button
+                    key={color}
+                    type="button"
+                    variant="ghost"
+                    size="icon-xs"
+                    className={`color-swatch${
+                      drawColor === color ? " is-selected" : ""
+                    }`}
+                    style={{ backgroundColor: color }}
+                    aria-label={`Usar cor ${color}`}
+                    onClick={() => setDrawColor(color)}
+                  >
+                    {drawColor === color ? <CheckIcon size={13} /> : null}
+                  </Button>
+                ))}
+              </div>
+              <span className="measurement-help">
+                Arraste vazio cria · arraste um gabarito move · clique remove
+              </span>
+              <Separator orientation="vertical" className="brush-divider" />
+              <Button
+                type="button"
+                variant="ghost"
+                disabled={tabletop.templates.length === 0}
+                onClick={() => {
+                  const count = tabletop.templates.length;
+                  clearAreaTemplates();
+                  showToast(
+                    count === 1
+                      ? "Gabarito removido."
+                      : `${count} gabaritos removidos.`,
+                    "success",
+                  );
+                }}
+              >
+                <TrashIcon size={16} />
+                Limpar
+              </Button>
+            </div>
+          ) : null}
+
+          {tool === "door" ? (
+            <div className="brush-control">
+              <span className="brush-mode draw">
+                <DoorIcon size={16} />
+                Portas
+              </span>
+              <span className="measurement-help">
+                Arraste vazio cria · arraste uma porta move · clique abre ou
+                fecha
+              </span>
+              <Separator orientation="vertical" className="brush-divider" />
+              <Button
+                type="button"
+                variant="ghost"
+                disabled={tabletop.doors.length === 0}
+                onClick={() => {
+                  const count = tabletop.doors.length;
+                  clearDoors();
+                  showToast(
+                    count === 1
+                      ? "Porta removida."
+                      : `${count} portas removidas.`,
                     "success",
                   );
                 }}
@@ -4035,6 +4540,8 @@ export function EditorApp({
                     }
                     onPatchBackground={patchBackground}
                     onPatchGrid={patchGrid}
+                    onPatchLighting={patchLighting}
+                    onToggleFogExploration={toggleFogExploration}
                   />
                 ) : panel === "dice" ? (
                   <QuickDice
@@ -4062,6 +4569,8 @@ export function EditorApp({
                     tokens={tabletop.tokens}
                     state={tabletop.initiative}
                     onStateChange={setInitiativeState}
+                    selectedTokenIds={initiativeSelectedTokenIds}
+                    onApplyHealthDelta={applyHealthDelta}
                     onFocusToken={(tokenId) => {
                       setSelectedTokenId(tokenId);
                       setSelectedObjectId(null);
@@ -4332,6 +4841,10 @@ export function EditorApp({
             <span>Medir distância / área</span>
             <kbd>M</kbd>
             <kbd>A</kbd>
+            <span>Caneta / gabaritos de área / portas</span>
+            <kbd>P</kbd>
+            <kbd>E</kbd>
+            <kbd>J</kbd>
             <span>Grade / duplicar / bloquear</span>
             <kbd>G</kbd>
             <kbd>D</kbd>

@@ -32,7 +32,9 @@ import {
   MusicIcon,
   ObjectIcon,
   PenIcon,
+  DoorIcon,
   SwordsIcon,
+  TemplateIcon,
   TokenIcon,
   TvIcon,
 } from "./Icons";
@@ -193,6 +195,13 @@ export function EditorToolbar({
           isActive={tool === "fog-reveal"}
           onClick={() => onSelectTool("fog-reveal")}
         />
+        <ToolbarButton
+          icon={<DoorIcon size={20} />}
+          label="Portas e passagens"
+          shortcut="J"
+          isActive={tool === "door"}
+          onClick={() => onSelectTool("door")}
+        />
 
         <div className="toolbar-subdivider" />
 
@@ -202,6 +211,13 @@ export function EditorToolbar({
           shortcut="P"
           isActive={tool === "draw"}
           onClick={() => onSelectTool("draw")}
+        />
+        <ToolbarButton
+          icon={<TemplateIcon size={20} />}
+          label="Gabaritos de área"
+          shortcut="E"
+          isActive={tool === "template"}
+          onClick={() => onSelectTool("template")}
         />
       </div>
 

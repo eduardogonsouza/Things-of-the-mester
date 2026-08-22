@@ -4,8 +4,24 @@ import { Label } from "@/components/ui/label";
 import { Slider } from "@/components/ui/slider";
 import { ScrollArea } from "@/components/ui/scroll-area";
 import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group";
-import { CloseIcon, UploadIcon, ImageIcon, CheckIcon, PlusIcon, GridIcon } from "./Icons";
-import type { BackgroundSettings, GridSettings, TabletopDocument } from "../model";
+import {
+  CheckIcon,
+  CloseIcon,
+  FootprintsIcon,
+  GridIcon,
+  ImageIcon,
+  MoonIcon,
+  PlusIcon,
+  SunIcon,
+  UploadIcon,
+} from "./Icons";
+import { NIGHT_DARKNESS } from "../model";
+import type {
+  BackgroundSettings,
+  GridSettings,
+  SceneLighting,
+  TabletopDocument,
+} from "../model";
 
 const MAX_IMAGE_FILE_SIZE_MB = 10;
 
@@ -28,6 +44,8 @@ interface BackgroundInspectorProps {
   onChooseBackground: () => void;
   onPatchBackground: (patch: Partial<BackgroundSettings>, commitToHistory: boolean) => void;
   onPatchGrid: (patch: Partial<GridSettings>, commitToHistory: boolean) => void;
+  onPatchLighting: (patch: Partial<SceneLighting>, commitToHistory: boolean) => void;
+  onToggleFogExploration: () => void;
 }
 
 export function BackgroundInspector({
@@ -36,7 +54,10 @@ export function BackgroundInspector({
   onChooseBackground,
   onPatchBackground,
   onPatchGrid,
+  onPatchLighting,
+  onToggleFogExploration,
 }: BackgroundInspectorProps) {
+  const darknessPercent = Math.round(tabletop.lighting.darkness * 100);
   return (
     <aside className="inspector animate-slide-in-right" aria-label="Configurações do fundo e grade">
       <div className="inspector-header">
@@ -161,6 +182,133 @@ export function BackgroundInspector({
               </Label>
             </div>
           </div>
+        </section>
+
+        <section className="inspector-section">
+          <div className="section-heading">
+            <div>
+              <strong>Iluminação da Cena</strong>
+              <p>Interruptor de dia e noite desta cena.</p>
+            </div>
+          </div>
+
+          <div className="field">
+            <span>Ambiente</span>
+            <ToggleGroup
+              className="segmented"
+              value={[darknessPercent === 0 ? "day" : "night"]}
+              onValueChange={(value) => {
+                const preset = value[0];
+                if (preset === "day") {
+                  onPatchLighting({ darkness: 0 }, true);
+                } else if (preset === "night") {
+                  onPatchLighting({ darkness: NIGHT_DARKNESS }, true);
+                }
+              }}
+              variant="outline"
+              spacing={0}
+            >
+              <ToggleGroupItem
+                value="day"
+                className={darknessPercent === 0 ? "is-active" : ""}
+              >
+                <SunIcon size={15} />
+                Dia
+              </ToggleGroupItem>
+              <ToggleGroupItem
+                value="night"
+                className={darknessPercent > 0 ? "is-active" : ""}
+              >
+                <MoonIcon size={15} />
+                Noite
+              </ToggleGroupItem>
+            </ToggleGroup>
+          </div>
+
+          <Label className="range-field">
+            <span>
+              <b>Escuridão</b>
+              <output>{darknessPercent}%</output>
+            </span>
+            <Slider
+              min={0}
+              max={1}
+              step={0.02}
+              value={tabletop.lighting.darkness}
+              onValueChange={(value) =>
+                onPatchLighting(
+                  { darkness: typeof value === "number" ? value : value[0] },
+                  false,
+                )
+              }
+            />
+          </Label>
+
+          <div className="field">
+            <span>Cor da escuridão</span>
+            <div className="background-presets">
+              {[
+                { name: "Noite Fria", color: "#050914" },
+                { name: "Breu", color: "#000000" },
+                { name: "Luar", color: "#0b1730" },
+                { name: "Névoa Roxa", color: "#140b22" },
+              ].map((preset) => (
+                <Button
+                  key={preset.color}
+                  type="button"
+                  variant="ghost"
+                  size="icon"
+                  style={{ backgroundColor: preset.color }}
+                  className={
+                    tabletop.lighting.color === preset.color ? "is-selected" : ""
+                  }
+                  aria-label={preset.name}
+                  title={preset.name}
+                  onClick={() => onPatchLighting({ color: preset.color }, true)}
+                >
+                  {tabletop.lighting.color === preset.color ? (
+                    <CheckIcon size={14} />
+                  ) : null}
+                </Button>
+              ))}
+            </div>
+            <small className="field-hint">
+              O mestre enxerga a cena mais clara do que os jogadores.
+            </small>
+          </div>
+        </section>
+
+        <section className="inspector-section">
+          <div className="section-heading">
+            <div>
+              <strong>Névoa por Exploração</strong>
+              <p>Áreas já vistas voltam em penumbra, não no breu.</p>
+            </div>
+            <Button
+              type="button"
+              variant="ghost"
+              size="icon"
+              className={`mini-toggle${tabletop.fog.exploration ? " is-on" : ""}`}
+              aria-label={
+                tabletop.fog.exploration
+                  ? "Desativar memória de exploração"
+                  : "Ativar memória de exploração"
+              }
+              aria-pressed={tabletop.fog.exploration}
+              onClick={onToggleFogExploration}
+            >
+              <FootprintsIcon size={17} />
+            </Button>
+          </div>
+          <small className="field-hint">
+            {tabletop.fog.exploration
+              ? `${tabletop.fog.explored.length} ${
+                  tabletop.fog.explored.length === 1
+                    ? "área lembrada"
+                    : "áreas lembradas"
+                } nesta cena.`
+              : "Enquanto desligada, ocultar uma área revelada a devolve ao breu total."}
+          </small>
         </section>
 
         <section className="inspector-section">

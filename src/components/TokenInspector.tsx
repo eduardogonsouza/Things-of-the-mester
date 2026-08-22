@@ -238,6 +238,20 @@ export function TokenInspector({
                     }}
                   />
                 </div>
+                <label className="token-hp-visibility">
+                  <input
+                    type="checkbox"
+                    checked={selectedToken.hpHiddenFromPlayers === true}
+                    onChange={(event) =>
+                      onPatchToken(
+                        selectedToken.id,
+                        { hpHiddenFromPlayers: event.target.checked },
+                        true
+                      )
+                    }
+                  />
+                  <span>Esconder a barra de vida dos jogadores</span>
+                </label>
               </div>
 
               <div className="field mt-2">

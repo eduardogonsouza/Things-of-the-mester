@@ -1,4 +1,4 @@
-import React, { useState, useCallback } from "react";
+import React, { useCallback } from "react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { ScrollArea } from "@/components/ui/scroll-area";
@@ -66,7 +66,6 @@ export function QuickDice({
   className?: string;
 }) {
   const { diceCount, modifier, currentResult, history } = state;
-  const [isRolling, setIsRolling] = useState(false);
 
   const setDiceCount = useCallback(
     (value: number | ((prev: number) => number)) =>
@@ -88,7 +87,6 @@ export function QuickDice({
 
   const rollDice = useCallback(
     (die: DieType) => {
-      setIsRolling(true);
       const sides = DIE_SIDES[die];
       const count = Math.max(1, Math.min(20, diceCount));
       const mod = modifier || 0;
@@ -119,15 +117,12 @@ export function QuickDice({
         timestamp: timeStr,
       };
 
-      setTimeout(() => {
-        onStateChange((prev) => ({
-          ...prev,
-          currentResult: newResult,
-          history: [newResult, ...prev.history].slice(0, 30),
-        }));
-        setIsRolling(false);
-        onRollComplete?.(newResult);
-      }, 350);
+      onStateChange((prev) => ({
+        ...prev,
+        currentResult: newResult,
+        history: [newResult, ...prev.history].slice(0, 30),
+      }));
+      onRollComplete?.(newResult);
     },
     [diceCount, modifier, onRollComplete, onStateChange]
   );
@@ -230,9 +225,8 @@ export function QuickDice({
           <button
             key={die}
             type="button"
-            className={`dice-btn ${isRolling ? "animate-dice-roll" : ""}`}
+            className="dice-btn"
             onClick={() => rollDice(die)}
-            disabled={isRolling}
           >
             <span className="text-base leading-none text-primary">{DIE_ICONS[die]}</span>
             <span>{die.toUpperCase()}</span>
