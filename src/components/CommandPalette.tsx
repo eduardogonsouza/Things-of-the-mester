@@ -116,6 +116,30 @@ export function CommandPalette({
         },
       },
       {
+        id: "tool-template",
+        category: "Ferramentas",
+        label: "Gabaritos de área",
+        sublabel: "Cone, esfera, linha e cubo para magias",
+        icon: "🎯",
+        shortcut: "E",
+        perform: () => {
+          onSelectTool("template");
+          onClose();
+        },
+      },
+      {
+        id: "tool-door",
+        category: "Ferramentas",
+        label: "Portas e passagens",
+        sublabel: "Segmento que abre e fecha, revelando a passagem",
+        icon: "🚪",
+        shortcut: "J",
+        perform: () => {
+          onSelectTool("door");
+          onClose();
+        },
+      },
+      {
         id: "tool-fog-hide",
         category: "Ferramentas",
         label: "Névoa: Ocultar Área",

@@ -1,6 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { Button } from "@/components/ui/button";
-import { ConditionBadgesList } from "./components/ConditionBadges";
 import { CloseIcon, ExpandIcon } from "./components/Icons";
 import {
   TabletopStage,
@@ -15,9 +14,12 @@ import {
   type LivePlayerPointerMessage,
   type LivePlayerStatusMessage,
   type LiveReadyMessage,
+  type LiveSyncChannel,
   type LiveTokenMoveMessage,
   type LiveViewportMessage,
 } from "./liveSync";
+import { getSupabaseClient } from "./auth/supabaseClient";
+import { createRemoteLiveChannel } from "./sync/realtimeLiveChannel";
 import {
   normalizeImportedDocument,
   type DrawStroke,
@@ -228,13 +230,16 @@ function withinWorld(
 }
 
 export interface PlayerViewProps {
-
-store?: TabletopStore;
+  store?: TabletopStore;
+  remoteTabletopId?: string;
 }
 
-export function PlayerView({ store = localTabletopStore }: PlayerViewProps = {}) {
+export function PlayerView({
+  store = localTabletopStore,
+  remoteTabletopId,
+}: PlayerViewProps = {}) {
   const viewRef = useRef<HTMLDivElement | null>(null);
-  const channelRef = useRef<BroadcastChannel | null>(null);
+  const channelRef = useRef<LiveSyncChannel | null>(null);
   const pointerFrameRef = useRef<number | null>(null);
   const pendingPointerRef = useRef<Point | null>(null);
   const [tabletop, setTabletop] = useState<TabletopDocument | null>(null);
@@ -501,7 +506,11 @@ export function PlayerView({ store = localTabletopStore }: PlayerViewProps = {})
   useEffect(() => {
     let active = true;
     let polling = false;
-    const channel = createLiveSyncChannel();
+    const supabase = remoteTabletopId ? getSupabaseClient() : null;
+    const channel =
+      remoteTabletopId && supabase
+        ? createRemoteLiveChannel(supabase, remoteTabletopId)
+        : createLiveSyncChannel();
     channelRef.current = channel;
 
     const postPlayerStatus = (connected: boolean) => {
@@ -634,7 +643,7 @@ export function PlayerView({ store = localTabletopStore }: PlayerViewProps = {})
       }
       channelRef.current = null;
     };
-  }, [store, pushDiceRoll]);
+  }, [store, pushDiceRoll, remoteTabletopId]);
 
   useEffect(() => {
     const channel = channelRef.current;
@@ -725,47 +734,6 @@ export function PlayerView({ store = localTabletopStore }: PlayerViewProps = {})
           <span>{fullscreen ? "Sair" : "Tela cheia"}</span>
         </Button>
       </div>
-
-      {tabletop && tabletop.initiative.combatants.length > 0 ? (
-        <div className="player-initiative" role="status">
-          <div className="player-initiative-header">
-            <span>ORDEM DE COMBATE</span>
-            <span className="player-initiative-round">
-              Rodada {tabletop.initiative.round}
-            </span>
-          </div>
-          <ol className="player-initiative-list">
-            {tabletop.initiative.combatants.map((combatant, index) => {
-              const isCurrentTurn =
-                index === tabletop.initiative.currentTurnIndex;
-              return (
-                <li
-                  key={combatant.id}
-                  className={`player-initiative-item${
-                    isCurrentTurn ? " is-active-turn" : ""
-                  }`}
-                >
-                  <span
-                    className="player-initiative-dot"
-                    style={{ backgroundColor: combatant.color ?? "#7a8698" }}
-                  />
-                  <span className="player-initiative-name">
-                    {combatant.name}
-                  </span>
-                  {combatant.hp && (
-                    <span className="player-initiative-hp">
-                      {combatant.hp.current}/{combatant.hp.max}
-                    </span>
-                  )}
-                  {combatant.conditions && combatant.conditions.length > 0 && (
-                    <ConditionBadgesList conditions={combatant.conditions} />
-                  )}
-                </li>
-              );
-            })}
-          </ol>
-        </div>
-      ) : null}
 
       {diceRolls.length > 0 && (
         <div className="player-dice-rolls">

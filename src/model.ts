@@ -7,12 +7,15 @@ export type Tool =
   | "fog-reveal"
   | "draw"
   | "measure"
-  | "measure-area";
+  | "measure-area"
+  | "template"
+  | "door";
 
 export type BackgroundFit = "cover" | "contain" | "stretch";
 export type TokenFrame = "circle" | "square" | "none";
 export type ObjectLayer = "below-tokens" | "above-tokens";
 export type FogShape = "brush" | "rectangle" | "ellipse";
+export type AreaTemplateShape = "cone" | "circle" | "line" | "square";
 
 export interface Point {
   x: number;
@@ -56,6 +59,7 @@ export interface TokenEntity {
   stackOrder?: number;
   conditions?: string[];
   hp?: { current: number; max: number };
+  hpHiddenFromPlayers?: boolean;
 }
 
 export interface ObjectEntity {
@@ -98,6 +102,25 @@ export interface FogStroke {
   shape: FogShape;
   points: Point[];
   size: number;
+}
+
+export interface AreaTemplate {
+  id: string;
+  shape: AreaTemplateShape;
+  points: Point[];
+  color: string;
+  size: number;
+}
+
+export interface DoorMarker {
+  id: string;
+  points: Point[];
+  open: boolean;
+}
+
+export interface SceneLighting {
+  darkness: number;
+  color: string;
 }
 
 export interface InitiativeItem {
@@ -156,8 +179,13 @@ export interface TabletopScene {
   fog: {
     baseHidden: boolean;
     strokes: FogStroke[];
+    exploration: boolean;
+    explored: FogStroke[];
   };
   drawings: DrawStroke[];
+  templates: AreaTemplate[];
+  doors: DoorMarker[];
+  lighting: SceneLighting;
   audio: SceneAudio;
 }
 
@@ -200,8 +228,13 @@ export interface TabletopDocument {
   fog: {
     baseHidden: boolean;
     strokes: FogStroke[];
+    exploration: boolean;
+    explored: FogStroke[];
   };
   drawings: DrawStroke[];
+  templates: AreaTemplate[];
+  doors: DoorMarker[];
+  lighting: SceneLighting;
   audio: SceneAudio;
   scenes: TabletopScene[];
   activeSceneId: string;
@@ -222,6 +255,9 @@ export type SceneProjection = Pick<
   | "tokens"
   | "fog"
   | "drawings"
+  | "templates"
+  | "doors"
+  | "lighting"
   | "audio"
 >;
 
@@ -232,6 +268,12 @@ export const MAX_INITIATIVE_COMBATANTS = 200;
 export const MAX_INITIATIVE_CONDITIONS = 20;
 export const MAX_INITIATIVE_ROUND = 9999;
 export const MAX_INITIATIVE_SCORE = 999;
+export const MAX_TOKEN_CONDITIONS = 20;
+export const MAX_TOKEN_HP = 99_999;
+export const MAX_AREA_TEMPLATES = 100;
+export const MAX_DOORS = 100;
+export const DOOR_FOG_PADDING = 24;
+export const NIGHT_DARKNESS = 0.72;
 
 const DEFAULT_BACKGROUND: BackgroundSettings = {
   color: "#171b24",
@@ -246,6 +288,11 @@ const DEFAULT_GRID: GridSettings = {
   color: "#ffffff",
   opacity: 0.18,
   metersPerCell: 1.5,
+};
+
+const DEFAULT_LIGHTING: SceneLighting = {
+  darkness: 0,
+  color: "#050914",
 };
 
 const DEFAULT_SCENE_AUDIO: SceneAudio = {
@@ -264,6 +311,7 @@ const MAX_LIBRARY_ITEMS = 1_000;
 const MAX_AUDIO_LIBRARY_ITEMS = 200;
 const MAX_FOG_STROKES = 5_000;
 const MAX_DRAWING_STROKES = 5_000;
+const DEFAULT_TEMPLATE_COLOR = "#67d8ff";
 const MAX_POINTS_PER_STROKE = 20_000;
 const MAX_TEXT_LENGTH = 160;
 const MIN_STACK_ORDER = -1_000_000_000;
@@ -323,8 +371,13 @@ export function createBlankScene(name = "Nova cena"): TabletopScene {
     fog: {
       baseHidden: false,
       strokes: [],
+      exploration: false,
+      explored: [],
     },
     drawings: [],
+    templates: [],
+    doors: [],
+    lighting: { ...DEFAULT_LIGHTING },
     audio: { ...DEFAULT_SCENE_AUDIO },
   };
 }
@@ -340,6 +393,9 @@ function shareDocumentProjection(
     tokens: document.tokens,
     fog: document.fog,
     drawings: document.drawings,
+    templates: document.templates,
+    doors: document.doors,
+    lighting: document.lighting,
     audio: document.audio,
   };
 }
@@ -356,6 +412,9 @@ function projectionAlreadyShared(
     scene.tokens === document.tokens &&
     scene.fog === document.fog &&
     scene.drawings === document.drawings &&
+    scene.templates === document.templates &&
+    scene.doors === document.doors &&
+    scene.lighting === document.lighting &&
     scene.audio === document.audio
   );
 }
@@ -369,7 +428,11 @@ function freezeProjectionInDevelopment(document: TabletopDocument): void {
   Object.freeze(document.objects);
   Object.freeze(document.fog);
   Object.freeze(document.fog.strokes);
+  Object.freeze(document.fog.explored);
   Object.freeze(document.drawings);
+  Object.freeze(document.templates);
+  Object.freeze(document.doors);
+  Object.freeze(document.lighting);
   Object.freeze(document.audio);
   Object.freeze(document.scenes);
 }
@@ -625,6 +688,9 @@ function normalizeProjection(
     tokens: normalizeTokens(input.tokens, fallback.tokens),
     fog: normalizeFog(input.fog, fallback.fog),
     drawings: normalizeDrawings(input.drawings, fallback.drawings),
+    templates: normalizeTemplates(input.templates, fallback.templates),
+    doors: normalizeDoors(input.doors, fallback.doors),
+    lighting: normalizeLighting(input.lighting, fallback.lighting),
     audio: normalizeSceneAudio(input.audio, fallback.audio),
   };
 }
@@ -806,10 +872,136 @@ function normalizeFog(
         .filter((stroke): stroke is FogStroke => stroke !== null)
     : fallback.strokes.map(cloneFogStroke);
 
+  const exploredIds = new Set<string>();
+  const explored = Array.isArray(input.explored)
+    ? input.explored
+        .slice(0, MAX_FOG_STROKES)
+        .map((stroke, index) =>
+          normalizeFogStroke(stroke, index, exploredIds),
+        )
+        .filter(
+          (stroke): stroke is FogStroke =>
+            stroke !== null && stroke.mode === "reveal",
+        )
+    : fallback.explored.map(cloneFogStroke);
+
   return {
     baseHidden: readBoolean(input.baseHidden, fallback.baseHidden),
     strokes,
+    exploration: readBoolean(input.exploration, fallback.exploration),
+    explored,
   };
+}
+
+function normalizeLighting(
+  input: unknown,
+  fallback: SceneLighting,
+): SceneLighting {
+  if (!isRecord(input)) {
+    return { ...fallback };
+  }
+
+  return {
+    darkness: readBoundedNumber(input.darkness, fallback.darkness, 0, 1),
+    color: readColor(input.color, fallback.color),
+  };
+}
+
+function normalizeTemplates(
+  input: unknown,
+  fallback: AreaTemplate[],
+): AreaTemplate[] {
+  if (!Array.isArray(input)) {
+    return fallback.map(cloneAreaTemplate);
+  }
+
+  const usedIds = new Set<string>();
+  return input
+    .slice(0, MAX_AREA_TEMPLATES)
+    .map((template, index) => normalizeTemplate(template, index, usedIds))
+    .filter((template): template is AreaTemplate => template !== null);
+}
+
+function normalizeTemplate(
+  input: unknown,
+  index: number,
+  usedIds: Set<string>,
+): AreaTemplate | null {
+  if (!isRecord(input) || !Array.isArray(input.points)) {
+    return null;
+  }
+
+  const points = input.points
+    .slice(0, 2)
+    .map(normalizePoint)
+    .filter((point): point is Point => point !== null);
+
+  if (points.length < 2) {
+    return null;
+  }
+
+  return {
+    id: readUniqueId(input.id, `template-${index + 1}`, usedIds),
+    shape: readTemplateShape(input.shape, "circle"),
+    points,
+    color: readColor(input.color, DEFAULT_TEMPLATE_COLOR),
+    size: readBoundedNumber(input.size, 50, 1, 800),
+  };
+}
+
+function normalizeDoors(
+  input: unknown,
+  fallback: DoorMarker[],
+): DoorMarker[] {
+  if (!Array.isArray(input)) {
+    return fallback.map(cloneDoor);
+  }
+
+  const usedIds = new Set<string>();
+  return input
+    .slice(0, MAX_DOORS)
+    .map((door, index) => normalizeDoor(door, index, usedIds))
+    .filter((door): door is DoorMarker => door !== null);
+}
+
+function normalizeDoor(
+  input: unknown,
+  index: number,
+  usedIds: Set<string>,
+): DoorMarker | null {
+  if (!isRecord(input) || !Array.isArray(input.points)) {
+    return null;
+  }
+
+  const points = input.points
+    .slice(0, 2)
+    .map(normalizePoint)
+    .filter((point): point is Point => point !== null);
+
+  if (points.length < 2) {
+    return null;
+  }
+
+  return {
+    id: readUniqueId(input.id, `door-${index + 1}`, usedIds),
+    points,
+    open: readBoolean(input.open, false),
+  };
+}
+
+export function computeDoorFogBounds(
+  points: Point[],
+  padding = DOOR_FOG_PADDING,
+): [Point, Point] {
+  const [start, end] = points;
+  const minX = Math.min(start.x, end.x) - padding;
+  const minY = Math.min(start.y, end.y) - padding;
+  const maxX = Math.max(start.x, end.x) + padding;
+  const maxY = Math.max(start.y, end.y) + padding;
+  return [
+    { x: clamp(minX, 0, WORLD_WIDTH), y: clamp(minY, 0, WORLD_HEIGHT) },
+    { x: clamp(maxX, 0, WORLD_WIDTH), y: clamp(maxY, 0, WORLD_HEIGHT) },
+  ];
 }
 
 function normalizeInitiative(input: unknown): InitiativeState {
@@ -883,14 +1075,12 @@ function normalizeInitiativeItem(
     };
   }
 
-  if (Array.isArray(input.conditions)) {
-    const conditions = input.conditions
-      .slice(0, MAX_INITIATIVE_CONDITIONS)
-      .map((condition) => readOptionalText(condition))
-      .filter((condition): condition is string => condition !== null);
-    if (conditions.length > 0) {
-      item.conditions = conditions;
-    }
+  const conditions = normalizeConditionIds(input.conditions).slice(
+    0,
+    MAX_INITIATIVE_CONDITIONS,
+  );
+  if (conditions.length > 0) {
+    item.conditions = conditions;
   }
 
   return item;
@@ -980,7 +1170,7 @@ function normalizeToken(
   const id = readUniqueId(input.id, `token-${index + 1}`, usedIds);
   const imageDataUrl = readImageDataUrl(input.imageDataUrl);
 
-  return {
+  const token: TokenEntity = {
     id,
     name: readText(input.name, `Token ${index + 1}`),
     x: readBoundedNumber(input.x, WORLD_WIDTH / 2, 0, WORLD_WIDTH),
@@ -1005,6 +1195,43 @@ function normalizeToken(
       MAX_STACK_ORDER,
     ),
   };
+
+  if (isRecord(input.hp)) {
+    token.hp = {
+      current: Math.round(
+        readBoundedNumber(input.hp.current, 0, -MAX_TOKEN_HP, MAX_TOKEN_HP),
+      ),
+      max: Math.round(readBoundedNumber(input.hp.max, 0, 0, MAX_TOKEN_HP)),
+    };
+  }
+
+  if (readBoolean(input.hpHiddenFromPlayers, false)) {
+    token.hpHiddenFromPlayers = true;
+  }
+
+  const conditions = normalizeConditionIds(input.conditions);
+  if (conditions.length > 0) {
+    token.conditions = conditions;
+  }
+
+  return token;
+}
+
+function normalizeConditionIds(input: unknown): string[] {
+  if (!Array.isArray(input)) {
+    return [];
+  }
+
+  const seen = new Set<string>();
+  const conditions: string[] = [];
+  for (const entry of input) {
+    const condition = readOptionalText(entry);
+    if (condition === null || seen.has(condition)) continue;
+    seen.add(condition);
+    conditions.push(condition);
+    if (conditions.length >= MAX_TOKEN_CONDITIONS) break;
+  }
+  return conditions;
 }
 
 function normalizeObject(
@@ -1160,6 +1387,9 @@ function cloneDocumentProjection(
     tokens: document.tokens.map(cloneToken),
     fog: cloneFog(document.fog),
     drawings: document.drawings.map(cloneDrawStroke),
+    templates: document.templates.map(cloneAreaTemplate),
+    doors: document.doors.map(cloneDoor),
+    lighting: { ...document.lighting },
     audio: cloneSceneAudio(document.audio),
   };
 }
@@ -1173,6 +1403,9 @@ function cloneSceneProjection(scene: TabletopScene): SceneProjection {
     tokens: scene.tokens.map(cloneToken),
     fog: cloneFog(scene.fog),
     drawings: scene.drawings.map(cloneDrawStroke),
+    templates: scene.templates.map(cloneAreaTemplate),
+    doors: scene.doors.map(cloneDoor),
+    lighting: { ...scene.lighting },
     audio: cloneSceneAudio(scene.audio),
   };
 }
@@ -1186,7 +1419,14 @@ function cloneScene(scene: TabletopScene): TabletopScene {
 }
 
 function cloneToken(token: TokenEntity): TokenEntity {
-  return { ...token, variants: [...token.variants] };
+  const clone: TokenEntity = { ...token, variants: [...token.variants] };
+  if (token.hp) {
+    clone.hp = { ...token.hp };
+  }
+  if (token.conditions) {
+    clone.conditions = [...token.conditions];
+  }
+  return clone;
 }
 
 function cloneObject(object: ObjectEntity): ObjectEntity {
@@ -1197,6 +1437,22 @@ function cloneFog(fog: TabletopScene["fog"]): TabletopScene["fog"] {
   return {
     baseHidden: fog.baseHidden,
     strokes: fog.strokes.map(cloneFogStroke),
+    exploration: fog.exploration,
+    explored: fog.explored.map(cloneFogStroke),
+  };
+}
+
+function cloneAreaTemplate(template: AreaTemplate): AreaTemplate {
+  return {
+    ...template,
+    points: template.points.map((point) => ({ ...point })),
+  };
+}
+
+function cloneDoor(door: DoorMarker): DoorMarker {
+  return {
+    ...door,
+    points: door.points.map((point) => ({ ...point })),
   };
 }
 
@@ -1309,6 +1565,18 @@ function readTokenFrame(value: unknown, fallback: TokenFrame): TokenFrame {
 
 function readObjectLayer(value: unknown, fallback: ObjectLayer): ObjectLayer {
   return value === "below-tokens" || value === "above-tokens"
+    ? value
+    : fallback;
+}
+
+function readTemplateShape(
+  value: unknown,
+  fallback: AreaTemplateShape,
+): AreaTemplateShape {
+  return value === "cone" ||
+    value === "circle" ||
+    value === "line" ||
+    value === "square"
     ? value
     : fallback;
 }

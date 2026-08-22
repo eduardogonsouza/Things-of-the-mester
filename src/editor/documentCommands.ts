@@ -1,4 +1,6 @@
 import type {
+  AreaTemplate,
+  DoorMarker,
   DrawStroke,
   FogStroke,
   ObjectEntity,
@@ -58,6 +60,20 @@ interface ReplaceDrawingsCommand {
   after: DrawStroke[];
 }
 
+interface ReplaceTemplatesCommand {
+  kind: "replace-templates";
+  sceneId: string;
+  before: AreaTemplate[];
+  after: AreaTemplate[];
+}
+
+interface ReplaceDoorsCommand {
+  kind: "replace-doors";
+  sceneId: string;
+  before: DoorMarker[];
+  after: DoorMarker[];
+}
+
 interface StructuralSceneChange {
   sceneId: string;
   before: TabletopScene | null;
@@ -90,6 +106,8 @@ export type ReversibleDocumentCommand =
   | ReplaceFogCommand
   | AppendDrawStrokeCommand
   | ReplaceDrawingsCommand
+  | ReplaceTemplatesCommand
+  | ReplaceDoorsCommand
   | StructuralCommand;
 
 const POSITION_KEYS = ["x", "y"];
@@ -138,6 +156,9 @@ function projectCanonicalActiveScene(
     document.tokens === scene.tokens &&
     document.fog === scene.fog &&
     document.drawings === scene.drawings &&
+    document.templates === scene.templates &&
+    document.doors === scene.doors &&
+    document.lighting === scene.lighting &&
     document.audio === scene.audio
   ) {
     return document;
@@ -152,6 +173,9 @@ function projectCanonicalActiveScene(
     tokens: scene.tokens,
     fog: scene.fog,
     drawings: scene.drawings,
+    templates: scene.templates,
+    doors: scene.doors,
+    lighting: scene.lighting,
     audio: scene.audio,
   };
 }
@@ -282,6 +306,36 @@ export function createReplaceDrawingsCommand(
     sceneId,
     before: scene.drawings,
     after: drawings,
+  };
+}
+
+export function createReplaceTemplatesCommand(
+  document: TabletopDocument,
+  sceneId: string,
+  templates: AreaTemplate[],
+): ReversibleDocumentCommand | null {
+  const scene = document.scenes.find((candidate) => candidate.id === sceneId);
+  if (!scene || scene.templates === templates) return null;
+  return {
+    kind: "replace-templates",
+    sceneId,
+    before: scene.templates,
+    after: templates,
+  };
+}
+
+export function createReplaceDoorsCommand(
+  document: TabletopDocument,
+  sceneId: string,
+  doors: DoorMarker[],
+): ReversibleDocumentCommand | null {
+  const scene = document.scenes.find((candidate) => candidate.id === sceneId);
+  if (!scene || scene.doors === doors) return null;
+  return {
+    kind: "replace-doors",
+    sceneId,
+    before: scene.doors,
+    after: doors,
   };
 }
 
@@ -426,6 +480,20 @@ export function applyDocumentCommand(
     );
   }
 
+  if (command.kind === "replace-templates") {
+    const templates = direction === "forward" ? command.after : command.before;
+    return replaceScene(document, command.sceneId, (scene) =>
+      scene.templates === templates ? scene : { ...scene, templates },
+    );
+  }
+
+  if (command.kind === "replace-doors") {
+    const doors = direction === "forward" ? command.after : command.before;
+    return replaceScene(document, command.sceneId, (scene) =>
+      scene.doors === doors ? scene : { ...scene, doors },
+    );
+  }
+
   if (command.kind === "append-draw-stroke") {
     return replaceScene(document, command.sceneId, (scene) => {
       const currentIndex = scene.drawings.findIndex(
@@ -495,6 +563,9 @@ function sceneStructuralCost(scene: TabletopScene | null): number {
     scene.tokens.length +
     scene.objects.length +
     scene.fog.strokes.length +
+    scene.fog.explored.length +
+    scene.templates.length +
+    scene.doors.length +
     fogPoints
   );
 }

@@ -659,6 +659,7 @@ async function installBenchmarkHarness(page) {
       "entities-layer",
       "interaction-layer",
       "selection-layer",
+      "drawings-layer",
       "fog-layer",
       "measurement-layer",
     ];
