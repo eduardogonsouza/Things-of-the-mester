@@ -13,10 +13,10 @@ import {
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Switch } from "@/components/ui/switch";
-import { uploadAsset } from "../api/assets";
-import { ApiError } from "../api/client";
-import { createObjectItem, createTokenItem } from "../api/library";
-import { ImageIcon, PlusIcon, TokenIcon } from "../components/Icons";
+import { uploadAsset } from "../../api/assets";
+import { ApiError } from "../../api/client";
+import { createObjectItem, createTokenItem } from "../../api/library";
+import { ImageIcon, PlusIcon, TokenIcon } from "../../components/Icons";
 
 const ACCEPTED_IMAGE = /^image\/(png|jpeg|webp|gif)$/i;
 

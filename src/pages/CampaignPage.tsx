@@ -1,7 +1,7 @@
 import { useCallback } from "react";
 import { Link, useParams } from "react-router-dom";
 import { toast } from "sonner";
-import { Button, buttonVariants } from "@/components/ui/button";
+import { buttonVariants } from "@/components/ui/button";
 import { ApiError } from "../api/client";
 import { getCampaign } from "../api/campaigns";
 import {
@@ -11,7 +11,7 @@ import {
 } from "../api/tabletops";
 import { useAsyncData } from "../hooks/useAsyncData";
 import { PageShell, StateMessage } from "./AppShell";
-import { CreateInline, EntityGrid, formatUpdatedAt, formatUpdatedAtTitle } from "./EntityGrid";
+import { CreateInline, EntityGrid, formatUpdatedAt, formatUpdatedAtTitle } from "./components/EntityGrid";
 
 function describe(error: unknown, fallback: string): string {
   return error instanceof ApiError ? error.message : fallback;

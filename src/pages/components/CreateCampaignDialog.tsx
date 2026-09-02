@@ -13,9 +13,9 @@ import {
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
-import { createCampaign } from "../api/campaigns";
-import { ApiError } from "../api/client";
-import { FolderOpenIcon, PlusIcon } from "../components/Icons";
+import { createCampaign } from "../../api/campaigns";
+import { ApiError } from "../../api/client";
+import { FolderOpenIcon, PlusIcon } from "../../components/Icons";
 
 export function CreateCampaignDialog({ onCreated }: { onCreated: () => void }) {
   const [open, setOpen] = useState(false);

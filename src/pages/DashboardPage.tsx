@@ -5,9 +5,9 @@ import { ApiError } from "../api/client";
 import { listTabletops } from "../api/tabletops";
 import { useAsyncData } from "../hooks/useAsyncData";
 import { PageShell, StateMessage } from "./AppShell";
-import { EntityGrid, formatUpdatedAt, formatUpdatedAtTitle } from "./EntityGrid";
-import { CreateCampaignDialog } from "./CreateCampaignDialog";
-import { ConfirmByNameDialog } from "./ConfirmByNameDialog";
+import { EntityGrid, formatUpdatedAt, formatUpdatedAtTitle } from "./components/EntityGrid";
+import { CreateCampaignDialog } from "./components/CreateCampaignDialog";
+import { ConfirmByNameDialog } from "./components/ConfirmByNameDialog";
 
 function describe(error: unknown, fallback: string): string {
   return error instanceof ApiError ? error.message : fallback;
