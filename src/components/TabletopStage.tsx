@@ -27,7 +27,6 @@ import {
 } from "react";
 import {
   clamp,
-  computeDoorFogBounds,
   createId,
   getTabletopStackEntries,
   snapValue,
@@ -44,9 +43,9 @@ import {
   type Tool,
 } from "../model";
 import { RPG_CONDITIONS, type ConditionDef } from "./ConditionBadges";
-import { isGifImageSource } from "../files";
-import { useLoadedImage } from "../useLoadedImage";
-import { useRenderableImage } from "../useRenderableImage";
+import { isGifImageSource } from "../assets/files";
+import { useLoadedImage } from "../hooks/useLoadedImage";
+import { useRenderableImage } from "../hooks/useRenderableImage";
 import type { LiveMeasurement } from "../live/protocol";
 function queryFlag(name: string, fallback: boolean): boolean {
   if (typeof window === "undefined") {
@@ -181,6 +180,8 @@ interface TokenNodeProps {
   worldWidth: number;
   worldHeight: number;
   lowDetail: boolean;
+  stackFanX: number;
+  stackFanY: number;
   animationsPausedRef: RefObject<boolean>;
   animationDrawDeferredRef: RefObject<boolean>;
   interactionLayerRef: RefObject<Konva.Layer | null>;
@@ -483,6 +484,45 @@ function counterRotatedOffset(
     y: worldOffsetX * sin + worldOffsetY * cos,
   };
 }
+const STACK_BUCKET_UNITS = 6;
+const STACK_FAN_RATIO = 0.3;
+const STACK_FAN_MIN = 9;
+const STACK_FAN_MAX = 26;
+
+function stackedTokenFans(tokens: TokenEntity[]): Map<string, Point> {
+  const buckets = new Map<string, TokenEntity[]>();
+  for (const token of tokens) {
+    const key = `${Math.round(token.x / STACK_BUCKET_UNITS)}:${Math.round(
+      token.y / STACK_BUCKET_UNITS,
+    )}`;
+    const bucket = buckets.get(key);
+    if (bucket) {
+      bucket.push(token);
+    } else {
+      buckets.set(key, [token]);
+    }
+  }
+
+  const fans = new Map<string, Point>();
+  for (const bucket of buckets.values()) {
+    if (bucket.length < 2) continue;
+    const radius = clamp(
+      Math.min(...bucket.map((token) => token.size)) * STACK_FAN_RATIO,
+      STACK_FAN_MIN,
+      STACK_FAN_MAX,
+    );
+    const startAngle = bucket.length === 2 ? 0 : -Math.PI / 2;
+    bucket.forEach((token, index) => {
+      const angle = (index / bucket.length) * Math.PI * 2 + startAngle;
+      fans.set(token.id, {
+        x: Math.cos(angle) * radius,
+        y: Math.sin(angle) * radius,
+      });
+    });
+  }
+  return fans;
+}
+
 type TemplateFigure =
   | { kind: "circle"; x: number; y: number; radius: number }
   | { kind: "polygon"; points: number[] }
@@ -779,6 +819,8 @@ function TokenNode({
   animationsPausedRef,
   animationDrawDeferredRef,
   interactionLayerRef,
+  stackFanX,
+  stackFanY,
   onSelect,
   onUpdate,
   onPreview,
@@ -885,6 +927,23 @@ function TokenNode({
     -token.size / 2 + 8,
     token.rotation,
   );
+  const stackFanAnchor = counterRotatedOffset(
+    stackFanX,
+    stackFanY,
+    token.rotation,
+  );
+  const facing =
+    typeof token.facing === "number" && !simplified
+      ? {
+          anchor: counterRotatedOffset(
+            Math.sin((token.facing * Math.PI) / 180) * (token.size / 2 + 7),
+            -Math.cos((token.facing * Math.PI) / 180) * (token.size / 2 + 7),
+            token.rotation,
+          ),
+          rotation: token.facing - token.rotation,
+          length: clamp(token.size * 0.19, 8, 17),
+        }
+      : null;
   const tokenId = token.id;
   useEffect(() => {
     onNodeReady(tokenId, groupRef.current);
@@ -917,6 +976,8 @@ function TokenNode({
       }}
       x={token.x}
       y={token.y}
+      offsetX={-stackFanAnchor.x}
+      offsetY={-stackFanAnchor.y}
       rotation={token.rotation}
       draggable={canInteract}
       opacity={token.opacity * (!presentation && !token.visible ? 0.42 : 1)}
@@ -1287,6 +1348,26 @@ function TokenNode({
                 />
               </Group>
             ))}
+          </Group>
+        ) : null}
+
+        {facing ? (
+          <Group x={facing.anchor.x} y={facing.anchor.y} rotation={facing.rotation}>
+            <Line
+              points={[
+                -facing.length * 0.62,
+                facing.length * 0.42,
+                0,
+                -facing.length * 0.58,
+                facing.length * 0.62,
+                facing.length * 0.42,
+              ]}
+              closed
+              fill="#f8fafc"
+              stroke="rgba(4, 5, 8, 0.8)"
+              strokeWidth={1.4}
+              perfectDrawEnabled={false}
+            />
           </Group>
         ) : null}
 
@@ -1715,6 +1796,15 @@ export function TabletopStage({
   const multiTokenIdsRef = useRef(multiTokenIds);
   const multiObjectIdsRef = useRef(multiObjectIds);
   const onMoveSelectionRef = useRef(onMoveSelection);
+  const groupIdByTokenId = useMemo(() => {
+    const grouped = new Map<string, string>();
+    for (const token of document.tokens) {
+      if (token.groupId) grouped.set(token.id, token.groupId);
+    }
+    return grouped;
+  }, [document.tokens]);
+  const groupIdByTokenIdRef = useRef(groupIdByTokenId);
+  groupIdByTokenIdRef.current = groupIdByTokenId;
   documentRef.current = document;
   multiTokenIdsRef.current = multiTokenIds;
   multiObjectIdsRef.current = multiObjectIds;
@@ -2603,6 +2693,10 @@ export function TabletopStage({
     visibleWorldBounds,
   ]);
   const lowDetailEntities = performanceMode || viewport.scale < 0.42;
+  const stackFans = useMemo(
+    () => stackedTokenFans(document.tokens),
+    [document.tokens],
+  );
   const effectivePixelRatio = pixelRatio ?? renderPixelRatio(performanceMode);
   useEffect(() => {
     const stage = stageRef.current;
@@ -3702,15 +3796,25 @@ export function TabletopStage({
     ): boolean => {
       const tokenSet = new Set(multiTokenIdsRef.current);
       const objectSet = new Set(multiObjectIdsRef.current);
+      const anchorGroupId =
+        anchorKind === "token"
+          ? groupIdByTokenIdRef.current.get(anchorId)
+          : undefined;
       const inSelection =
         anchorKind === "token"
-          ? tokenSet.has(anchorId)
+          ? tokenSet.has(anchorId) || anchorGroupId !== undefined
           : objectSet.has(anchorId);
       if (!inSelection) {
         return false;
       }
 
       const current = documentRef.current;
+      if (anchorGroupId) {
+        for (const token of current.tokens) {
+          if (token.groupId === anchorGroupId) tokenSet.add(token.id);
+        }
+      }
+
       const anchor =
         anchorKind === "token"
           ? current.tokens.find((token) => token.id === anchorId)
@@ -3854,6 +3958,8 @@ export function TabletopStage({
           worldWidth={document.world.width}
           worldHeight={document.world.height}
           lowDetail={lowDetailEntities}
+          stackFanX={stackFans.get(token.id)?.x ?? 0}
+          stackFanY={stackFans.get(token.id)?.y ?? 0}
           animationsPausedRef={gestureOpenRef}
           animationDrawDeferredRef={animationDrawDeferredRef}
           interactionLayerRef={interactionLayerRef}

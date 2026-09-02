@@ -795,3 +795,133 @@
   box-shadow: var(--elevation-3), -4px 0 24px rgba(0, 0, 0, 0.5);
   animation: slideInRight 0.22s cubic-bezier(0.16, 1, 0.3, 1) forwards;
 }
+
+.selection-toolbar {
+  position: absolute;
+  z-index: 26;
+  top: 14px;
+  left: 50%;
+  display: flex;
+  height: 42px;
+  align-items: center;
+  gap: 6px;
+  padding: 4px 8px;
+  border: 1px solid var(--border-strong);
+  border-radius: 12px;
+  background: rgba(17, 19, 24, 0.94);
+  box-shadow: var(--shadow-control);
+  backdrop-filter: blur(16px);
+  -webkit-backdrop-filter: blur(16px);
+  transform: translateX(-50%);
+}
+
+.selection-toolbar-count {
+  padding: 0 4px;
+  color: var(--text-soft);
+  font-size: 0.72rem;
+  font-weight: 600;
+  letter-spacing: 0.03em;
+  white-space: nowrap;
+}
+
+.selection-toolbar-divider {
+  width: 1px;
+  height: 20px;
+  background: var(--border-strong);
+}
+
+.selection-toolbar-group {
+  display: flex;
+  align-items: center;
+  gap: 1px;
+}
+
+.selection-toolbar-button {
+  display: grid;
+  width: 28px;
+  height: 28px;
+  place-items: center;
+  padding: 0;
+  border-radius: 7px;
+  color: #b8bec7;
+  font-size: 15px;
+  line-height: 1;
+}
+
+.selection-toolbar-button:hover:not(:disabled) {
+  background: var(--surface-hover);
+  color: #fff;
+}
+
+.selection-toolbar-action {
+  display: inline-flex;
+  height: 28px;
+  align-items: center;
+  gap: 5px;
+  padding: 0 9px;
+  border-radius: 7px;
+  color: #b8bec7;
+  font-size: 0.74rem;
+  white-space: nowrap;
+}
+
+.selection-toolbar-action:hover:not(:disabled) {
+  background: var(--surface-hover);
+  color: #fff;
+}
+
+.selection-toolbar-button:disabled,
+.selection-toolbar-action:disabled {
+  opacity: 0.4;
+}
+
+@media (max-width: 900px) {
+  .selection-toolbar {
+    max-width: calc(100vw - 24px);
+    overflow-x: auto;
+  }
+
+  .selection-toolbar-count {
+    display: none;
+  }
+}
+
+.token-cell-actions {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 8px;
+}
+
+.token-facing-dial {
+  display: grid;
+  width: 132px;
+  grid-template-columns: repeat(3, 40px);
+  grid-template-rows: repeat(3, 34px);
+  gap: 4px;
+}
+
+.token-facing-button {
+  display: grid;
+  width: 100%;
+  height: 100%;
+  place-items: center;
+  padding: 0;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: var(--surface);
+  color: var(--text-soft);
+  font-size: 15px;
+  line-height: 1;
+}
+
+.token-facing-button:hover {
+  border-color: var(--border-strong);
+  background: var(--surface-hover);
+  color: var(--text);
+}
+
+.token-facing-button.is-active {
+  border-color: var(--brand, #7b8bff);
+  background: color-mix(in srgb, var(--brand, #7b8bff) 18%, transparent);
+  color: var(--text);
+}

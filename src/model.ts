@@ -60,6 +60,8 @@ export interface TokenEntity {
   conditions?: string[];
   hp?: { current: number; max: number };
   hpHiddenFromPlayers?: boolean;
+  facing?: number;
+  groupId?: string;
 }
 
 export interface ObjectEntity {
@@ -1207,6 +1209,15 @@ function normalizeToken(
 
   if (readBoolean(input.hpHiddenFromPlayers, false)) {
     token.hpHiddenFromPlayers = true;
+  }
+
+  if (typeof input.facing === "number" && Number.isFinite(input.facing)) {
+    token.facing = normalizeRotation(input.facing);
+  }
+
+  const groupId = readOptionalText(input.groupId);
+  if (groupId !== null) {
+    token.groupId = groupId;
   }
 
   const conditions = normalizeConditionIds(input.conditions);

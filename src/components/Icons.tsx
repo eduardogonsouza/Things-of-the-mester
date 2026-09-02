@@ -177,26 +177,6 @@ export function LibraryIcon(props: IconProps) {
   );
 }
 
-export function AddSceneIcon(props: IconProps) {
-  return (
-    <IconBase {...props}>
-      <rect height="14" rx="2" width="17" x="3" y="5" />
-      <circle cx="7.25" cy="9.25" r="1.25" />
-      <path d="m4 16 4-3.75a1.4 1.4 0 0 1 1.92 0l2 1.85 1.15-1.05" />
-      <path d="M18.5 3.5v6M15.5 6.5h6" />
-    </IconBase>
-  );
-}
-
-export function SearchIcon(props: IconProps) {
-  return (
-    <IconBase {...props}>
-      <circle cx="10.75" cy="10.75" r="6.25" />
-      <path d="m15.4 15.4 4.1 4.1" />
-    </IconBase>
-  );
-}
-
 export function UndoIcon(props: IconProps) {
   return (
     <IconBase {...props}>
@@ -615,17 +595,6 @@ export function MapIcon(props: IconProps) {
   );
 }
 
-export function SkullIcon(props: IconProps) {
-  return (
-    <IconBase {...props}>
-      <circle cx="9" cy="12" fill="currentColor" r="1.2" stroke="none" />
-      <circle cx="15" cy="12" fill="currentColor" r="1.2" stroke="none" />
-      <path d="M12 2a8 8 0 0 0-8 8c0 3.5 2.2 6.5 5 7.6V20a1 1 0 0 0 1 1h4a1 1 0 0 0 1-1v-2.4c2.8-1.1 5-4.1 5-7.6a8 8 0 0 0-8-8Z" />
-      <path d="M10 21v-3M14 21v-3" />
-    </IconBase>
-  );
-}
-
 export function FlameIcon(props: IconProps) {
   return (
     <IconBase {...props}>
@@ -639,23 +608,6 @@ export function ShieldIcon(props: IconProps) {
   return (
     <IconBase {...props}>
       <path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10Z" />
-    </IconBase>
-  );
-}
-
-export function ZapIcon(props: IconProps) {
-  return (
-    <IconBase {...props}>
-      <path d="M13 2 3 14h9l-1 8 10-12h-9l1-8Z" />
-    </IconBase>
-  );
-}
-
-export function HelpCircleIcon(props: IconProps) {
-  return (
-    <IconBase {...props}>
-      <circle cx="12" cy="12" r="10" />
-      <path d="M9.09 9a3 3 0 0 1 5.83 1c0 2-3 3-3 3M12 17h.01" />
     </IconBase>
   );
 }
@@ -720,3 +672,23 @@ export function ArrowDownIcon(props: IconProps) {
     </IconBase>
   );
 }
+
+export function GroupIcon(props: IconProps) {
+  return (
+    <IconBase {...props}>
+      <path d="M4 8V5.5A1.5 1.5 0 0 1 5.5 4H8M16 4h2.5A1.5 1.5 0 0 1 20 5.5V8M20 16v2.5a1.5 1.5 0 0 1-1.5 1.5H16M8 20H5.5A1.5 1.5 0 0 1 4 18.5V16" />
+      <rect height="6" rx="1" width="6" x="9" y="9" />
+    </IconBase>
+  );
+}
+
+export function UngroupIcon(props: IconProps) {
+  return (
+    <IconBase {...props}>
+      <rect height="6" rx="1" width="7" x="3" y="4" />
+      <rect height="6" rx="1" width="7" x="14" y="14" />
+      <path d="M13.5 6.5h2.5M18 6.5h.01M6.5 13.5v2.5M6.5 18v.01" />
+    </IconBase>
+  );
+}
+

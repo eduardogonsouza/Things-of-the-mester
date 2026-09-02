@@ -37,9 +37,37 @@ const TOKEN_COLORS = [
 
 const MAX_IMAGE_FILE_SIZE_MB = 10;
 const MAX_TOKEN_IMAGE_VARIANTS = 9;
+const MIN_TOKEN_SIZE = 12;
+const MAX_TOKEN_SIZE = 600;
+const TOKEN_CELL_PRESETS = [1, 2, 3];
+
+const FACING_DIRECTIONS: Array<{
+  degrees: number | null;
+  label: string;
+  glyph: string;
+  column: number;
+  row: number;
+}> = [
+  { degrees: 315, label: "Noroeste", glyph: "↖", column: 1, row: 1 },
+  { degrees: 0, label: "Norte", glyph: "↑", column: 2, row: 1 },
+  { degrees: 45, label: "Nordeste", glyph: "↗", column: 3, row: 1 },
+  { degrees: 270, label: "Oeste", glyph: "←", column: 1, row: 2 },
+  { degrees: null, label: "Sem direção", glyph: "•", column: 2, row: 2 },
+  { degrees: 90, label: "Leste", glyph: "→", column: 3, row: 2 },
+  { degrees: 225, label: "Sudoeste", glyph: "↙", column: 1, row: 3 },
+  { degrees: 180, label: "Sul", glyph: "↓", column: 2, row: 3 },
+  { degrees: 135, label: "Sudeste", glyph: "↘", column: 3, row: 3 },
+];
 
 function clamp(value: number, min: number, max: number) {
   return Math.max(min, Math.min(max, value));
+}
+
+function cellsForSize(size: number, cellSize: number): number | null {
+  if (cellSize <= 0) return null;
+  const cells = size / cellSize;
+  const rounded = Math.round(cells);
+  return Math.abs(cells - rounded) < 0.02 ? rounded : null;
 }
 
 interface TokenInspectorProps {
@@ -366,6 +394,36 @@ export function TokenInspector({
                   }
                 />
               </Label>
+              <div className="field">
+                <span>Ajustar à grade</span>
+                <div className="token-cell-actions">
+                  {TOKEN_CELL_PRESETS.map((cells) => {
+                    const targetSize = clamp(
+                      tabletop.grid.size * cells,
+                      MIN_TOKEN_SIZE,
+                      MAX_TOKEN_SIZE
+                    );
+                    const isActive =
+                      cellsForSize(selectedToken.size, tabletop.grid.size) === cells;
+                    return (
+                      <Button
+                        key={cells}
+                        type="button"
+                        variant="outline"
+                        className={`property-button${isActive ? " is-active" : ""}`}
+                        aria-pressed={isActive}
+                        title={`${cells} × ${cells} células (${Math.round(targetSize)} px)`}
+                        onClick={() =>
+                          onPatchToken(selectedToken.id, { size: targetSize }, true)
+                        }
+                      >
+                        {cells}×{cells}
+                      </Button>
+                    );
+                  })}
+                </div>
+              </div>
+
               <Label className="range-field">
                 <span>
                   <b>Rotação</b>
@@ -421,6 +479,41 @@ export function TokenInspector({
                   </Button>
                 </div>
               </div>
+
+              <div className="field">
+                <span>Direção que encara</span>
+                <div className="token-facing-dial">
+                  {FACING_DIRECTIONS.map(({ degrees, label, glyph, column, row }) => {
+                    const isActive =
+                      degrees === null
+                        ? typeof selectedToken.facing !== "number"
+                        : selectedToken.facing === degrees;
+                    return (
+                      <Button
+                        key={label}
+                        type="button"
+                        variant="ghost"
+                        size="icon-xs"
+                        className={`token-facing-button${isActive ? " is-active" : ""}`}
+                        style={{ gridColumn: column, gridRow: row }}
+                        aria-label={label}
+                        aria-pressed={isActive}
+                        title={label}
+                        onClick={() =>
+                          onPatchToken(
+                            selectedToken.id,
+                            { facing: degrees ?? undefined },
+                            true
+                          )
+                        }
+                      >
+                        <b aria-hidden="true">{glyph}</b>
+                      </Button>
+                    );
+                  })}
+                </div>
+              </div>
+
               <div className="coordinate-row">
                 <Label className="field">
                   <span>X</span>
