@@ -4,7 +4,7 @@ import { CloseIcon, ExpandIcon } from "../components/Icons";
 import { TabletopStage, type Viewport } from "../components/TabletopStage";
 import { useLiveReceiver } from "../live/useLiveReceiver";
 import { localTabletopStore, type TabletopStore } from "../stores/tabletopStore";
-import { usePerformanceMode } from "../usePerformanceMode";
+import { usePerformanceMode } from "../hooks/usePerformanceMode";
 
 const NOOP = () => undefined;
 const CHROME_IDLE_MS = 2_600;

@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, type ReactNode } from "react";
+import { useCallback, useMemo, type ReactNode } from "react";
 import { useNavigate, useParams, useSearchParams } from "react-router-dom";
 import { Button } from "@/components/ui/button";
 import { EditorApp } from "../App";
@@ -11,9 +11,9 @@ import {
   type TabletopStore,
 } from "../stores/tabletopStore";
 import { ErrorState, PageShell } from "./AppShell";
-import { GuestUploadButton } from "./GuestUploadButton";
-import { SyncIndicator } from "./SyncIndicator";
-import { TabletopExitButton } from "./TabletopExitButton";
+import { GuestUploadButton } from "./components/GuestUploadButton";
+import { SyncIndicator } from "./components/SyncIndicator";
+import { TabletopExitButton } from "./components/TabletopExitButton";
 
 function TabletopSurface({
   store,

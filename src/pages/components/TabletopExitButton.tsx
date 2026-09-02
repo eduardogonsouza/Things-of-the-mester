@@ -1,6 +1,6 @@
 import { useState } from "react";
 import { Button } from "@/components/ui/button";
-import { ArrowLeftIcon, LoaderIcon } from "../components/Icons";
+import { ArrowLeftIcon, LoaderIcon } from "../../components/Icons";
 
 export function TabletopExitButton({
   label,

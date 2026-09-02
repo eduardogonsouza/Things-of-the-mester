@@ -12,21 +12,21 @@ import {
   AlertDialogTrigger,
 } from "@/components/ui/alert-dialog";
 import { Button } from "@/components/ui/button";
-import { CloudUploadIcon } from "../components/Icons";
+import { CloudUploadIcon } from "../../components/Icons";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { ScrollArea } from "@/components/ui/scroll-area";
-import { ApiError } from "../api/client";
-import { listCampaigns } from "../api/campaigns";
-import { uploadCampaign } from "../api/guest";
-import { putSnapshot } from "../api/sync";
-import { createTabletop } from "../api/tabletops";
-import type { Campaign } from "../api/types";
-import { useAuth } from "../auth/AuthProvider";
-import { env } from "../config/env";
-import { localTabletopStore } from "../stores/tabletopStore";
-import { prepareSnapshotForSync } from "../sync/assetPipeline";
-import { pushLibraryToAccount } from "../sync/libraryPipeline";
+import { ApiError } from "../../api/client";
+import { listCampaigns } from "../../api/campaigns";
+import { uploadCampaign } from "../../api/guest";
+import { putSnapshot } from "../../api/sync";
+import { createTabletop } from "../../api/tabletops";
+import type { Campaign } from "../../api/types";
+import { useAuth } from "../../auth/AuthProvider";
+import { env } from "../../config/env";
+import { localTabletopStore } from "../../stores/tabletopStore";
+import { prepareSnapshotForSync } from "../../sync/assetPipeline";
+import { pushLibraryToAccount } from "../../sync/libraryPipeline";
 
 export function GuestUploadButton() {
   const navigate = useNavigate();

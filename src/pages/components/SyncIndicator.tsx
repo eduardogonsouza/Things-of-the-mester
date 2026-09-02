@@ -1,9 +1,9 @@
 import { useEffect, useState } from "react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
-import { RefreshIcon } from "../components/Icons";
-import { ApiError } from "../api/client";
-import { requestSync, subscribeSyncStatus, type SyncStatus } from "../sync/syncEngine";
+import { RefreshIcon } from "../../components/Icons";
+import { ApiError } from "../../api/client";
+import { requestSync, subscribeSyncStatus, type SyncStatus } from "../../sync/syncEngine";
 
 const LABELS: Record<SyncStatus, string> = {
   synced: "Sincronizado",

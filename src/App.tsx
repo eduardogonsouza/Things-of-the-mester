@@ -92,12 +92,12 @@ import { InitiativeTracker } from "./components/InitiativeTracker";
 import { OnboardingOverlay } from "./components/OnboardingOverlay";
 import { EditorToolbar, type PanelType } from "./components/EditorToolbar";
 import { TokenInspector } from "./components/TokenInspector";
+import { SelectionToolbar } from "./components/SelectionToolbar";
 import { BackgroundInspector } from "./components/BackgroundInspector";
 import {
   resumeBackgroundWork,
   suspendBackgroundWork,
 } from "./sync/interactionGate";
-import { getSupabaseClient } from "./auth/supabaseClient";
 import {
   clamp,
   createBlankScene,
@@ -108,7 +108,6 @@ import {
   MAX_AREA_TEMPLATES,
   MAX_DOORS,
   MAX_TOKEN_IMAGE_VARIANTS,
-  NIGHT_DARKNESS,
   normalizeImportedDocument,
   projectScene,
   syncActiveScene,
@@ -139,7 +138,7 @@ import {
   readImageFile,
   TOKEN_IMAGE_MAX_EDGE,
   readJsonFile,
-} from "./files";
+} from "./assets/files";
 import {
   pauseSoundtrack,
   playEffect,
@@ -161,9 +160,9 @@ import {
   useAudioEngineState,
   useAudioSettings,
 } from "./audio/useAudioSettings";
-import { rememberRecoveryDocument } from "./recovery";
+import { rememberRecoveryDocument } from "./stores/recovery";
 import { localTabletopStore, type TabletopStore } from "./stores/tabletopStore";
-import { usePerformanceMode } from "./usePerformanceMode";
+import { usePerformanceMode } from "./hooks/usePerformanceMode";
 import { LayersPanel } from "./editor/LayersPanel";
 import { SceneTabs } from "./editor/SceneTabs";
 import {
@@ -178,7 +177,6 @@ import {
   createReplaceDoorsCommand,
   createReplaceTemplatesCommand,
   createStructuralCommand,
-  isPositionOnlyCommand,
   trimDocumentCommandHistory,
   type ReversibleDocumentCommand,
 } from "./editor/documentCommands";
@@ -262,9 +260,7 @@ function pickNextPlaylistTrack(
 
 const MAX_HISTORY = 60;
 const MAX_HISTORY_STRUCTURAL_COST = 100_000;
-const LIVE_STATE_SYNC_DELAY = 100;
 const LOCAL_SAVE_INTERVAL_MS = 20_000;
-const LIVE_STATE_CHECKPOINT_INTERVAL = 5_000;
 const MOBILE_LAYOUT_QUERY = "(max-width: 800px)";
 
 function matchesMobileLayout(): boolean {
@@ -486,6 +482,152 @@ function removeTokenImageVariant(
   };
 }
 
+interface SelectionEntry {
+  kind: "token" | "object";
+  id: string;
+  x: number;
+  y: number;
+  halfWidth: number;
+  halfHeight: number;
+}
+
+interface SelectionMove {
+  kind: "token" | "object";
+  id: string;
+  x: number;
+  y: number;
+}
+
+interface TabletopClipboard {
+  sceneId: string;
+  tokens: TokenEntity[];
+  objects: ObjectEntity[];
+}
+
+type SelectionAlignMode =
+  | "left"
+  | "center-x"
+  | "right"
+  | "top"
+  | "center-y"
+  | "bottom";
+
+const POSITION_EPSILON = 0.01;
+
+function tokenGroupMembers(
+  document: TabletopDocument,
+  tokenId: string,
+): string[] | null {
+  const token = document.tokens.find((entry) => entry.id === tokenId);
+  if (!token?.groupId) return null;
+
+  const members = document.tokens
+    .filter((entry) => entry.groupId === token.groupId)
+    .map((entry) => entry.id);
+  return members.length > 1 ? members : null;
+}
+
+function cloneTokenEntity(token: TokenEntity): TokenEntity {
+  const clone: TokenEntity = { ...token, variants: [...token.variants] };
+  if (token.hp) clone.hp = { ...token.hp };
+  if (token.conditions) clone.conditions = [...token.conditions];
+  return clone;
+}
+
+function movedEntries(
+  entries: SelectionEntry[],
+  nextPosition: (entry: SelectionEntry, index: number) => { x: number; y: number },
+): SelectionMove[] {
+  const moves: SelectionMove[] = [];
+  entries.forEach((entry, index) => {
+    const { x, y } = nextPosition(entry, index);
+    if (
+      Math.abs(x - entry.x) > POSITION_EPSILON ||
+      Math.abs(y - entry.y) > POSITION_EPSILON
+    ) {
+      moves.push({ kind: entry.kind, id: entry.id, x, y });
+    }
+  });
+  return moves;
+}
+
+function alignedPositions(
+  entries: SelectionEntry[],
+  mode: SelectionAlignMode,
+): SelectionMove[] {
+  const left = Math.min(...entries.map((entry) => entry.x - entry.halfWidth));
+  const right = Math.max(...entries.map((entry) => entry.x + entry.halfWidth));
+  const top = Math.min(...entries.map((entry) => entry.y - entry.halfHeight));
+  const bottom = Math.max(...entries.map((entry) => entry.y + entry.halfHeight));
+
+  return movedEntries(entries, (entry) => {
+    switch (mode) {
+      case "left":
+        return { x: left + entry.halfWidth, y: entry.y };
+      case "center-x":
+        return { x: (left + right) / 2, y: entry.y };
+      case "right":
+        return { x: right - entry.halfWidth, y: entry.y };
+      case "top":
+        return { x: entry.x, y: top + entry.halfHeight };
+      case "center-y":
+        return { x: entry.x, y: (top + bottom) / 2 };
+      case "bottom":
+        return { x: entry.x, y: bottom - entry.halfHeight };
+    }
+  });
+}
+
+function distributedPositions(
+  entries: SelectionEntry[],
+  axis: "horizontal" | "vertical",
+): SelectionMove[] {
+  const horizontal = axis === "horizontal";
+  const half = (entry: SelectionEntry) =>
+    horizontal ? entry.halfWidth : entry.halfHeight;
+  const center = (entry: SelectionEntry) => (horizontal ? entry.x : entry.y);
+
+  const ordered = [...entries].sort((a, b) => center(a) - center(b));
+  const start = center(ordered[0]) - half(ordered[0]);
+  const end =
+    center(ordered[ordered.length - 1]) + half(ordered[ordered.length - 1]);
+  const occupied = ordered.reduce((total, entry) => total + half(entry) * 2, 0);
+  const gap = (end - start - occupied) / (ordered.length - 1);
+
+  let cursor = start;
+  const targets = new Map<string, number>();
+  for (const entry of ordered) {
+    targets.set(`${entry.kind}:${entry.id}`, cursor + half(entry));
+    cursor += half(entry) * 2 + gap;
+  }
+
+  return movedEntries(entries, (entry) => {
+    const target = targets.get(`${entry.kind}:${entry.id}`) ?? center(entry);
+    return horizontal
+      ? { x: target, y: entry.y }
+      : { x: entry.x, y: target };
+  });
+}
+
+function uniqueEntityName(
+  baseName: string,
+  takenNames: Iterable<string>,
+): string {
+  const name = baseName.trim() || "Token";
+  const taken = new Set(takenNames);
+  if (!taken.has(name)) {
+    return name;
+  }
+
+  const numbered = /^(.*\S)\s+(\d+)$/.exec(name);
+  const stem = numbered ? numbered[1] : name;
+  let suffix = numbered ? Number(numbered[2]) + 1 : 2;
+  while (taken.has(`${stem} ${suffix}`)) {
+    suffix += 1;
+  }
+  return `${stem} ${suffix}`;
+}
+
 function objectFromLibraryItem(
   item: ObjectLibraryItem,
   document: TabletopDocument,
@@ -611,6 +753,7 @@ export function EditorApp({
   const initialDocument = useMemo(() => createInitialDocument(), []);
   const [tabletop, setTabletop] = useState<TabletopDocument>(initialDocument);
   const tabletopRef = useRef(tabletop);
+  const clipboardRef = useRef<TabletopClipboard | null>(null);
   const pastRef = useRef<ReversibleDocumentCommand[]>([]);
   const futureRef = useRef<ReversibleDocumentCommand[]>([]);
   const [historyRevision, setHistoryRevision] = useState(0);
@@ -661,7 +804,6 @@ export function EditorApp({
   const audioEngineState = useAudioEngineState();
   const [commandPaletteOpen, setCommandPaletteOpen] = useState(false);
   const [onboardingOpen, setOnboardingOpen] = useState(false);
-  const [canvasSize, setCanvasSize] = useState({ width: 1600, height: 1000 });
   const [confirmation, setConfirmation] = useState<ConfirmationState | null>(
     null,
   );
@@ -671,21 +813,6 @@ export function EditorApp({
     message: string;
     revision: number;
   } | null>(null);
-
-  useEffect(() => {
-    const updateCanvasSize = () => {
-      const el = appRef.current?.querySelector<HTMLElement>(".canvas-area");
-      if (el) {
-        setCanvasSize({
-          width: el.clientWidth || 1600,
-          height: el.clientHeight || 1000,
-        });
-      }
-    };
-    updateCanvasSize();
-    window.addEventListener("resize", updateCanvasSize);
-    return () => window.removeEventListener("resize", updateCanvasSize);
-  }, []);
 
   useEffect(() => {
     const query = window.matchMedia(MOBILE_LAYOUT_QUERY);
@@ -708,22 +835,21 @@ export function EditorApp({
   const audioImportKindRef = useRef<AudioTrackKind>("music");
   const importInputRef = useRef<HTMLInputElement | null>(null);
   const appRef = useRef<HTMLDivElement | null>(null);
-  const pendingSaveRef = useRef<{
+  const queuedSaveRef = useRef<{
     document: TabletopDocument;
     changes: TabletopChangeSet;
   } | null>(null);
-  const pendingChangeSetRef = useRef<TabletopChangeSet | null>(null);
+  const dirtyChangesRef = useRef<TabletopChangeSet | null>(null);
   const saveRunningRef = useRef(false);
   const saveRetryTimerRef = useRef<number | null>(null);
   const saveRetryAttemptRef = useRef(0);
-  const editorActiveRef = useRef(true);
+  const mountedRef = useRef(true);
 
   const live = useLiveBroadcaster(tabletop, remoteTabletopId);
 
   const interactionDepthRef = useRef(0);
-  const deferredSaveRef = useRef(false);
+  const saveDeferredRef = useRef(false);
   const structuralSaveNeededRef = useRef(false);
-  const deferredLiveStateRef = useRef(false);
   const idleCallbackRef = useRef<number | null>(null);
 
   useEffect(() => {
@@ -752,10 +878,10 @@ export function EditorApp({
   }, [editorStatus]);
 
   useEffect(() => {
-    editorActiveRef.current = true;
+    mountedRef.current = true;
     return () => {
-      pendingSaveRef.current = null;
-      editorActiveRef.current = false;
+      queuedSaveRef.current = null;
+      mountedRef.current = false;
     };
   }, []);
 
@@ -779,7 +905,7 @@ export function EditorApp({
           tabletopRef.current = saved;
           setTabletop(saved);
         } else {
-          pendingChangeSetRef.current = emptyTabletopChangeSet();
+          dirtyChangesRef.current = emptyTabletopChangeSet();
           structuralSaveNeededRef.current = true;
         }
         setHydrated(true);
@@ -799,10 +925,10 @@ export function EditorApp({
     };
   }, [showToast, store]);
 
-  const queuePendingSave = useCallback(
+  const queueSave = useCallback(
     (document: TabletopDocument, changes: TabletopChangeSet) => {
-      const queued = pendingSaveRef.current;
-      pendingSaveRef.current = {
+      const queued = queuedSaveRef.current;
+      queuedSaveRef.current = {
         document,
         changes: mergeTabletopChangeSets(queued?.changes ?? null, changes),
       };
@@ -810,30 +936,30 @@ export function EditorApp({
     [],
   );
 
-  const flushPendingSave = useCallback(async () => {
+  const flushQueuedSave = useCallback(async () => {
     if (saveRunningRef.current) {
       return;
     }
 
     saveRunningRef.current = true;
     try {
-      while (pendingSaveRef.current !== null) {
-        const pending = pendingSaveRef.current;
-        pendingSaveRef.current = null;
+      while (queuedSaveRef.current !== null) {
+        const pending = queuedSaveRef.current;
+        queuedSaveRef.current = null;
         try {
           await store.save(pending.document, pending.changes);
         } catch (error) {
-          pendingChangeSetRef.current = mergeTabletopChangeSets(
+          dirtyChangesRef.current = mergeTabletopChangeSets(
             pending.changes,
-            pendingChangeSetRef.current ?? pending.changes,
+            dirtyChangesRef.current ?? pending.changes,
           );
           throw error;
         }
       }
 
-      if (editorActiveRef.current) {
+      if (mountedRef.current) {
         setSaveStatus(
-          pendingChangeSetRef.current === null ? "saved" : "pending",
+          dirtyChangesRef.current === null ? "saved" : "pending",
         );
       }
       saveRetryAttemptRef.current = 0;
@@ -842,14 +968,14 @@ export function EditorApp({
         saveRetryTimerRef.current = null;
       }
     } catch {
-      const queuedSave = pendingSaveRef.current;
-      pendingSaveRef.current = null;
-      let changes = pendingChangeSetRef.current;
+      const queuedSave = queuedSaveRef.current;
+      queuedSaveRef.current = null;
+      let changes = dirtyChangesRef.current;
       if (queuedSave !== null) {
         changes = mergeTabletopChangeSets(changes, queuedSave.changes);
       }
-      pendingChangeSetRef.current = changes;
-      if (editorActiveRef.current) {
+      dirtyChangesRef.current = changes;
+      if (mountedRef.current) {
         setSaveStatus("error");
         showToast("O navegador não conseguiu salvar a mesa.", "error");
 
@@ -862,38 +988,38 @@ export function EditorApp({
           const delay = Math.min(1_000 * 2 ** (attempt - 1), 16_000);
           saveRetryTimerRef.current = window.setTimeout(() => {
             saveRetryTimerRef.current = null;
-            const changes = pendingChangeSetRef.current;
+            const changes = dirtyChangesRef.current;
             if (!changes) return;
             if (interactionDepthRef.current > 0) {
-              deferredSaveRef.current = true;
+              saveDeferredRef.current = true;
               return;
             }
-            pendingChangeSetRef.current = null;
-            queuePendingSave(tabletopRef.current, changes);
+            dirtyChangesRef.current = null;
+            queueSave(tabletopRef.current, changes);
             setSaveStatus("saving");
-            void flushPendingSave();
+            void flushQueuedSave();
           }, delay);
         }
       }
     } finally {
       saveRunningRef.current = false;
     }
-  }, [queuePendingSave, showToast, store]);
+  }, [queueSave, showToast, store]);
 
   const runDurableSave = useCallback(() => {
-    deferredSaveRef.current = false;
+    saveDeferredRef.current = false;
     if (idleCallbackRef.current !== null) {
       return;
     }
 
     const start = () => {
       idleCallbackRef.current = null;
-      const changes = pendingChangeSetRef.current;
+      const changes = dirtyChangesRef.current;
       if (!changes) return;
-      pendingChangeSetRef.current = null;
-      if (editorActiveRef.current) setSaveStatus("saving");
-      queuePendingSave(tabletopRef.current, changes);
-      void flushPendingSave();
+      dirtyChangesRef.current = null;
+      if (mountedRef.current) setSaveStatus("saving");
+      queueSave(tabletopRef.current, changes);
+      void flushQueuedSave();
     };
 
     const scheduler = (
@@ -910,11 +1036,11 @@ export function EditorApp({
     } else {
       idleCallbackRef.current = window.setTimeout(start, 0);
     }
-  }, [flushPendingSave, queuePendingSave]);
+  }, [flushQueuedSave, queueSave]);
 
   const scheduleDurableSave = useCallback(() => {
     if (interactionDepthRef.current > 0) {
-      deferredSaveRef.current = true;
+      saveDeferredRef.current = true;
       return;
     }
 
@@ -942,7 +1068,7 @@ export function EditorApp({
       return;
     }
 
-    if (pendingChangeSetRef.current !== null) {
+    if (dirtyChangesRef.current !== null) {
       setSaveStatus("pending");
     }
 
@@ -959,7 +1085,7 @@ export function EditorApp({
     }
 
     const timer = window.setInterval(() => {
-      if (pendingChangeSetRef.current === null) {
+      if (dirtyChangesRef.current === null) {
         return;
       }
       scheduleDurableSave();
@@ -983,16 +1109,16 @@ export function EditorApp({
     }
 
     const flushImmediately = () => {
-      const changes = pendingChangeSetRef.current;
+      const changes = dirtyChangesRef.current;
       if (!changes) {
         store.pushRemote?.();
         return;
       }
 
       store.flushSync?.(tabletopRef.current);
-      pendingChangeSetRef.current = null;
-      queuePendingSave(tabletopRef.current, changes);
-      void flushPendingSave().then(() => store.pushRemote?.());
+      dirtyChangesRef.current = null;
+      queueSave(tabletopRef.current, changes);
+      void flushQueuedSave().then(() => store.pushRemote?.());
     };
 
     const handleVisibilityChange = () => {
@@ -1009,7 +1135,7 @@ export function EditorApp({
       window.removeEventListener("pagehide", flushImmediately);
       flushImmediately();
     };
-  }, [flushPendingSave, hydrated, queuePendingSave, store]);
+  }, [flushQueuedSave, hydrated, queueSave, store]);
 
   useEffect(() => {
     if (!hydrated) {
@@ -1048,7 +1174,6 @@ export function EditorApp({
       historyEntry: ReversibleDocumentCommand | null,
       recordHistory: boolean,
       changeSet: TabletopChangeSet,
-      liveStateDeltaCovered: boolean,
     ) => {
       if (recordHistory && historyEntry) {
         pastRef.current = trimDocumentCommandHistory(
@@ -1063,8 +1188,8 @@ export function EditorApp({
         structuralSaveNeededRef.current ||
         changeSet.librariesChanged ||
         changeSet.removedSceneIds.length > 0;
-      pendingChangeSetRef.current = mergeTabletopChangeSets(
-        pendingChangeSetRef.current,
+      dirtyChangesRef.current = mergeTabletopChangeSets(
+        dirtyChangesRef.current,
         changeSet,
       );
       tabletopRef.current = next;
@@ -1086,7 +1211,6 @@ export function EditorApp({
         command,
         recordHistory,
         changeSetForCommand(current, next, command),
-        isPositionOnlyCommand(command),
       );
     },
     [commitDocument],
@@ -1113,7 +1237,6 @@ export function EditorApp({
         recordHistory ? createStructuralCommand(current, next) : null,
         recordHistory,
         diffTabletopChangeSet(current, next),
-        false,
       );
     },
     [],
@@ -1154,8 +1277,8 @@ export function EditorApp({
     const previous = { ...candidate, updatedAt: new Date().toISOString() };
     pastRef.current = pastRef.current.slice(0, -1);
     futureRef.current = [command, ...futureRef.current].slice(0, MAX_HISTORY);
-    pendingChangeSetRef.current = mergeTabletopChangeSets(
-      pendingChangeSetRef.current,
+    dirtyChangesRef.current = mergeTabletopChangeSets(
+      dirtyChangesRef.current,
       changeSetForCommand(current, previous, command),
     );
     tabletopRef.current = previous;
@@ -1180,8 +1303,8 @@ export function EditorApp({
       MAX_HISTORY,
       MAX_HISTORY_STRUCTURAL_COST,
     );
-    pendingChangeSetRef.current = mergeTabletopChangeSets(
-      pendingChangeSetRef.current,
+    dirtyChangesRef.current = mergeTabletopChangeSets(
+      dirtyChangesRef.current,
       changeSetForCommand(current, next, command),
     );
     tabletopRef.current = next;
@@ -1217,7 +1340,10 @@ export function EditorApp({
       const token: TokenEntity = {
         id,
         libraryId: null,
-        name: `Token ${index + 1}`,
+        name: uniqueEntityName(
+          `Token ${index + 1}`,
+          current.tokens.map((entry) => entry.name),
+        ),
         x: clamp(rawPoint.x, 40, current.world.width - 40),
         y: clamp(rawPoint.y, 40, current.world.height - 40),
         size: 80,
@@ -1361,7 +1487,10 @@ export function EditorApp({
     const duplicate: TokenEntity = {
       ...selected,
       id,
-      name: `${selected.name} cópia`,
+      name: uniqueEntityName(
+        `${selected.name} cópia`,
+        tabletopRef.current.tokens.map((token) => token.name),
+      ),
       x: clamp(
         selected.x + 35,
         selected.size / 2,
@@ -1409,7 +1538,10 @@ export function EditorApp({
     const duplicate: ObjectEntity = {
       ...selected,
       id: createId("object"),
-      name: `${selected.name} cópia`,
+      name: uniqueEntityName(
+        `${selected.name} cópia`,
+        tabletopRef.current.objects.map((object) => object.name),
+      ),
       x: clamp(selected.x + 35, 0, tabletopRef.current.world.width),
       y: clamp(selected.y + 35, 0, tabletopRef.current.world.height),
       locked: false,
@@ -1713,7 +1845,10 @@ export function EditorApp({
       const token: TokenEntity = {
         id,
         libraryId: item.id,
-        name: item.name || "Token",
+        name: uniqueEntityName(
+          item.name || "Token",
+          current.tokens.map((entry) => entry.name),
+        ),
         x: clamp(
           current.world.width / 2,
           item.defaultSize / 2,
@@ -2250,6 +2385,223 @@ export function EditorApp({
       "success",
     );
   }, [applyChange, multiObjectIds, multiTokenIds, showToast]);
+
+  const selectionEntries = useCallback((): SelectionEntry[] => {
+    const tokenSet = new Set(multiTokenIds);
+    const objectSet = new Set(multiObjectIds);
+    const current = tabletopRef.current;
+    const entries: SelectionEntry[] = [];
+
+    for (const token of current.tokens) {
+      if (!tokenSet.has(token.id) || token.locked) continue;
+      entries.push({
+        kind: "token",
+        id: token.id,
+        x: token.x,
+        y: token.y,
+        halfWidth: token.size / 2,
+        halfHeight: token.size / 2,
+      });
+    }
+    for (const object of current.objects) {
+      if (!objectSet.has(object.id) || object.locked) continue;
+      entries.push({
+        kind: "object",
+        id: object.id,
+        x: object.x,
+        y: object.y,
+        halfWidth: object.width / 2,
+        halfHeight: object.height / 2,
+      });
+    }
+    return entries;
+  }, [multiObjectIds, multiTokenIds]);
+
+  const alignSelection = useCallback(
+    (mode: SelectionAlignMode) => {
+      const entries = selectionEntries();
+      if (entries.length < 2) return;
+
+      const moves = alignedPositions(entries, mode);
+      if (moves.length === 0) {
+        showToast("Os itens já estão alinhados.", "neutral");
+        return;
+      }
+      moveSelection(moves);
+      showToast(`${moves.length} itens alinhados.`, "success");
+    },
+    [moveSelection, selectionEntries, showToast],
+  );
+
+  const distributeSelection = useCallback(
+    (axis: "horizontal" | "vertical") => {
+      const entries = selectionEntries();
+      if (entries.length < 3) return;
+
+      const moves = distributedPositions(entries, axis);
+      if (moves.length === 0) {
+        showToast("Os itens já estão distribuídos.", "neutral");
+        return;
+      }
+      moveSelection(moves);
+      showToast(`${moves.length} itens distribuídos.`, "success");
+    },
+    [moveSelection, selectionEntries, showToast],
+  );
+
+  const groupSelection = useCallback(() => {
+    const tokenSet = new Set(multiTokenIds);
+    if (tokenSet.size < 2) return;
+
+    const groupId = createId("group");
+    applyChange((current) => ({
+      ...current,
+      tokens: current.tokens.map((token) =>
+        tokenSet.has(token.id) ? { ...token, groupId } : token,
+      ),
+    }));
+    showToast(`${tokenSet.size} tokens agrupados.`, "success");
+  }, [applyChange, multiTokenIds, showToast]);
+
+  const ungroupSelection = useCallback(() => {
+    const tokenSet = new Set(multiTokenIds);
+    const groupIds = new Set(
+      tabletopRef.current.tokens
+        .filter((token) => tokenSet.has(token.id) && token.groupId)
+        .map((token) => token.groupId as string),
+    );
+    if (groupIds.size === 0) return;
+
+    applyChange((current) => ({
+      ...current,
+      tokens: current.tokens.map((token) => {
+        if (!token.groupId || !groupIds.has(token.groupId)) return token;
+        const ungrouped = { ...token };
+        delete ungrouped.groupId;
+        return ungrouped;
+      }),
+    }));
+    showToast(
+      groupIds.size === 1 ? "Grupo desfeito." : "Grupos desfeitos.",
+      "success",
+    );
+  }, [applyChange, multiTokenIds, showToast]);
+
+  const selectionHasGroup = useMemo(() => {
+    const tokenSet = new Set(multiTokenIds);
+    return tabletop.tokens.some(
+      (token) => tokenSet.has(token.id) && Boolean(token.groupId),
+    );
+  }, [multiTokenIds, tabletop.tokens]);
+
+  const copySelection = useCallback(() => {
+    const current = tabletopRef.current;
+    const tokenSet = new Set(
+      multiTokenIds.length > 0
+        ? multiTokenIds
+        : selectedTokenId
+          ? [selectedTokenId]
+          : [],
+    );
+    const objectSet = new Set(
+      multiObjectIds.length > 0
+        ? multiObjectIds
+        : selectedObjectId
+          ? [selectedObjectId]
+          : [],
+    );
+
+    const tokens = current.tokens.filter((token) => tokenSet.has(token.id));
+    const objects = current.objects.filter((object) =>
+      objectSet.has(object.id),
+    );
+    const total = tokens.length + objects.length;
+    if (total === 0) return;
+
+    clipboardRef.current = {
+      sceneId: current.activeSceneId,
+      tokens: tokens.map(cloneTokenEntity),
+      objects: objects.map((object) => ({ ...object })),
+    };
+    showToast(
+      total === 1 ? "1 item copiado." : `${total} itens copiados.`,
+      "success",
+    );
+  }, [
+    multiObjectIds,
+    multiTokenIds,
+    selectedObjectId,
+    selectedTokenId,
+    showToast,
+  ]);
+
+  const pasteClipboard = useCallback(() => {
+    const clipboard = clipboardRef.current;
+    if (!clipboard) return;
+
+    const current = tabletopRef.current;
+    const sameScene = clipboard.sceneId === current.activeSceneId;
+    const offset = sameScene ? current.grid.size || 35 : 0;
+    const groupIdMap = new Map<string, string>();
+    const tokenNames = current.tokens.map((token) => token.name);
+    const objectNames = current.objects.map((object) => object.name);
+    let stackOrder = nextFrontStackOrder(current);
+
+    const tokens = clipboard.tokens.map((token) => {
+      const name = uniqueEntityName(token.name, tokenNames);
+      tokenNames.push(name);
+      const half = token.size / 2;
+      const pasted: TokenEntity = {
+        ...cloneTokenEntity(token),
+        id: createId("token"),
+        name,
+        x: clamp(token.x + offset, half, current.world.width - half),
+        y: clamp(token.y + offset, half, current.world.height - half),
+        locked: false,
+        stackOrder: stackOrder++,
+      };
+      if (token.groupId) {
+        let mapped = groupIdMap.get(token.groupId);
+        if (!mapped) {
+          mapped = createId("group");
+          groupIdMap.set(token.groupId, mapped);
+        }
+        pasted.groupId = mapped;
+      }
+      return pasted;
+    });
+
+    const objects = clipboard.objects.map((object) => {
+      const name = uniqueEntityName(object.name, objectNames);
+      objectNames.push(name);
+      return {
+        ...object,
+        id: createId("object"),
+        name,
+        x: clamp(object.x + offset, 0, current.world.width),
+        y: clamp(object.y + offset, 0, current.world.height),
+        locked: false,
+        stackOrder: stackOrder++,
+      };
+    });
+
+    const total = tokens.length + objects.length;
+    if (total === 0) return;
+
+    applyChange((document) => ({
+      ...document,
+      tokens: [...document.tokens, ...tokens],
+      objects: [...document.objects, ...objects],
+    }));
+    setSelectedTokenId(null);
+    setSelectedObjectId(null);
+    setMultiTokenIds(tokens.map((token) => token.id));
+    setMultiObjectIds(objects.map((object) => object.id));
+    showToast(
+      total === 1 ? "1 item colado." : `${total} itens colados.`,
+      "success",
+    );
+  }, [applyChange, showToast]);
 
   const appendDrawStroke = useCallback(
     (stroke: DrawStroke) => {
@@ -2990,6 +3342,18 @@ export function EditorApp({
         return;
       }
 
+      if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === "c") {
+        event.preventDefault();
+        copySelection();
+        return;
+      }
+
+      if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === "v") {
+        event.preventDefault();
+        pasteClipboard();
+        return;
+      }
+
       if (event.code === "Space" && !event.repeat) {
         event.preventDefault();
         setSpacePanning(true);
@@ -3103,12 +3467,14 @@ export function EditorApp({
       window.removeEventListener("blur", handleWindowBlur);
     };
   }, [
+    copySelection,
     deleteSelectedObject,
     deleteSelectedToken,
     deleteSelection,
     duplicateSelectedObject,
     duplicateSelectedToken,
     exportTabletop,
+    pasteClipboard,
     isMobileLayout,
     multiObjectIds,
     multiTokenIds,
@@ -3567,6 +3933,16 @@ export function EditorApp({
             onMarqueeSelect={selectMarquee}
             onMoveSelection={moveSelection}
             onSelectToken={(tokenId) => {
+              const group = tokenId ? tokenGroupMembers(tabletop, tokenId) : null;
+              if (group) {
+                setSelectedTokenId(null);
+                setSelectedObjectId(null);
+                setPanel(null);
+                if (isMobileLayout) setTool("select");
+                setMultiTokenIds(group);
+                setMultiObjectIds([]);
+                return;
+              }
               setSelectedTokenId(tokenId);
               if (tokenId) {
                 setSelectedObjectId(null);
@@ -3658,6 +4034,20 @@ export function EditorApp({
                 {MAX_IMAGE_FILE_SIZE_MB} MB aqui.
               </small>
             </div>
+          ) : null}
+
+          {multiTokenIds.length + multiObjectIds.length >= 2 ? (
+            <SelectionToolbar
+              tokenCount={multiTokenIds.length}
+              objectCount={multiObjectIds.length}
+              canGroup={multiTokenIds.length >= 2}
+              canUngroup={selectionHasGroup}
+              onAlign={alignSelection}
+              onDistribute={distributeSelection}
+              onGroup={groupSelection}
+              onUngroup={ungroupSelection}
+              onClear={clearMultiSelection}
+            />
           ) : null}
 
           <div className="zoom-controls" aria-label="Controles de zoom">
