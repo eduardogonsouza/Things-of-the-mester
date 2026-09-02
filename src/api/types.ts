@@ -1,28 +1,3 @@
-export interface ApiSession {
-  accessToken: string;
-  refreshToken: string;
-  expiresAt: number | null;
-  tokenType: string;
-  userId: string;
-}
-
-export interface TotpEnrollment {
-  factorId: string;
-  totpUri: string;
-  qrCodeSvg: string;
-  secret: string;
-}
-
-export interface RegisterResponse extends TotpEnrollment {
-  userId: string;
-
-  recoveryCodes: string[];
-}
-
-export interface RecoverResponse extends TotpEnrollment {
-  remainingRecoveryCodes: number;
-}
-
 export interface Profile {
   id: string;
   displayName: string | null;

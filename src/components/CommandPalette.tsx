@@ -1,4 +1,4 @@
-import React, { useEffect, useState, useMemo } from "react";
+import { useEffect, useState, useMemo } from "react";
 import { Command } from "cmdk";
 import type { AudioLibraryItem, Tool, TabletopScene } from "../model";
 import type { PanelType } from "./EditorToolbar";

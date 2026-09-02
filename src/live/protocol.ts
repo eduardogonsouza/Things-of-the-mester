@@ -121,8 +121,6 @@ export type LiveMessage =
   | LivePlayerPointerMessage
   | LiveDiceRollMessage;
 
-export type LiveMessageType = LiveMessage["type"];
-
 function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === "object" && value !== null;
 }

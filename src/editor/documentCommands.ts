@@ -110,23 +110,6 @@ export type ReversibleDocumentCommand =
   | ReplaceDoorsCommand
   | StructuralCommand;
 
-const POSITION_KEYS = ["x", "y"];
-
-export function isPositionOnlyCommand(
-  command: ReversibleDocumentCommand,
-): boolean {
-  if (command.kind !== "patch-token" && command.kind !== "patch-object") {
-    return false;
-  }
-  const keys = new Set([
-    ...Object.keys(command.before),
-    ...Object.keys(command.after),
-  ]);
-  return (
-    keys.size > 0 && [...keys].every((key) => POSITION_KEYS.includes(key))
-  );
-}
-
 const METADATA_KEYS: Array<keyof DocumentMetadata> = [
   "version",
   "title",

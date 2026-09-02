@@ -14,7 +14,6 @@ import {
   type LiveCamera,
   type LiveDiceRollMessage,
   type LiveOverlays,
-  type LivePresenceMessage,
 } from "./protocol";
 
 const PRESENCE_TIMEOUT_MS = 12_000;
