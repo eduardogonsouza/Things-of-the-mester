@@ -21,9 +21,9 @@ import {
 } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
-import { ApiError } from "../api/client";
-import { deleteAccount } from "../api/profile";
-import { useAuth } from "../auth/AuthProvider";
+import { ApiError } from "../../api/client";
+import { deleteAccount } from "../../api/profile";
+import { useAuth } from "../../auth/AuthProvider";
 
 const REAUTHENTICATION_MESSAGE =
   "Por segurança, esta ação exige uma entrada recente. Saia e entre novamente para continuar.";

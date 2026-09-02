@@ -16,8 +16,7 @@ import { getProfile, updateProfile } from "../api/profile";
 import { useAuth } from "../auth/AuthProvider";
 import { useAsyncData } from "../hooks/useAsyncData";
 import { PageShell, StateMessage } from "./AppShell";
-import { DeleteAccountCard } from "./DeleteAccountCard";
-import { MfaSettingsCard } from "./MfaSettingsCard";
+import { DeleteAccountCard } from "./components/DeleteAccountCard";
 
 function ProfileCard({ email }: { email: string | null }) {
   const load = useCallback(() => getProfile(), []);
@@ -144,7 +143,6 @@ export function SettingsPage() {
     >
       <div className="grid gap-6 lg:grid-cols-2">
         <ProfileCard email={email} />
-        <MfaSettingsCard />
         <PasswordAndSessionsCard />
         <DeleteAccountCard />
       </div>

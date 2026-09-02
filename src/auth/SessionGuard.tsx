@@ -29,10 +29,6 @@ export function RequireAuth({ children }: { children: ReactNode }) {
     return <Restoring />;
   }
 
-  if (status === "mfa_required") {
-    return <Navigate to="/auth/mfa-challenge" replace state={{ from }} />;
-  }
-
   if (status !== "authenticated") {
     return <Navigate to="/" replace state={{ from }} />;
   }
@@ -50,16 +46,6 @@ export function RedirectIfAuthenticated({ children }: { children: ReactNode }) {
 
   if (status === "authenticated") {
     return <Navigate to={safeReturnPath(requestedPath)} replace />;
-  }
-
-  if (status === "mfa_required") {
-    return (
-      <Navigate
-        to="/auth/mfa-challenge"
-        replace
-        state={{ from: requestedPath }}
-      />
-    );
   }
 
   return children;

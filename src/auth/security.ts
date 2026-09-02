@@ -1,7 +1,6 @@
 import type { Session } from "@supabase/supabase-js";
 
 export interface AccessTokenClaims {
-  aal?: unknown;
   exp?: unknown;
   sub?: unknown;
 }
@@ -49,11 +48,6 @@ export function readAccessTokenClaims(
   }
 }
 
-export function readAssuranceLevel(accessToken: string): string | null {
-  const aal = readAccessTokenClaims(accessToken)?.aal;
-  return typeof aal === "string" ? aal : null;
-}
-
 export function isSessionLocallyValid(
   session: Session | null,
   nowSeconds = Math.floor(Date.now() / 1_000),
@@ -89,13 +83,6 @@ const AUTHORIZATION_CODE_PATTERN = /^[A-Za-z0-9._~-]{8,4096}$/;
 
 export function isSafeAuthorizationCode(code: string): boolean {
   return AUTHORIZATION_CODE_PATTERN.test(code);
-}
-
-export function requiresMfaUpgrade(
-  assuranceLevel: string | null,
-  hasVerifiedFactor: boolean,
-): boolean {
-  return hasVerifiedFactor && assuranceLevel !== "aal2";
 }
 
 export function describePasswordProblem(
@@ -149,8 +136,4 @@ export function safeReturnPath(
   }
 
   return `${parsed.pathname}${parsed.search}${parsed.hash}`;
-}
-
-export function normalizeOtp(value: string): string {
-  return value.replace(/\D/g, "").slice(0, 6);
 }

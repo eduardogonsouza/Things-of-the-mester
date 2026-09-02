@@ -1,11 +1,10 @@
 import { useState, type FormEvent } from "react";
-import { Link, useNavigate } from "react-router-dom";
+import { Link } from "react-router-dom";
 import { Button, buttonVariants } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
-import { useAuth } from "../auth/AuthProvider";
-import { describeAuthError } from "../auth/errors";
-import { safeReturnPath } from "../auth/security";
+import { useAuth } from "../../auth/AuthProvider";
+import { describeAuthError } from "../../auth/errors";
 
 export function EmailAuthForm({
   requestedPath,
@@ -14,7 +13,6 @@ export function EmailAuthForm({
   requestedPath?: string;
   onDone: () => void;
 }) {
-  const navigate = useNavigate();
   const { signInWithPassword } = useAuth();
 
   const [email, setEmail] = useState("");
@@ -29,17 +27,8 @@ export function EmailAuthForm({
     setBusy(true);
     setError(null);
     try {
-      const status = await signInWithPassword(email, password);
+      await signInWithPassword(email, password);
       setPassword("");
-
-      if (status === "mfa_required") {
-        void navigate("/auth/mfa-challenge", {
-          replace: true,
-          state: { from: safeReturnPath(requestedPath) },
-        });
-        return;
-      }
-
       onDone();
     } catch (cause) {
       setError(describeAuthError(cause, "Não foi possível entrar."));

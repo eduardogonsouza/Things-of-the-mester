@@ -26,10 +26,6 @@ const AuthCallbackPage = lazyPage(
   () => import("./pages/AuthCallbackPage"),
   "AuthCallbackPage",
 );
-const MfaChallengePage = lazyPage(
-  () => import("./pages/MfaChallengePage"),
-  "MfaChallengePage",
-);
 const PasswordResetPage = lazyPage(
   () => import("./pages/PasswordResetPage"),
   "PasswordResetPage",
@@ -82,7 +78,6 @@ export function AppRoutes() {
         }
       />
       <Route path="/auth/callback" element={<AuthCallbackPage />} />
-      <Route path="/auth/mfa-challenge" element={<MfaChallengePage />} />
       <Route
         path="/auth/recover-password"
         element={

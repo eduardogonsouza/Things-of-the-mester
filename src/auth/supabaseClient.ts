@@ -1,8 +1,5 @@
 import { createClient, type SupabaseClient } from "@supabase/supabase-js";
 import { env } from "../config/env";
-import { readAssuranceLevel } from "./security";
-
-export { readAssuranceLevel } from "./security";
 
 let client: SupabaseClient | null = null;
 

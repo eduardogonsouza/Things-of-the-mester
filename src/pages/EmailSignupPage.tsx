@@ -91,14 +91,6 @@ export function EmailSignupPage() {
         return;
       }
 
-      if (result.status === "mfa_required") {
-        void navigate("/auth/mfa-challenge", {
-          replace: true,
-          state: { from: safeReturnPath(requestedPath) },
-        });
-        return;
-      }
-
       void navigate(safeReturnPath(requestedPath), { replace: true });
     } catch (cause) {
       setError(describeAuthError(cause, "Não foi possível criar a conta."));

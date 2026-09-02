@@ -134,7 +134,7 @@ export async function apiFetch<T>(
     throw new ApiError(
       401,
       "session_missing",
-      "Sua sessão não está pronta. Entre novamente ou conclua a verificação em duas etapas.",
+      "Sua sessão não está pronta. Entre novamente.",
     );
   }
 

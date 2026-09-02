@@ -18,7 +18,7 @@ import { safeReturnPath } from "../auth/security";
 import { LogoMark } from "../components/Icons";
 import { env } from "../config/env";
 import { CenteredCard } from "./AppShell";
-import { EmailAuthForm } from "./EmailAuthForm";
+import { EmailAuthForm } from "./components/EmailAuthForm";
 
 export function LoginPage() {
   const navigate = useNavigate();

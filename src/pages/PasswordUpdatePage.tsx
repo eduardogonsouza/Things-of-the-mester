@@ -1,5 +1,5 @@
 import { useState, type FormEvent } from "react";
-import { Link, Navigate, useLocation, useNavigate } from "react-router-dom";
+import { Link, useLocation, useNavigate } from "react-router-dom";
 import { toast } from "sonner";
 import { Button, buttonVariants } from "@/components/ui/button";
 import {
@@ -32,16 +32,6 @@ export function PasswordUpdatePage() {
   const [confirmation, setConfirmation] = useState("");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
-
-  if (status === "mfa_required") {
-    return (
-      <Navigate
-        to="/auth/mfa-challenge"
-        replace
-        state={{ from: "/auth/update-password" }}
-      />
-    );
-  }
 
   async function handleSubmit(event: FormEvent) {
     event.preventDefault();

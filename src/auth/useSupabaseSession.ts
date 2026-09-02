@@ -3,19 +3,9 @@ import type { Session, SupabaseClient, User } from "@supabase/supabase-js";
 import { setApiTokenProvider, setApiUnauthorizedHandler } from "../api/client";
 import { env } from "../config/env";
 import { reconcileAccountScope } from "./accountScope";
-import {
-  isAccessTokenFresh,
-  isSessionLocallyValid,
-  readAssuranceLevel,
-  requiresMfaUpgrade,
-} from "./security";
+import { isAccessTokenFresh, isSessionLocallyValid } from "./security";
 
-export type AuthStatus =
-  | "loading"
-  | "disabled"
-  | "anonymous"
-  | "mfa_required"
-  | "authenticated";
+export type AuthStatus = "loading" | "disabled" | "anonymous" | "authenticated";
 
 export interface SessionState {
   session: Session | null;
@@ -49,10 +39,6 @@ function isSameSessionState(
     current.user?.id === next.user?.id &&
     current.user?.updated_at === next.user?.updated_at
   );
-}
-
-export function hasVerifiedFactor(user: User): boolean {
-  return user.factors?.some((factor) => factor.status === "verified") ?? false;
 }
 
 export function useSupabaseSession(
@@ -97,21 +83,12 @@ export function useSupabaseSession(
         throw error ?? new Error("A sessão não pôde ser validada.");
       }
 
-      const nextStatus: AuthStatus = requiresMfaUpgrade(
-        readAssuranceLevel(candidate.access_token),
-        hasVerifiedFactor(data.user),
-      )
-        ? "mfa_required"
-        : "authenticated";
-
-      if (nextStatus === "authenticated") {
-        await reconcileAccountScope(data.user.id).catch(() => undefined);
-      }
+      await reconcileAccountScope(data.user.id).catch(() => undefined);
 
       if (isCurrent()) {
-        commit({ session: candidate, status: nextStatus, user: data.user });
+        commit({ session: candidate, status: "authenticated", user: data.user });
       }
-      return nextStatus;
+      return "authenticated";
     },
     [commit, supabase],
   );

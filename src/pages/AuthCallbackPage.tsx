@@ -9,7 +9,7 @@ import {
   CardHeader,
   CardTitle,
 } from "@/components/ui/card";
-import { useAuth, type AuthStatus } from "../auth/AuthProvider";
+import { useAuth } from "../auth/AuthProvider";
 import {
   readAuthCallbackParams,
   type EmailLinkType,
@@ -50,14 +50,7 @@ export function AuthCallbackPage() {
     );
     window.history.replaceState(window.history.state, "", "/auth/callback");
 
-    const goTo = (destination: string, status: AuthStatus) => {
-      if (status === "mfa_required") {
-        void navigate("/auth/mfa-challenge", {
-          replace: true,
-          state: { from: destination },
-        });
-        return;
-      }
+    const goTo = (destination: string) => {
       void navigate(destination, { replace: true });
     };
 
@@ -85,14 +78,14 @@ export function AuthCallbackPage() {
 
     if (params.kind === "code") {
       void completeAuthCallback(params.code, params.flowId, params.intent)
-        .then((result) => goTo(result.returnTo, result.status))
+        .then((result) => goTo(result.returnTo))
         .catch(fail);
       return;
     }
 
     const destination = emailLinkDestination(params.type, params.flowId);
     void completeEmailLink(params.tokenHash, params.type)
-      .then((status) => goTo(destination, status))
+      .then(() => goTo(destination))
       .catch(fail);
   }, [completeAuthCallback, completeEmailLink, navigate]);
 

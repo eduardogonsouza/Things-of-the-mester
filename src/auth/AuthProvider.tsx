@@ -18,11 +18,7 @@ import {
 } from "./flowStorage";
 import { isSafeAuthorizationCode } from "./security";
 import { getSupabaseClient, requireSupabaseClient } from "./supabaseClient";
-import {
-  hasVerifiedFactor,
-  useSupabaseSession,
-  type AuthStatus,
-} from "./useSupabaseSession";
+import { useSupabaseSession, type AuthStatus } from "./useSupabaseSession";
 
 export type { AuthStatus } from "./useSupabaseSession";
 
@@ -39,7 +35,6 @@ export interface AuthContextValue {
   email: string | null;
   primaryProvider: string | null;
   hasPasswordIdentity: boolean;
-  hasVerifiedMfa: boolean;
 
   completeAuthCallback: (
     code: string,
@@ -68,7 +63,6 @@ export interface AuthContextValue {
     returnTo?: unknown,
   ) => Promise<PasswordSignUpResult>;
   updatePassword: (password: string) => Promise<void>;
-  verifyMfa: (code: string) => Promise<void>;
 }
 
 const AuthContext = createContext<AuthContextValue | null>(null);
@@ -256,36 +250,6 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     await client.auth.signOut({ scope: "others" }).catch(() => undefined);
   }, []);
 
-  const verifyMfa = useCallback(
-    async (code: string) => {
-      const client = requireSupabaseClient();
-
-      const { data: factors, error: factorsError } =
-        await client.auth.mfa.listFactors();
-      if (factorsError) throw factorsError;
-
-      const factor = factors?.totp[0];
-      if (!factor) throw new Error("Nenhum autenticador foi encontrado.");
-
-      const { error } = await client.auth.mfa.challengeAndVerify({
-        factorId: factor.id,
-        code,
-      });
-      if (error) throw error;
-
-      const { data: current, error: sessionError } =
-        await client.auth.getSession();
-      if (sessionError || !current.session) {
-        throw sessionError ?? new Error("A sessão AAL2 não foi criada.");
-      }
-
-      if ((await inspectSession(current.session)) !== "authenticated") {
-        throw new Error("A verificação em duas etapas não foi concluída.");
-      }
-    },
-    [inspectSession],
-  );
-
   const refreshSecurityState = useCallback(async () => {
     if (!supabase) return "disabled" as const;
 
@@ -314,7 +278,6 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       email: state.user?.email ?? state.session?.user.email ?? null,
       primaryProvider: readPrimaryProvider(state.user),
       hasPasswordIdentity: hasPasswordIdentity(state.user),
-      hasVerifiedMfa: state.user ? hasVerifiedFactor(state.user) : false,
       completeAuthCallback,
       completeEmailLink,
       refreshSecurityState,
@@ -325,7 +288,6 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       signOut,
       signUpWithPassword,
       updatePassword,
-      verifyMfa,
     }),
     [
       completeAuthCallback,
@@ -339,7 +301,6 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       signUpWithPassword,
       state,
       updatePassword,
-      verifyMfa,
     ],
   );
 

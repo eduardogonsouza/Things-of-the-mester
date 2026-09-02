@@ -41,14 +41,6 @@ const RULES: AuthErrorRule[] = [
     message: "A nova senha precisa ser diferente da senha atual.",
   },
   {
-    matches: ({ code, message }) =>
-      code.includes("mfa") ||
-      message.includes("challenge") ||
-      message.includes("totp"),
-    message:
-      "O código do autenticador é inválido ou expirou. Gere um novo código e tente novamente.",
-  },
-  {
     matches: ({ message, name }) =>
       name === "AuthRetryableFetchError" ||
       name === "TypeError" ||
