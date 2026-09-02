@@ -1,26 +1,76 @@
 import { useEffect, useState } from "react";
 
-import { ByteLruCache } from "./assets/byteLruCache";
-import { validateImageDimensions } from "./assets/imagePipeline";
+import { ByteLruCache } from "../assets/byteLruCache";
+import { DECODED_IMAGE_BUDGET_BYTES } from "../assets/memoryBudget";
+import {
+  DEFAULT_RENDER_MAX_EDGE,
+  IMAGE_DERIVATIVE_EDGES,
+  validateImageDimensions,
+} from "../assets/imagePipeline";
 import {
   getLocalImageAssetBlob,
   isLocalAssetUri,
-} from "./assets/localAssetRegistry";
-import { useDocumentVisible } from "./assets/useDocumentVisible";
+  localAssetMimeTypeFromUri,
+} from "../assets/localAssetRegistry";
+import { useDocumentVisible } from "../assets/useDocumentVisible";
 
-export const STATIC_IMAGE_CACHE_BUDGET_BYTES = 192 * 1024 * 1024;
+export const STATIC_IMAGE_CACHE_BUDGET_BYTES = DECODED_IMAGE_BUDGET_BYTES;
+
+export type LoadedImage = HTMLImageElement | HTMLCanvasElement;
 
 interface CachedImage {
   key: string;
   source: string;
-  image: HTMLImageElement;
-  listeners: Set<(image: HTMLImageElement | null) => void>;
+  element: HTMLImageElement;
+  image: LoadedImage | null;
+  listeners: Set<(image: LoadedImage | null) => void>;
   references: number;
   decodedBytes: number;
   status: "loading" | "loaded" | "error";
   releaseTimer: number | null;
   objectUrl: string | null;
   disposed: boolean;
+}
+
+function isAnimatedSource(source: string): boolean {
+  return (
+    /^data:image\/gif(?:[;,])/i.test(source) ||
+    localAssetMimeTypeFromUri(source)?.toLowerCase() === "image/gif"
+  );
+}
+
+export function quantizeRenderEdge(edge: number): number {
+  for (const candidate of IMAGE_DERIVATIVE_EDGES) {
+    if (candidate >= edge) {
+      return candidate;
+    }
+  }
+  return DEFAULT_RENDER_MAX_EDGE;
+}
+
+function downscaleToRenderEdge(
+  element: HTMLImageElement,
+  maxEdge: number,
+): LoadedImage {
+  const width = element.naturalWidth || element.width;
+  const height = element.naturalHeight || element.height;
+  const longestEdge = Math.max(width, height);
+  if (longestEdge <= maxEdge) {
+    return element;
+  }
+
+  const scale = maxEdge / longestEdge;
+  const canvas = document.createElement("canvas");
+  canvas.width = Math.max(1, Math.round(width * scale));
+  canvas.height = Math.max(1, Math.round(height * scale));
+  const context = canvas.getContext("2d");
+  if (!context) {
+    return element;
+  }
+  context.imageSmoothingEnabled = true;
+  context.imageSmoothingQuality = "high";
+  context.drawImage(element, 0, 0, canvas.width, canvas.height);
+  return canvas;
 }
 
 export interface LoadedImageOptions {
@@ -37,6 +87,16 @@ function cacheKey(source: string, desiredMaxEdge: number): string {
   return `${desiredMaxEdge}:${source}`;
 }
 
+function releaseDecodedElement(cached: CachedImage): void {
+  cached.element.onload = null;
+  cached.element.onerror = null;
+  cached.element.src = "";
+  if (cached.objectUrl) {
+    URL.revokeObjectURL(cached.objectUrl);
+    cached.objectUrl = null;
+  }
+}
+
 function disposeCachedImage(cached: CachedImage): void {
   if (cached.disposed) {
     return;
@@ -46,15 +106,14 @@ function disposeCachedImage(cached: CachedImage): void {
     window.clearTimeout(cached.releaseTimer);
     cached.releaseTimer = null;
   }
-  cached.image.onload = null;
-  cached.image.onerror = null;
-  cached.image.src = "";
-  cached.image.remove();
+  releaseDecodedElement(cached);
+  cached.element.remove();
   cached.listeners.clear();
-  if (cached.objectUrl) {
-    URL.revokeObjectURL(cached.objectUrl);
-    cached.objectUrl = null;
+  if (cached.image instanceof HTMLCanvasElement) {
+    cached.image.width = 0;
+    cached.image.height = 0;
   }
+  cached.image = null;
 }
 
 function cacheEntry(cached: CachedImage): void {
@@ -87,11 +146,12 @@ function createCachedImage(
   desiredMaxEdge: number,
 ): CachedImage {
   const key = cacheKey(source, desiredMaxEdge);
-  const image = new Image();
+  const element = new Image();
   const cached: CachedImage = {
     key,
     source,
-    image,
+    element,
+    image: null,
     listeners: new Set(),
     references: 0,
     decodedBytes: 0,
@@ -102,26 +162,33 @@ function createCachedImage(
   };
   cacheEntry(cached);
 
-  image.onload = () => {
+  element.onload = () => {
     if (cached.disposed) {
       return;
     }
     try {
-      const metadata = validateImageDimensions(
-        image.naturalWidth || image.width,
-        image.naturalHeight || image.height,
+      validateImageDimensions(
+        element.naturalWidth || element.width,
+        element.naturalHeight || element.height,
       );
-      cached.decodedBytes = metadata.decodedBytes;
+      const renderable = isAnimatedSource(source)
+        ? element
+        : downscaleToRenderEdge(element, desiredMaxEdge);
+      if (renderable !== element) {
+        releaseDecodedElement(cached);
+      }
+      cached.image = renderable;
+      cached.decodedBytes = renderable.width * renderable.height * 4;
       cached.status = "loaded";
       cacheEntry(cached);
-      cached.listeners.forEach((listener) => listener(image));
+      cached.listeners.forEach((listener) => listener(renderable));
     } catch (error) {
       cached.status = "error";
       cached.listeners.forEach((listener) => listener(null));
       console.warn("Image rejected after decoding.", error);
     }
   };
-  image.onerror = () => {
+  element.onerror = () => {
     if (cached.disposed) {
       return;
     }
@@ -138,8 +205,8 @@ function createCachedImage(
         return;
       }
       cached.objectUrl = objectUrl;
-      image.decoding = "async";
-      image.src = url;
+      element.decoding = "async";
+      element.src = url;
     })
     .catch(() => {
       if (!cached.disposed) {
@@ -153,7 +220,7 @@ function createCachedImage(
 function acquireImage(
   source: string,
   desiredMaxEdge: number,
-  listener: (image: HTMLImageElement | null) => void,
+  listener: (image: LoadedImage | null) => void,
 ): () => void {
   const key = cacheKey(source, desiredMaxEdge);
   let cached = imageCache.get(key)?.value;
@@ -197,12 +264,11 @@ function acquireImage(
 export function useLoadedImage(
   source: string | null,
   options: LoadedImageOptions = {},
-): HTMLImageElement | null {
-  const [loadedImage, setLoadedImage] = useState<HTMLImageElement | null>(null);
+): LoadedImage | null {
+  const [loadedImage, setLoadedImage] = useState<LoadedImage | null>(null);
   const active = options.active ?? true;
-  const desiredMaxEdge = Math.max(
-    1,
-    Math.floor(options.desiredMaxEdge ?? 4_096),
+  const desiredMaxEdge = quantizeRenderEdge(
+    Math.max(1, Math.floor(options.desiredMaxEdge ?? DEFAULT_RENDER_MAX_EDGE)),
   );
   const documentVisible = useDocumentVisible(
     options.suspendWhenDocumentHidden ?? true,
@@ -217,20 +283,4 @@ export function useLoadedImage(
   }, [active, desiredMaxEdge, documentVisible, source]);
 
   return loadedImage;
-}
-
-export function getLoadedImageCacheStats(): {
-  entries: number;
-  decodedBytes: number;
-  budgetBytes: number;
-} {
-  return {
-    entries: imageCache.size,
-    decodedBytes: imageCache.bytes,
-    budgetBytes: imageCache.maxBytes,
-  };
-}
-
-export function clearLoadedImageCache(): void {
-  imageCache.clear(false);
 }

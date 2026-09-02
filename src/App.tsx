@@ -74,7 +74,9 @@ import {
   UploadIcon,
   CommandIcon,
 } from "./components/Icons";
-import { PlayerMonitor } from "./components/PlayerMonitor";
+import {
+  PlayerMonitor,
+} from "./player/PlayerMonitor";
 import { ObjectInspector } from "./components/ObjectInspector";
 import { ObjectLibraryPanel } from "./components/ObjectLibraryPanel";
 import { TokenLibraryPanel } from "./components/TokenLibraryPanel";
@@ -95,7 +97,6 @@ import {
   resumeBackgroundWork,
   suspendBackgroundWork,
 } from "./sync/interactionGate";
-import { createRemoteLiveChannel } from "./sync/realtimeLiveChannel";
 import { getSupabaseClient } from "./auth/supabaseClient";
 import {
   clamp,
@@ -121,7 +122,6 @@ import {
   type SceneLighting,
   type ObjectEntity,
   type ObjectLibraryItem,
-  projectSceneForPlayers,
   type AudioLibraryItem,
   type AudioTrackKind,
   type SceneAudio,
@@ -135,7 +135,9 @@ import {
 import {
   exportDocument,
   MAX_IMAGE_FILE_SIZE_MB,
+  OBJECT_IMAGE_MAX_EDGE,
   readImageFile,
+  TOKEN_IMAGE_MAX_EDGE,
   readJsonFile,
 } from "./files";
 import {
@@ -161,7 +163,6 @@ import {
 } from "./audio/useAudioSettings";
 import { rememberRecoveryDocument } from "./recovery";
 import { localTabletopStore, type TabletopStore } from "./stores/tabletopStore";
-import { PlayerView } from "./PlayerView";
 import { usePerformanceMode } from "./usePerformanceMode";
 import { LayersPanel } from "./editor/LayersPanel";
 import { SceneTabs } from "./editor/SceneTabs";
@@ -187,22 +188,10 @@ import {
   mergeTabletopChangeSets,
   type TabletopChangeSet,
 } from "./stores/persistenceChange";
-import {
-  createLiveSyncChannel,
-  type LiveDiceRollMessage,
-  type LiveMeasurementOverlay,
-  type LiveObjectMoveMessage,
-  type LiveOverlayMessage,
-  type LivePlayerStatusMessage,
-  type LiveStateMessage,
-  type LiveSyncChannel,
-  type LiveSyncMessage,
-  type LiveTokenMoveMessage,
-  type LiveViewportMessage,
-} from "./liveSync";
+import { useLiveBroadcaster } from "./live/useLiveBroadcaster";
 
 type SidePanel = PanelType;
-type SaveStatus = "loading" | "saved" | "saving" | "error";
+type SaveStatus = "loading" | "saved" | "pending" | "saving" | "error";
 type ToastTone = "neutral" | "success" | "warning" | "error";
 
 const DRAW_COLORS = [
@@ -274,6 +263,7 @@ function pickNextPlaylistTrack(
 const MAX_HISTORY = 60;
 const MAX_HISTORY_STRUCTURAL_COST = 100_000;
 const LIVE_STATE_SYNC_DELAY = 100;
+const LOCAL_SAVE_INTERVAL_MS = 20_000;
 const LIVE_STATE_CHECKPOINT_INTERVAL = 5_000;
 const MOBILE_LAYOUT_QUERY = "(max-width: 800px)";
 
@@ -657,14 +647,6 @@ export function EditorApp({
   const [fitRequest, setFitRequest] = useState(0);
   const [menusCollapsed, setMenusCollapsed] = useState(false);
   const [playerMonitorOpen, setPlayerMonitorOpen] = useState(false);
-  const [playerStatus, setPlayerStatus] =
-    useState<LivePlayerStatusMessage | null>(null);
-  const [liveMeasurement, setLiveMeasurement] =
-    useState<LiveMeasurementOverlay | null>(null);
-  const [liveFogPreview, setLiveFogPreview] = useState<FogStroke | null>(null);
-  const [liveDrawPreview, setLiveDrawPreview] = useState<DrawStroke | null>(
-    null,
-  );
   const [performanceMode, setPerformanceMode] = usePerformanceMode();
   const [moreOpen, setMoreOpen] = useState(false);
   const [shortcutsOpen, setShortcutsOpen] = useState(false);
@@ -726,29 +708,6 @@ export function EditorApp({
   const audioImportKindRef = useRef<AudioTrackKind>("music");
   const importInputRef = useRef<HTMLInputElement | null>(null);
   const appRef = useRef<HTMLDivElement | null>(null);
-  const liveChannelRef = useRef<LiveSyncChannel | null>(null);
-  const playerLastSeenRef = useRef(0);
-  const liveStateTimerRef = useRef<number | null>(null);
-  const liveStateSentAtRef = useRef(0);
-  const liveStateDeltaCoveredRef = useRef(false);
-  const tokenMoveFrameRef = useRef<number | null>(null);
-  const pendingTokenMovesRef = useRef<Map<string, LiveTokenMoveMessage>>(
-    new Map(),
-  );
-  const objectMoveFrameRef = useRef<number | null>(null);
-  const pendingObjectMovesRef = useRef<Map<string, LiveObjectMoveMessage>>(
-    new Map(),
-  );
-  const viewportMoveFrameRef = useRef<number | null>(null);
-  const pendingViewportMoveRef = useRef<LiveViewportMessage | null>(null);
-  const playerPointerRef = useRef<Point | null>(null);
-  const pointerSubscribersRef = useRef(
-    new Set<(point: Point | null) => void>(),
-  );
-  const overlayFrameRef = useRef<number | null>(null);
-  const liveOverlayRef = useRef<
-    Pick<LiveOverlayMessage, "measurement" | "fogStroke" | "drawStroke">
-  >({ measurement: null, fogStroke: null, drawStroke: null });
   const pendingSaveRef = useRef<{
     document: TabletopDocument;
     changes: TabletopChangeSet;
@@ -759,17 +718,12 @@ export function EditorApp({
   const saveRetryAttemptRef = useRef(0);
   const editorActiveRef = useRef(true);
 
-  const liveSequenceRef = useRef(0);
-
-  const hasLiveConsumer = useCallback(
-    () => liveChannelRef.current !== null && playerLastSeenRef.current > 0,
-    [],
-  );
+  const live = useLiveBroadcaster(tabletop, remoteTabletopId);
 
   const interactionDepthRef = useRef(0);
   const deferredSaveRef = useRef(false);
+  const structuralSaveNeededRef = useRef(false);
   const deferredLiveStateRef = useRef(false);
-  const durabilityWatchdogRef = useRef<number | null>(null);
   const idleCallbackRef = useRef<number | null>(null);
 
   useEffect(() => {
@@ -799,207 +753,17 @@ export function EditorApp({
 
   useEffect(() => {
     editorActiveRef.current = true;
-    const supabase = remoteTabletopId ? getSupabaseClient() : null;
-    const channel =
-      remoteTabletopId && supabase
-        ? createRemoteLiveChannel(supabase, remoteTabletopId)
-        : createLiveSyncChannel();
-    liveChannelRef.current = channel;
-
-    if (channel) {
-      channel.onmessage = (event: MessageEvent<LiveSyncMessage>) => {
-        const incoming = event.data;
-        if (incoming?.type === "player-status") {
-          if (incoming.connected) {
-            playerLastSeenRef.current = Date.now();
-            setPlayerStatus(incoming);
-          } else {
-            playerLastSeenRef.current = 0;
-            setPlayerStatus(null);
-            playerPointerRef.current = null;
-            pointerSubscribersRef.current.forEach((listener) => listener(null));
-          }
-          return;
-        }
-
-        if (incoming?.type === "player-pointer") {
-          playerPointerRef.current = incoming.point;
-          pointerSubscribersRef.current.forEach((listener) =>
-            listener(incoming.point),
-          );
-          return;
-        }
-
-        if (incoming?.type !== "ready") {
-          return;
-        }
-
-        const message: LiveStateMessage = {
-          type: "state",
-          document: projectSceneForPlayers(tabletopRef.current),
-        };
-        channel.postMessage(message);
-        channel.postMessage({
-          type: "overlay",
-          ...liveOverlayRef.current,
-        } satisfies LiveOverlayMessage);
-      };
-    }
-
-    const presenceTimer = window.setInterval(() => {
-      if (
-        playerLastSeenRef.current > 0 &&
-        Date.now() - playerLastSeenRef.current > 15_000
-      ) {
-        playerLastSeenRef.current = 0;
-        setPlayerStatus(null);
-      }
-    }, 3_000);
-
     return () => {
-      window.clearInterval(presenceTimer);
-      if (tokenMoveFrameRef.current !== null) {
-        window.cancelAnimationFrame(tokenMoveFrameRef.current);
-        tokenMoveFrameRef.current = null;
-      }
-      if (objectMoveFrameRef.current !== null) {
-        window.cancelAnimationFrame(objectMoveFrameRef.current);
-        objectMoveFrameRef.current = null;
-      }
-      if (viewportMoveFrameRef.current !== null) {
-        window.cancelAnimationFrame(viewportMoveFrameRef.current);
-        viewportMoveFrameRef.current = null;
-      }
-      if (overlayFrameRef.current !== null) {
-        window.cancelAnimationFrame(overlayFrameRef.current);
-        overlayFrameRef.current = null;
-      }
-      if (liveStateTimerRef.current !== null) {
-        window.clearTimeout(liveStateTimerRef.current);
-        liveStateTimerRef.current = null;
-      }
-      pendingTokenMovesRef.current.clear();
-      pendingObjectMovesRef.current.clear();
-      pendingViewportMoveRef.current = null;
       pendingSaveRef.current = null;
       editorActiveRef.current = false;
-      if (channel) {
-        channel.onmessage = null;
-        channel.close();
-      }
-      liveChannelRef.current = null;
     };
-  }, [remoteTabletopId]);
-
-  const queueLiveState = useCallback(() => {
-    if (
-      liveStateTimerRef.current !== null ||
-      !liveChannelRef.current ||
-      playerLastSeenRef.current <= 0
-    ) {
-      return;
-    }
-
-    liveStateTimerRef.current = window.setTimeout(() => {
-      liveStateTimerRef.current = null;
-      const channel = liveChannelRef.current;
-      if (!channel || playerLastSeenRef.current <= 0) {
-        return;
-      }
-
-      if (interactionDepthRef.current > 0) {
-        deferredLiveStateRef.current = true;
-        return;
-      }
-
-      channel.postMessage({
-        type: "state",
-        document: projectSceneForPlayers(tabletopRef.current),
-      } satisfies LiveStateMessage);
-      liveStateSentAtRef.current = Date.now();
-    }, LIVE_STATE_SYNC_DELAY);
   }, []);
 
-  const queueLiveStateForCommit = useCallback(() => {
-    const covered = liveStateDeltaCoveredRef.current;
-    liveStateDeltaCoveredRef.current = false;
-    if (
-      covered &&
-      Date.now() - liveStateSentAtRef.current < LIVE_STATE_CHECKPOINT_INTERVAL
-    ) {
-      return;
-    }
-    queueLiveState();
-  }, [queueLiveState]);
-
-  const queueLiveOverlay = useCallback(
-    (
-      patch: Partial<
-        Pick<LiveOverlayMessage, "measurement" | "fogStroke" | "drawStroke">
-      >,
-    ) => {
-      liveOverlayRef.current = { ...liveOverlayRef.current, ...patch };
-      if (overlayFrameRef.current !== null) {
-        return;
-      }
-
-      overlayFrameRef.current = window.requestAnimationFrame(() => {
-        overlayFrameRef.current = null;
-        const channel = liveChannelRef.current;
-        if (channel) {
-          channel.postMessage({
-            type: "overlay",
-            ...liveOverlayRef.current,
-          } satisfies LiveOverlayMessage);
-        }
-      });
-    },
-    [],
-  );
-
-  const updateLiveMeasurement = useCallback(
-    (measurement: LiveMeasurementOverlay | null) => {
-      setLiveMeasurement(measurement);
-      queueLiveOverlay({ measurement });
-    },
-    [queueLiveOverlay],
-  );
-
-  const updateLiveFogPreview = useCallback(
-    (fogStroke: FogStroke | null) => {
-      setLiveFogPreview(fogStroke);
-      queueLiveOverlay({ fogStroke });
-    },
-    [queueLiveOverlay],
-  );
-
-  const updateLiveDrawPreview = useCallback(
-    (drawStroke: DrawStroke | null) => {
-      setLiveDrawPreview(drawStroke);
-      queueLiveOverlay({ drawStroke });
-    },
-    [queueLiveOverlay],
-  );
-
-  const subscribePlayerPointer = useCallback(
-    (listener: (point: Point | null) => void) => {
-      pointerSubscribersRef.current.add(listener);
-      listener(playerPointerRef.current);
-      return () => pointerSubscribersRef.current.delete(listener);
-    },
-    [],
-  );
-
   useEffect(() => {
-    if (syncViewport && liveChannelRef.current) {
-      liveChannelRef.current.postMessage({
-        type: "viewport",
-        x: viewport.x,
-        y: viewport.y,
-        scale: viewport.scale,
-      });
+    if (syncViewport) {
+      live.publishCamera(viewport);
     }
-  }, [syncViewport, liveChannelRef, viewport]);
+  }, [live, syncViewport, viewport]);
 
   useEffect(() => {
     let active = true;
@@ -1016,6 +780,7 @@ export function EditorApp({
           setTabletop(saved);
         } else {
           pendingChangeSetRef.current = emptyTabletopChangeSet();
+          structuralSaveNeededRef.current = true;
         }
         setHydrated(true);
         setSaveStatus("saved");
@@ -1068,7 +833,7 @@ export function EditorApp({
 
       if (editorActiveRef.current) {
         setSaveStatus(
-          pendingChangeSetRef.current === null ? "saved" : "saving",
+          pendingChangeSetRef.current === null ? "saved" : "pending",
         );
       }
       saveRetryAttemptRef.current = 0;
@@ -1126,6 +891,7 @@ export function EditorApp({
       const changes = pendingChangeSetRef.current;
       if (!changes) return;
       pendingChangeSetRef.current = null;
+      if (editorActiveRef.current) setSaveStatus("saving");
       queuePendingSave(tabletopRef.current, changes);
       void flushPendingSave();
     };
@@ -1149,14 +915,6 @@ export function EditorApp({
   const scheduleDurableSave = useCallback(() => {
     if (interactionDepthRef.current > 0) {
       deferredSaveRef.current = true;
-      if (durabilityWatchdogRef.current === null) {
-        durabilityWatchdogRef.current = window.setTimeout(() => {
-          durabilityWatchdogRef.current = null;
-          if (deferredSaveRef.current) {
-            runDurableSave();
-          }
-        }, 4_000);
-      }
       return;
     }
 
@@ -1175,43 +933,43 @@ export function EditorApp({
       return;
     }
 
-    if (durabilityWatchdogRef.current !== null) {
-      window.clearTimeout(durabilityWatchdogRef.current);
-      durabilityWatchdogRef.current = null;
-    }
+    live.publishScene(tabletopRef.current);
 
-    if (deferredLiveStateRef.current) {
-      deferredLiveStateRef.current = false;
-      const channel = liveChannelRef.current;
-      if (channel && playerLastSeenRef.current > 0) {
-        channel.postMessage({
-          type: "state",
-          document: projectSceneForPlayers(tabletopRef.current),
-        } satisfies LiveStateMessage);
-      }
-    }
-
-    if (deferredSaveRef.current) {
-      runDurableSave();
-    }
-  }, [runDurableSave]);
+  }, []);
 
   useEffect(() => {
-    if (!hydrated || pendingChangeSetRef.current === null) {
+    if (!hydrated) {
       return;
     }
 
-    setSaveStatus("saving");
-    const timer = window.setTimeout(scheduleDurableSave, 450);
+    if (pendingChangeSetRef.current !== null) {
+      setSaveStatus("pending");
+    }
 
-    return () => window.clearTimeout(timer);
+    if (!structuralSaveNeededRef.current) {
+      return;
+    }
+    structuralSaveNeededRef.current = false;
+    scheduleDurableSave();
   }, [hydrated, scheduleDurableSave, tabletop]);
+
+  useEffect(() => {
+    if (!hydrated) {
+      return;
+    }
+
+    const timer = window.setInterval(() => {
+      if (pendingChangeSetRef.current === null) {
+        return;
+      }
+      scheduleDurableSave();
+    }, LOCAL_SAVE_INTERVAL_MS);
+
+    return () => window.clearInterval(timer);
+  }, [hydrated, scheduleDurableSave]);
 
   useEffect(
     () => () => {
-      if (durabilityWatchdogRef.current !== null) {
-        window.clearTimeout(durabilityWatchdogRef.current);
-      }
       if (saveRetryTimerRef.current !== null) {
         window.clearTimeout(saveRetryTimerRef.current);
       }
@@ -1225,14 +983,16 @@ export function EditorApp({
     }
 
     const flushImmediately = () => {
-      store.flushSync?.(tabletopRef.current);
-
       const changes = pendingChangeSetRef.current;
-      if (changes) {
-        pendingChangeSetRef.current = null;
-        queuePendingSave(tabletopRef.current, changes);
-        void flushPendingSave();
+      if (!changes) {
+        store.pushRemote?.();
+        return;
       }
+
+      store.flushSync?.(tabletopRef.current);
+      pendingChangeSetRef.current = null;
+      queuePendingSave(tabletopRef.current, changes);
+      void flushPendingSave().then(() => store.pushRemote?.());
     };
 
     const handleVisibilityChange = () => {
@@ -1247,6 +1007,7 @@ export function EditorApp({
     return () => {
       document.removeEventListener("visibilitychange", handleVisibilityChange);
       window.removeEventListener("pagehide", flushImmediately);
+      flushImmediately();
     };
   }, [flushPendingSave, hydrated, queuePendingSave, store]);
 
@@ -1254,8 +1015,8 @@ export function EditorApp({
     if (!hydrated) {
       return;
     }
-    queueLiveStateForCommit();
-  }, [hydrated, queueLiveStateForCommit, tabletop]);
+    live.publishScene(tabletop);
+  }, [hydrated, live, tabletop]);
 
   useEffect(() => {
     if (!hydrated) {
@@ -1298,7 +1059,10 @@ export function EditorApp({
         futureRef.current = [];
       }
 
-      liveStateDeltaCoveredRef.current = liveStateDeltaCovered;
+      structuralSaveNeededRef.current =
+        structuralSaveNeededRef.current ||
+        changeSet.librariesChanged ||
+        changeSet.removedSceneIds.length > 0;
       pendingChangeSetRef.current = mergeTabletopChangeSets(
         pendingChangeSetRef.current,
         changeSet,
@@ -1503,50 +1267,9 @@ export function EditorApp({
       position: Pick<TokenEntity, "x" | "y">,
       final = false,
     ) => {
-      if (!hasLiveConsumer()) {
-        return;
-      }
-
-      liveSequenceRef.current += 1;
-      const message: LiveTokenMoveMessage = {
-        type: "token-move",
-        tokenId,
-        x: position.x,
-        y: position.y,
-        sceneId: tabletopRef.current.activeSceneId,
-        sequence: liveSequenceRef.current,
-        final,
-      };
-
-      if (final) {
-        if (tokenMoveFrameRef.current !== null) {
-          window.cancelAnimationFrame(tokenMoveFrameRef.current);
-          tokenMoveFrameRef.current = null;
-          pendingTokenMovesRef.current.clear();
-        }
-        liveChannelRef.current?.postMessage(message);
-        return;
-      }
-
-      pendingTokenMovesRef.current.set(tokenId, message);
-
-      if (tokenMoveFrameRef.current !== null) {
-        return;
-      }
-
-      tokenMoveFrameRef.current = window.requestAnimationFrame(() => {
-        tokenMoveFrameRef.current = null;
-        const channel = liveChannelRef.current;
-        const pending = pendingTokenMovesRef.current;
-        if (channel) {
-          for (const pendingMessage of pending.values()) {
-            channel.postMessage(pendingMessage);
-          }
-        }
-        pending.clear();
-      });
+      live.publishTokenMove(tokenId, position.x, position.y, final);
     },
-    [hasLiveConsumer],
+    [live],
   );
 
   const addObject = useCallback(
@@ -1590,86 +1313,24 @@ export function EditorApp({
     },
     [commitCommand],
   );
-
   const previewObjectMove = useCallback(
     (
       objectId: string,
       position: Pick<ObjectEntity, "x" | "y">,
       final = false,
     ) => {
-      if (!hasLiveConsumer()) {
-        return;
-      }
-
-      liveSequenceRef.current += 1;
-      const message: LiveObjectMoveMessage = {
-        type: "object-move",
-        objectId,
-        x: position.x,
-        y: position.y,
-        sceneId: tabletopRef.current.activeSceneId,
-        sequence: liveSequenceRef.current,
-        final,
-      };
-
-      if (final) {
-        if (objectMoveFrameRef.current !== null) {
-          window.cancelAnimationFrame(objectMoveFrameRef.current);
-          objectMoveFrameRef.current = null;
-          pendingObjectMovesRef.current.clear();
-        }
-        liveChannelRef.current?.postMessage(message);
-        return;
-      }
-
-      pendingObjectMovesRef.current.set(objectId, message);
-
-      if (objectMoveFrameRef.current !== null) {
-        return;
-      }
-
-      objectMoveFrameRef.current = window.requestAnimationFrame(() => {
-        objectMoveFrameRef.current = null;
-        const channel = liveChannelRef.current;
-        const pending = pendingObjectMovesRef.current;
-        if (channel) {
-          for (const pendingMessage of pending.values()) {
-            channel.postMessage(pendingMessage);
-          }
-        }
-        pending.clear();
-      });
+      live.publishObjectMove(objectId, position.x, position.y, final);
     },
-    [hasLiveConsumer],
+    [live],
   );
 
   const previewViewportMove = useCallback(
     (nextViewport: Viewport) => {
-      if (!syncViewport) {
-        return;
+      if (syncViewport) {
+        live.publishCamera(nextViewport);
       }
-
-      pendingViewportMoveRef.current = {
-        type: "viewport",
-        x: nextViewport.x,
-        y: nextViewport.y,
-        scale: nextViewport.scale,
-      };
-
-      if (viewportMoveFrameRef.current !== null) {
-        return;
-      }
-
-      viewportMoveFrameRef.current = window.requestAnimationFrame(() => {
-        viewportMoveFrameRef.current = null;
-        const message = pendingViewportMoveRef.current;
-        pendingViewportMoveRef.current = null;
-        if (message && liveChannelRef.current) {
-          liveChannelRef.current.postMessage(message);
-        }
-      });
     },
-    [syncViewport],
+    [live, syncViewport],
   );
 
   const selectedToken =
@@ -2970,7 +2631,9 @@ export function EditorApp({
       }
 
       try {
-        const dataUrl = await readImageFile(file);
+        const dataUrl = await readImageFile(file, {
+          renderMaxEdge: TOKEN_IMAGE_MAX_EDGE,
+        });
         const token = tabletopRef.current.tokens.find(
           (item) => item.id === selectedTokenId,
         );
@@ -2983,6 +2646,7 @@ export function EditorApp({
           replaceActiveTokenImage(token, dataUrl),
           true,
         );
+        scheduleDurableSave();
         showToast("Imagem do token atualizada.", "success");
       } catch (error) {
         showToast(
@@ -2993,7 +2657,7 @@ export function EditorApp({
         );
       }
     },
-    [patchToken, selectedTokenId, showToast],
+    [patchToken, scheduleDurableSave, selectedTokenId, showToast],
   );
 
   const handleVariantImageFile = useCallback(
@@ -3003,7 +2667,9 @@ export function EditorApp({
       }
 
       try {
-        const dataUrl = await readImageFile(file);
+        const dataUrl = await readImageFile(file, {
+          renderMaxEdge: TOKEN_IMAGE_MAX_EDGE,
+        });
         const token = tabletopRef.current.tokens.find(
           (item) => item.id === selectedTokenId,
         );
@@ -3023,6 +2689,7 @@ export function EditorApp({
         }
 
         patchToken(selectedTokenId, nextImages, true);
+        scheduleDurableSave();
         showToast("Variante adicionada.", "success");
       } catch (error) {
         showToast(
@@ -3033,7 +2700,7 @@ export function EditorApp({
         );
       }
     },
-    [patchToken, selectedTokenId, showToast],
+    [patchToken, scheduleDurableSave, selectedTokenId, showToast],
   );
 
   const handleLibraryImageFile = useCallback(
@@ -3044,7 +2711,9 @@ export function EditorApp({
       }
 
       try {
-        const dataUrl = await readImageFile(file);
+        const dataUrl = await readImageFile(file, {
+          renderMaxEdge: TOKEN_IMAGE_MAX_EDGE,
+        });
         const item = tabletopRef.current.tokenLibrary.find(
           (entry) => entry.id === itemId,
         );
@@ -3076,7 +2745,9 @@ export function EditorApp({
       }
 
       try {
-        const dataUrl = await readImageFile(file);
+        const dataUrl = await readImageFile(file, {
+          renderMaxEdge: TOKEN_IMAGE_MAX_EDGE,
+        });
         const item = tabletopRef.current.tokenLibrary.find(
           (entry) => entry.id === itemId,
         );
@@ -3120,7 +2791,9 @@ export function EditorApp({
 
       try {
         validateObjectImageFile(file);
-        const dataUrl = await readImageFile(file);
+        const dataUrl = await readImageFile(file, {
+          renderMaxEdge: OBJECT_IMAGE_MAX_EDGE,
+        });
         patchObjectLibraryItem(itemId, { imageDataUrl: dataUrl });
         showToast("Imagem do objeto atualizada.", "success");
       } catch (error) {
@@ -3141,7 +2814,9 @@ export function EditorApp({
     async (file: File, point: Point) => {
       try {
         validateObjectImageFile(file);
-        const dataUrl = await readImageFile(file);
+        const dataUrl = await readImageFile(file, {
+          renderMaxEdge: OBJECT_IMAGE_MAX_EDGE,
+        });
         const imageSize = await readImageDimensions(dataUrl);
         const current = tabletopRef.current;
         const dimensions = fitObjectImageToGrid(imageSize, current.grid.size);
@@ -3275,21 +2950,6 @@ export function EditorApp({
     }
 
     playerWindow.focus();
-    window.setTimeout(() => {
-      const channel = liveChannelRef.current;
-      if (!channel) {
-        return;
-      }
-      const message: LiveStateMessage = {
-        type: "state",
-        document: projectSceneForPlayers(tabletopRef.current),
-      };
-      channel.postMessage(message);
-      channel.postMessage({
-        type: "overlay",
-        ...liveOverlayRef.current,
-      } satisfies LiveOverlayMessage);
-    }, 250);
     showToast("Tela dos jogadores aberta.", "success");
   }, [showToast]);
 
@@ -3671,9 +3331,11 @@ export function EditorApp({
                   ? "Abrindo"
                   : saveStatus === "saving"
                     ? "Salvando"
-                    : saveStatus === "error"
-                      ? "Não salvo"
-                      : "Salvo"}
+                    : saveStatus === "pending"
+                      ? "Alterações locais"
+                      : saveStatus === "error"
+                        ? "Não salvo"
+                        : "Salvo"}
               </Badge>
             ) : null}
             <div
@@ -3892,7 +3554,7 @@ export function EditorApp({
             templateShape={templateShape}
             drawColor={drawColor}
             drawSize={drawSize}
-            drawPreviewOverlay={liveDrawPreview}
+            drawPreviewOverlay={live.overlays.drawStroke}
             selectedTokenId={selectedTokenId}
             selectedObjectId={selectedObjectId}
             presentation={false}
@@ -3948,9 +3610,15 @@ export function EditorApp({
             onAddDoor={addDoor}
             onMoveDoor={moveDoor}
             onToggleDoor={toggleDoor}
-            onMeasurementChange={updateLiveMeasurement}
-            onFogPreviewChange={updateLiveFogPreview}
-            onDrawPreviewChange={updateLiveDrawPreview}
+            onMeasurementChange={(measurement) =>
+              live.publishOverlays({ measurement })
+            }
+            onFogPreviewChange={(fogStroke) =>
+              live.publishOverlays({ fogStroke })
+            }
+            onDrawPreviewChange={(drawStroke) =>
+              live.publishOverlays({ drawStroke })
+            }
           />
 
           {showEmptyStatePrompt ? (
@@ -4553,15 +4221,13 @@ export function EditorApp({
                         revision: Date.now(),
                       });
                       showToast(`Rolagem: ${result.total}`, "neutral");
-                      liveChannelRef.current?.postMessage({
-                        type: "dice-roll",
+                      live.publishDiceRoll({
                         id: result.id,
                         die: result.die,
                         count: result.count,
                         modifier: result.modifier,
-                        rolls: result.rolls,
                         total: result.total,
-                      } satisfies LiveDiceRollMessage);
+                      });
                     }}
                   />
                 ) : panel === "initiative" ? (
@@ -4648,12 +4314,11 @@ export function EditorApp({
       {playerMonitorOpen ? (
         <PlayerMonitor
           document={tabletop}
-          playerStatus={playerStatus}
-          measurementOverlay={liveMeasurement}
-          fogPreviewOverlay={liveFogPreview}
-          drawPreviewOverlay={liveDrawPreview}
+          presence={live.presence}
+          overlays={live.overlays}
           performanceMode={performanceMode}
-          subscribePlayerPointer={subscribePlayerPointer}
+          subscribeMasterPointer={live.subscribePointer}
+          registerMover={live.registerMonitorMover}
           onClose={() => setPlayerMonitorOpen(false)}
           onOpenExternal={openPlayerView}
         />

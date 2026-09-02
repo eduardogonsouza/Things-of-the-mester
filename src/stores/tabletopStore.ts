@@ -6,7 +6,7 @@ import {
   flushDocumentSync,
   loadDocument,
   saveDocument,
-} from "../storage";
+} from "./storage";
 import { resolveSnapshotAssets } from "../sync/assetPipeline";
 import { requestSync } from "../sync/syncEngine";
 import type { TabletopChangeSet } from "./persistenceChange";
@@ -34,6 +34,8 @@ export interface TabletopStore {
 clear?: () => Promise<void>;
 
 flushSync?: (document: TabletopDocument) => void;
+
+pushRemote?: () => void;
 }
 
 export const localTabletopStore: TabletopStore = {
@@ -75,8 +77,9 @@ export function createRemoteTabletopStore(tabletopId: string): TabletopStore {
     },
     flushSync: (document) => {
       flushRemoteCacheSync(tabletopId, document);
-
-void requestSync(tabletopId);
+    },
+    pushRemote: () => {
+      void requestSync(tabletopId);
     },
   };
 }

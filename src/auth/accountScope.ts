@@ -1,6 +1,3 @@
-import { clearRemoteAssetIdMap } from "../assets/localAssetRegistry";
-import { clearRemoteTabletopCaches } from "../stores/remoteStore";
-
 const LAST_ACCOUNT_KEY = "mester-tabletop:last-account";
 const ACCOUNT_ID_PATTERN = /^[0-9a-f-]{8,64}$/i;
 
@@ -22,6 +19,14 @@ function writeLastAccountId(userId: string): void {
 }
 
 export async function purgeAccountScopedCaches(): Promise<void> {
+  const [{ clearRemoteAssetIdMap }, { clearRemoteTabletopCaches }, { clearUploadedAssetUriCache }] =
+    await Promise.all([
+      import("../assets/localAssetRegistry"),
+      import("../stores/remoteStore"),
+      import("../sync/assetPipeline"),
+    ]);
+
+  clearUploadedAssetUriCache();
   await Promise.allSettled([
     clearRemoteTabletopCaches(),
     clearRemoteAssetIdMap(),

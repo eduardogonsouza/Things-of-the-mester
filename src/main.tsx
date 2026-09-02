@@ -8,7 +8,6 @@ import { AppErrorBoundary } from "./components/AppErrorBoundary";
 import { AppRoutes } from "./router";
 import "./styles.css";
 import "./styles/menu-layout.css";
-import "./styles/player-monitor.css";
 
 createRoot(document.getElementById("root")!).render(
   <StrictMode>

@@ -47,7 +47,7 @@ import { RPG_CONDITIONS, type ConditionDef } from "./ConditionBadges";
 import { isGifImageSource } from "../files";
 import { useLoadedImage } from "../useLoadedImage";
 import { useRenderableImage } from "../useRenderableImage";
-import type { LiveMeasurementOverlay } from "../liveSync";
+import type { LiveMeasurement } from "../live/protocol";
 function queryFlag(name: string, fallback: boolean): boolean {
   if (typeof window === "undefined") {
     return fallback;
@@ -62,6 +62,18 @@ function queryFlag(name: string, fallback: boolean): boolean {
     return fallback;
   }
 }
+const MAX_RENDER_PIXEL_RATIO = 2;
+
+function devicePixelRatio(): number {
+  return typeof window === "undefined" ? 1 : window.devicePixelRatio || 1;
+}
+
+function renderPixelRatio(lowDetail: boolean): number {
+  return lowDetail ? 1 : Math.min(devicePixelRatio(), MAX_RENDER_PIXEL_RATIO);
+}
+
+Konva.pixelRatio = renderPixelRatio(false);
+
 const viewportCacheEnabled = queryFlag("viewportCache", true);
 const cullingEnabled = queryFlag("culling", true);
 const incrementalFogEnabled = queryFlag("incrementalFog", true);
@@ -93,7 +105,8 @@ interface TabletopStageProps {
   animationFps?: number;
   autoFit?: boolean;
   performanceMode?: boolean;
-  measurementOverlay?: LiveMeasurementOverlay | null;
+  pixelRatio?: number;
+  measurementOverlay?: LiveMeasurement | null;
   fogPreviewOverlay?: FogStroke | null;
   drawPreviewOverlay?: DrawStroke | null;
   tool: Tool;
@@ -135,7 +148,7 @@ interface TabletopStageProps {
   onAddDoor?: (door: DoorMarker) => void;
   onMoveDoor?: (doorId: string, points: Point[]) => void;
   onToggleDoor?: (doorId: string) => void;
-  onMeasurementChange?: (measurement: LiveMeasurementOverlay | null) => void;
+  onMeasurementChange?: (measurement: LiveMeasurement | null) => void;
   onFogPreviewChange?: (stroke: FogStroke | null) => void;
   onDrawPreviewChange?: (stroke: DrawStroke | null) => void;
   onPointerWorldChange?: (point: Point | null) => void;
@@ -179,6 +192,7 @@ interface TokenNodeProps {
     final?: boolean,
   ) => void;
   onNodeReady: (tokenId: string, node: Konva.Group | null) => void;
+  onDragSelect: (tokenId: string) => void;
   onInteractionStart: () => void;
   onInteractionEnd: () => void;
 }
@@ -201,6 +215,7 @@ interface ObjectNodeProps {
     final?: boolean,
   ) => void;
   onNodeReady: (objectId: string, node: Konva.Group | null) => void;
+  onDragSelect: (objectId: string) => void;
   onInteractionStart: () => void;
   onInteractionEnd: () => void;
 }
@@ -768,6 +783,7 @@ function TokenNode({
   onUpdate,
   onPreview,
   onNodeReady,
+  onDragSelect,
   onInteractionStart,
   onInteractionEnd,
 }: TokenNodeProps) {
@@ -828,7 +844,7 @@ function TokenNode({
     animationFps,
     {
       active: !presentation || token.visible,
-      desiredMaxEdge: Math.max(64, Math.ceil(token.size * 2)),
+      desiredMaxEdge: Math.max(64, Math.ceil(token.size * 3)),
     },
   );
   const selectableTool =
@@ -904,6 +920,10 @@ function TokenNode({
       rotation={token.rotation}
       draggable={canInteract}
       opacity={token.opacity * (!presentation && !token.visible ? 0.42 : 1)}
+      onMouseEnter={(event) => {
+        if (canInteract) setEntityHoverCursor(event, "move");
+      }}
+      onMouseLeave={(event) => setEntityHoverCursor(event, "")}
       onClick={(event) => {
         event.cancelBubble = true;
         if (!presentation && selectableTool) {
@@ -947,6 +967,9 @@ function TokenNode({
           homeLayerRef.current,
           homeZIndexRef.current,
         );
+        if (!presentation && selectableTool && !selected) {
+          onDragSelect(tokenId);
+        }
         onUpdate(tokenId, { x, y });
         onInteractionEnd();
       }}
@@ -986,13 +1009,17 @@ function TokenNode({
         onInteractionEnd();
       }}
     >
-      <Rect
-        x={-token.size / 2}
-        y={-token.size / 2}
-        width={token.size}
-        height={token.size}
-        fill="rgba(255,255,255,0.001)"
-      />
+      {token.frame === "circle" || (!image && token.frame === "none") ? (
+        <Circle radius={token.size / 2 + 2} fill="rgba(255,255,255,0.001)" />
+      ) : (
+        <Rect
+          x={-token.size / 2}
+          y={-token.size / 2}
+          width={token.size}
+          height={token.size}
+          fill="rgba(255,255,255,0.001)"
+        />
+      )}
       <Group listening={false}>
         {selected && !presentation ? (
           token.frame === "circle" || (!image && token.frame === "none") ? (
@@ -1287,6 +1314,16 @@ function TokenNode({
     </Group>
   );
 }
+function setEntityHoverCursor(
+  event: KonvaEventObject<MouseEvent>,
+  cursor: string,
+): void {
+  const container = event.target.getStage()?.container();
+  if (container) {
+    container.style.cursor = cursor;
+  }
+}
+
 function tokenNodePropsEqual(
   previous: TokenNodeProps,
   next: TokenNodeProps,
@@ -1319,6 +1356,7 @@ function ObjectNode({
   onUpdate,
   onPreview,
   onNodeReady,
+  onDragSelect,
   onInteractionStart,
   onInteractionEnd,
 }: ObjectNodeProps) {
@@ -1362,6 +1400,10 @@ function ObjectNode({
       rotation={object.rotation}
       draggable={canInteract}
       opacity={object.opacity * (!presentation && !object.visible ? 0.42 : 1)}
+      onMouseEnter={(event) => {
+        if (canInteract) setEntityHoverCursor(event, "move");
+      }}
+      onMouseLeave={(event) => setEntityHoverCursor(event, "")}
       onClick={(event) => {
         event.cancelBubble = true;
         if (!presentation && selectableTool) {
@@ -1404,6 +1446,9 @@ function ObjectNode({
           homeLayerRef.current,
           homeZIndexRef.current,
         );
+        if (!presentation && selectableTool && !selected) {
+          onDragSelect(objectId);
+        }
         onUpdate(objectId, { x, y });
         onInteractionEnd();
       }}
@@ -1553,6 +1598,7 @@ export function TabletopStage({
   animationFps = 60,
   autoFit = true,
   performanceMode = false,
+  pixelRatio,
   measurementOverlay = null,
   fogPreviewOverlay = null,
   drawPreviewOverlay = null,
@@ -1856,7 +1902,7 @@ export function TabletopStage({
   const drawingRef = useRef(false);
   const penDrawingRef = useRef(false);
   const measuringRef = useRef(false);
-  const measurementRef = useRef<LiveMeasurementOverlay | null>(null);
+  const measurementRef = useRef<LiveMeasurement | null>(null);
   const rightPanRef = useRef<{
     pointer: Point;
     stage: Point;
@@ -2267,7 +2313,7 @@ export function TabletopStage({
     };
   }, [cancelDoorMove]);
   const applyMeasurementPreview = useCallback(
-    (next: LiveMeasurementOverlay | null) => {
+    (next: LiveMeasurement | null) => {
       const layer = measurementLayerRef.current;
       if (!layer) {
         return;
@@ -2557,6 +2603,19 @@ export function TabletopStage({
     visibleWorldBounds,
   ]);
   const lowDetailEntities = performanceMode || viewport.scale < 0.42;
+  const effectivePixelRatio = pixelRatio ?? renderPixelRatio(performanceMode);
+  useEffect(() => {
+    const stage = stageRef.current;
+    if (!stage) {
+      return;
+    }
+    for (const layer of stage.getLayers()) {
+      if (layer.getCanvas().getPixelRatio() !== effectivePixelRatio) {
+        layer.getCanvas().setPixelRatio(effectivePixelRatio);
+      }
+    }
+    stage.batchDraw();
+  }, [effectivePixelRatio, size.height, size.width]);
   const renderedDarkness = presentation
     ? document.lighting.darkness
     : document.lighting.darkness * EDITOR_DARKNESS_RELIEF;
@@ -2812,7 +2871,7 @@ export function TabletopStage({
       }
       if ((tool === "measure" || tool === "measure-area") && !presentation) {
         event.evt.preventDefault();
-        const nextMeasurement: LiveMeasurementOverlay = {
+        const nextMeasurement: LiveMeasurement = {
           mode: tool === "measure" ? "distance" : "area",
           start: point,
           end: point,
@@ -3647,7 +3706,7 @@ export function TabletopStage({
         anchorKind === "token"
           ? tokenSet.has(anchorId)
           : objectSet.has(anchorId);
-      if (!inSelection || tokenSet.size + objectSet.size < 2) {
+      if (!inSelection) {
         return false;
       }
 
@@ -3721,6 +3780,9 @@ export function TabletopStage({
           width: maxX - minX + 12,
           height: maxY - minY + 12,
         });
+        if (hostRef.current) {
+          hostRef.current.dataset.groupBox = `${minX},${minY},${maxX},${maxY}`;
+        }
       }
 
       entitiesLayerRef.current?.batchDraw();
@@ -3759,6 +3821,24 @@ export function TabletopStage({
     },
     [dragSelectionWith],
   );
+  const handleTokenDragSelect = useCallback(
+    (tokenId: string) => {
+      if (multiTokenIdsRef.current.includes(tokenId)) {
+        return;
+      }
+      onSelectToken(tokenId);
+    },
+    [onSelectToken],
+  );
+  const handleObjectDragSelect = useCallback(
+    (objectId: string) => {
+      if (multiObjectIdsRef.current.includes(objectId)) {
+        return;
+      }
+      onSelectObject(objectId);
+    },
+    [onSelectObject],
+  );
   const renderStackEntry = (entry: (typeof renderedStackEntries)[number]) => {
     if (entry.kind === "token") {
       const token = entry.entity;
@@ -3783,6 +3863,7 @@ export function TabletopStage({
           onUpdate={onUpdateToken}
           onPreview={handleTokenPreview}
           onNodeReady={handleTokenNodeReady}
+          onDragSelect={handleTokenDragSelect}
         />
       );
     }
@@ -3806,6 +3887,7 @@ export function TabletopStage({
         onUpdate={onUpdateObject}
         onPreview={handleObjectPreview}
         onNodeReady={handleObjectNodeReady}
+        onDragSelect={handleObjectDragSelect}
       />
     );
   };

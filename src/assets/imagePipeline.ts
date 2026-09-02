@@ -243,13 +243,44 @@ export async function readEncodedImageDimensions(
   );
 }
 
-async function decodeImage(blob: Blob): Promise<DecodedImageSource> {
+function decodeTargetSize(
+  width: number,
+  height: number,
+  maxEdge: number,
+): { width: number; height: number } | null {
+  const longest = Math.max(width, height);
+  if (longest <= maxEdge) {
+    return null;
+  }
+  const scale = maxEdge / longest;
+  return {
+    width: Math.max(1, Math.round(width * scale)),
+    height: Math.max(1, Math.round(height * scale)),
+  };
+}
+
+async function decodeImage(
+  blob: Blob,
+  maxEdge = DEFAULT_RENDER_MAX_EDGE,
+  intrinsic?: ImageDimensions | null,
+): Promise<DecodedImageSource> {
   if (typeof globalThis.createImageBitmap === "function") {
+    const source = intrinsic ?? (await readEncodedImageDimensions(blob));
+    const target = source
+      ? decodeTargetSize(source.width, source.height, maxEdge)
+      : null;
+    const options: ImageBitmapOptions = target
+      ? {
+          imageOrientation: "from-image",
+          resizeWidth: target.width,
+          resizeHeight: target.height,
+          resizeQuality: "high",
+        }
+      : { imageOrientation: "from-image" };
+
     let bitmap: ImageBitmap;
     try {
-      bitmap = await globalThis.createImageBitmap(blob, {
-        imageOrientation: "from-image",
-      });
+      bitmap = await globalThis.createImageBitmap(blob, options);
     } catch {
       bitmap = await globalThis.createImageBitmap(blob);
     }
@@ -365,7 +396,10 @@ async function createDerivative(
 export async function inspectImageBlob(blob: Blob): Promise<ImageDimensions> {
   const encodedDimensions = await readEncodedImageDimensions(blob);
   if (encodedDimensions) {
-    validateImageDimensions(encodedDimensions.width, encodedDimensions.height);
+    return validateImageDimensions(
+      encodedDimensions.width,
+      encodedDimensions.height,
+    );
   }
 
   return withImageDecodeSlot(async () => {
@@ -388,9 +422,11 @@ export async function prepareImageBlob(
   }
 
   return withImageDecodeSlot(async () => {
-    const decoded = await decodeImage(blob);
+    const decoded = await decodeImage(blob, DEFAULT_RENDER_MAX_EDGE, encodedDimensions);
     try {
-      const metadata = validateImageDimensions(decoded.width, decoded.height);
+      const metadata = encodedDimensions
+        ? validateImageDimensions(encodedDimensions.width, encodedDimensions.height)
+        : validateImageDimensions(decoded.width, decoded.height);
       const isAnimatedFormat = blob.type.toLowerCase() === "image/gif";
       if (options.generateDerivatives === false || isAnimatedFormat) {
         return { original: blob, metadata, derivatives: [] };

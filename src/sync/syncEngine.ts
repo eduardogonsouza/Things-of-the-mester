@@ -7,19 +7,21 @@ import {
   listDirtyTabletopIds,
   markRemoteSyncing,
   readRemoteCache,
+  readRemoteSyncState,
   writeRemoteCache,
-  type RemoteTabletopCache,
+  type RemoteSyncState,
 } from "../stores/remoteStore";
 import { prepareSnapshotForSync, resolveSnapshotAssets } from "./assetPipeline";
 import { librarySignature, pushLibraryToAccount } from "./libraryPipeline";
 import {
   deferWhileInteracting,
+  isBackgroundWorkSuspended,
   onBackgroundWorkReleased,
 } from "./interactionGate";
 
 export type SyncStatus = "synced" | "dirty" | "syncing" | "error" | "conflict";
 
-export function deriveSyncStatus(cache: RemoteTabletopCache | null): SyncStatus {
+export function deriveSyncStatus(cache: RemoteSyncState | null): SyncStatus {
   if (!cache) return "synced";
   if (cache.syncing) return "syncing";
   if (cache.errorMessage) return "error";
@@ -48,8 +50,8 @@ export function subscribeSyncStatus(
   }
   set.add(listener);
 
-  void readRemoteCache(tabletopId).then((cache) =>
-    listener(deriveSyncStatus(cache)),
+  void readRemoteSyncState(tabletopId).then((state) =>
+    listener(deriveSyncStatus(state)),
   );
 
   return () => {
@@ -62,6 +64,24 @@ export function subscribeSyncStatus(
 
 const MAX_BACKOFF_MS = 60_000;
 const BASE_BACKOFF_MS = 1_000;
+const IDLE_SYNC_TIMEOUT_MS = 5_000;
+
+function whenIdle(run: () => void): void {
+  const scheduler = (
+    globalThis as unknown as {
+      requestIdleCallback?: (
+        callback: () => void,
+        options?: { timeout: number },
+      ) => number;
+    }
+  ).requestIdleCallback;
+
+  if (typeof scheduler === "function") {
+    scheduler(run, { timeout: IDLE_SYNC_TIMEOUT_MS });
+  } else {
+    window.setTimeout(run, 0);
+  }
+}
 
 function clearBackoff(tabletopId: string): void {
   const timer = backoffTimers.get(tabletopId);
@@ -87,7 +107,7 @@ function scheduleRetry(tabletopId: string): void {
     if (deferWhileInteracting(tabletopId)) {
       return;
     }
-    void syncTabletop(tabletopId);
+    whenIdle(() => void syncTabletop(tabletopId));
   }, delay);
   backoffTimers.set(tabletopId, timer);
 }
@@ -133,8 +153,16 @@ async function resolveConflict(tabletopId: string): Promise<void> {
   }
 }
 
-export async function syncTabletop(tabletopId: string): Promise<void> {
+export async function syncTabletop(
+  tabletopId: string,
+  { immediate = false }: { immediate?: boolean } = {},
+): Promise<void> {
   if (syncingIds.has(tabletopId)) {
+    return;
+  }
+
+  if (!immediate && isBackgroundWorkSuspended()) {
+    deferWhileInteracting(tabletopId);
     return;
   }
 
@@ -194,10 +222,10 @@ export async function syncTabletop(tabletopId: string): Promise<void> {
 
 export function requestSync(tabletopId: string): Promise<void> {
   clearBackoff(tabletopId);
-  return syncTabletop(tabletopId);
+  return syncTabletop(tabletopId, { immediate: true });
 }
 
-const BACKGROUND_SYNC_INTERVAL_MS = 120_000;
+const BACKGROUND_SYNC_INTERVAL_MS = 300_000;
 let backgroundSyncActive = false;
 
 export function startBackgroundSync(): () => void {
@@ -212,7 +240,7 @@ export function startBackgroundSync(): () => void {
         if (deferWhileInteracting(id)) {
           continue;
         }
-        void syncTabletop(id);
+        whenIdle(() => void syncTabletop(id));
       }
     });
   };
@@ -221,7 +249,7 @@ export function startBackgroundSync(): () => void {
   window.addEventListener("online", syncAllDirty);
   const stopListening = onBackgroundWorkReleased((ids) => {
     for (const id of ids) {
-      void syncTabletop(id);
+      whenIdle(() => void syncTabletop(id));
     }
   });
 

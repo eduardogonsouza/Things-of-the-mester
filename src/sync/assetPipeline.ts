@@ -1,4 +1,6 @@
 import { signAssets, uploadAssetIdCached } from "../api/assets";
+import { ByteLruCache } from "../assets/byteLruCache";
+import { IMAGE_PAYLOAD_BUDGET_BYTES } from "../assets/memoryBudget";
 import { blobToDataUrl, inspectImageBlob } from "../assets/imagePipeline";
 import {
   getLocalImageAssetBlobForRemoteId,
@@ -97,11 +99,15 @@ async function urlToDataUrl(
   }
 }
 
+const uploadedAssetUris = new ByteLruCache<string>(IMAGE_PAYLOAD_BUDGET_BYTES);
+
+export function clearUploadedAssetUriCache(): void {
+  uploadedAssetUris.clear();
+}
+
 export async function prepareSnapshotForSync(
   document: TabletopDocument,
 ): Promise<unknown> {
-  const uploaded = new Map<string, string>();
-
   const localSources = new Set<string>();
   walkImageFields(document, (value) => {
     if (isDataUrl(value) || isLocalAssetUri(value)) localSources.add(value);
@@ -109,12 +115,20 @@ export async function prepareSnapshotForSync(
   });
 
   for (const source of localSources) {
+    if (uploadedAssetUris.has(source)) continue;
     const blob = await imageSourceToBlob(source);
     const assetId = await uploadAssetIdCached(blob);
-    uploaded.set(source, assetUri(assetId));
+    uploadedAssetUris.set(source, {
+      value: assetUri(assetId),
+      bytes: source.length,
+      pinned: false,
+    });
   }
 
-  return walkImageFields(document, (value) => uploaded.get(value) ?? value);
+  return walkImageFields(
+    document,
+    (value) => uploadedAssetUris.get(value)?.value ?? value,
+  );
 }
 
 export async function resolveSnapshotAssets(
@@ -131,32 +145,35 @@ export async function resolveSnapshotAssets(
     return normalizeTabletopDocument(rawSnapshot);
   }
 
-  const { assets } = await signAssets([...assetIds]);
   const dataUrls = new Map<string, string>();
 
   await Promise.all(
-    assets.map(async (asset) => {
-      if (!asset.url) return;
-      try {
-        dataUrls.set(asset.id, await urlToDataUrl(asset.url, asset.id));
-      } catch {}
-    }),
-  );
-
-  await Promise.all(
     [...assetIds].map(async (assetId) => {
-      if (dataUrls.has(assetId)) {
-        return;
-      }
       const localBlob = await getLocalImageAssetBlobForRemoteId(
         assetId,
         4_096,
-      );
+      ).catch(() => null);
       if (localBlob) {
         dataUrls.set(assetId, await blobToDataUrl(localBlob));
       }
     }),
   );
+
+  const missingAssetIds = [...assetIds].filter(
+    (assetId) => !dataUrls.has(assetId),
+  );
+
+  if (missingAssetIds.length > 0) {
+    const { assets } = await signAssets(missingAssetIds);
+    await Promise.all(
+      assets.map(async (asset) => {
+        if (!asset.url) return;
+        try {
+          dataUrls.set(asset.id, await urlToDataUrl(asset.url, asset.id));
+        } catch {}
+      }),
+    );
+  }
 
   const unresolvedAssetIds = [...assetIds].filter(
     (assetId) => !dataUrls.has(assetId),

@@ -547,28 +547,27 @@ try {
   const inspectorScreenshot = join(tmpdir(), "mester-tabletop-inspector.png");
   await page.screenshot({ path: inspectorScreenshot, fullPage: true });
 
-  await page
-    .getByRole("button", { name: "Monitor dos jogadores", exact: true })
-    .click();
+  await page.getByRole("button", { name: "Medição, painéis e telas" }).click();
+  await page.getByRole("menuitem", { name: "Monitor embutido" }).click();
   const playerMonitor = page.locator(".player-monitor");
   await playerMonitor.waitFor();
   await playerMonitor.locator(".stage-host").waitFor();
-  const monitorPointerPoint = await worldPointOnScreen(page, {
-    x: 300,
-    y: 300,
-  });
-  await page.mouse.move(monitorPointerPoint.x, monitorPointerPoint.y);
+  assert(
+    await playerMonitor.getByText("Prévia local", { exact: true }).isVisible(),
+    "O monitor não informou que estava exibindo a prévia local.",
+  );
+
   const monitorCursor = playerMonitor.locator(".player-monitor-cursor");
+  const masterPointerPoint = await worldPointOnScreen(page, { x: 300, y: 300 });
+  await page.mouse.move(masterPointerPoint.x, masterPointerPoint.y);
+  await page.waitForTimeout(400);
   assert(
     !(await monitorCursor.evaluate((cursor) =>
       cursor.classList.contains("is-visible"),
     )),
     "O monitor mostrou o cursor da mesa do mestre em vez do cursor da janela dos jogadores.",
   );
-  assert(
-    await playerMonitor.getByText("Prévia local", { exact: true }).isVisible(),
-    "O monitor não informou que estava exibindo a prévia local.",
-  );
+
   const playerPagePromise = page.context().waitForEvent("page");
   await playerMonitor
     .getByRole("button", { name: "Abrir tela dos jogadores" })
@@ -586,8 +585,9 @@ try {
   await playerPage.locator('.player-view[data-token-count="1"]').waitFor();
   await page.locator('.player-monitor[data-connected="true"]').waitFor();
   await playerMonitor.getByText("Ao vivo", { exact: true }).waitFor();
+
   const playerStageBounds = await playerPage
-    .locator(".player-view > .stage-host")
+    .locator(".player-view .stage-host")
     .boundingBox();
   assert(playerStageBounds, "A mesa dos jogadores não foi encontrada.");
   await playerPage.mouse.move(
@@ -604,6 +604,10 @@ try {
     (await monitorCursor.getAttribute("style"))?.includes("translate3d"),
     "O cursor da janela dos jogadores não foi posicionado dentro da miniatura.",
   );
+  assert(
+    (await playerPage.locator(".player-view-gm-pointer").count()) === 0,
+    "A tela dos jogadores expôs um marcador do mouse do mestre.",
+  );
   const playerMonitorScreenshot = join(
     tmpdir(),
     "mester-tabletop-player-monitor.png",
@@ -613,7 +617,7 @@ try {
     .getByRole("button", { name: "Fechar monitor dos jogadores" })
     .click();
   await playerMonitor.waitFor({ state: "hidden" });
-  await playerPage.locator('.stage-host[data-fit-mode="cover"]').waitFor();
+  await playerPage.locator('.player-view .stage-host[data-fit-mode="cover"]').waitFor();
   assert(
     (await playerPage.locator(".editor-toolbar").count()) === 0,
     "A visão dos jogadores expôs controles do mestre.",

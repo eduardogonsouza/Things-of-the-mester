@@ -1,20 +1,46 @@
 import { lazy, Suspense, type ReactNode } from "react";
 import { Route, Routes } from "react-router-dom";
 import { RedirectIfAuthenticated, RequireAuth } from "./auth/SessionGuard";
-import { CampaignPage } from "./pages/CampaignPage";
-import { DashboardPage } from "./pages/DashboardPage";
 import { AppShell, LoadingState } from "./pages/AppShell";
-import { LibraryDetailPage } from "./pages/LibraryDetailPage";
-import { LibraryPage } from "./pages/LibraryPage";
-import { EmailSignupPage } from "./pages/EmailSignupPage";
-import { AuthCallbackPage } from "./pages/AuthCallbackPage";
 import { LoginPage } from "./pages/LoginPage";
-import { MfaChallengePage } from "./pages/MfaChallengePage";
-import { PasswordResetPage } from "./pages/PasswordResetPage";
-import { PasswordUpdatePage } from "./pages/PasswordUpdatePage";
-import { SettingsPage } from "./pages/SettingsPage";
-import { NotFoundPage } from "./pages/NotFoundPage";
-import { ProfilePage } from "./pages/ProfilePage";
+
+function lazyPage<Key extends string>(
+  load: () => Promise<Record<Key, React.ComponentType>>,
+  name: Key,
+) {
+  return lazy(() => load().then((module) => ({ default: module[name] })));
+}
+
+const CampaignPage = lazyPage(() => import("./pages/CampaignPage"), "CampaignPage");
+const DashboardPage = lazyPage(() => import("./pages/DashboardPage"), "DashboardPage");
+const LibraryDetailPage = lazyPage(
+  () => import("./pages/LibraryDetailPage"),
+  "LibraryDetailPage",
+);
+const LibraryPage = lazyPage(() => import("./pages/LibraryPage"), "LibraryPage");
+const EmailSignupPage = lazyPage(
+  () => import("./pages/EmailSignupPage"),
+  "EmailSignupPage",
+);
+const AuthCallbackPage = lazyPage(
+  () => import("./pages/AuthCallbackPage"),
+  "AuthCallbackPage",
+);
+const MfaChallengePage = lazyPage(
+  () => import("./pages/MfaChallengePage"),
+  "MfaChallengePage",
+);
+const PasswordResetPage = lazyPage(
+  () => import("./pages/PasswordResetPage"),
+  "PasswordResetPage",
+);
+const PasswordUpdatePage = lazyPage(
+  () => import("./pages/PasswordUpdatePage"),
+  "PasswordUpdatePage",
+);
+const SettingsPage = lazyPage(() => import("./pages/SettingsPage"), "SettingsPage");
+const NotFoundPage = lazyPage(() => import("./pages/NotFoundPage"), "NotFoundPage");
+const ProfilePage = lazyPage(() => import("./pages/ProfilePage"), "ProfilePage");
 
 const GuestTabletopPage = lazy(() =>
   import("./pages/TabletopRoutes").then((module) => ({
@@ -37,6 +63,7 @@ function LazyTabletop({ children }: { children: ReactNode }) {
 
 export function AppRoutes() {
   return (
+    <Suspense fallback={<LoadingState />}>
     <Routes>
       <Route
         path="/"
@@ -120,5 +147,6 @@ export function AppRoutes() {
 
       <Route path="*" element={<NotFoundPage />} />
     </Routes>
+    </Suspense>
   );
 }

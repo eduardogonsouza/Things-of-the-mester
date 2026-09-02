@@ -8,7 +8,7 @@ import {
   sha256Blob,
 } from "../assets/localAssetRegistry";
 import { inspectImageBlob } from "../assets/imagePipeline";
-import { validateImageFile } from "../files";
+import { validateImageFile } from "../assets/files";
 
 export async function uploadAsset(
   file: Blob,

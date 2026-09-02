@@ -6,13 +6,14 @@ import {
   type DecodedGifPayload,
   type GifDecodeWorkerRequest,
   type GifDecodeWorkerResponse,
-} from "./assets/gifDecoder";
+} from "../assets/gifDecoder";
 import {
   getLocalImageAssetOriginalBlob,
   isLocalAssetUri,
-} from "./assets/localAssetRegistry";
-import { useDocumentVisible } from "./assets/useDocumentVisible";
-import { isGifImageSource } from "./files";
+} from "../assets/localAssetRegistry";
+import { GIF_FRAME_BUDGET_BYTES } from "../assets/memoryBudget";
+import { useDocumentVisible } from "../assets/useDocumentVisible";
+import { isGifImageSource } from "../assets/files";
 import { useLoadedImage } from "./useLoadedImage";
 
 type RenderableImage = HTMLImageElement | HTMLCanvasElement;
@@ -37,8 +38,8 @@ interface DecodedGifFrame {
   imageData: ImageData;
 }
 
-export const MAX_FALLBACK_GIF_BYTES = 96 * 1024 * 1024;
-export const MAX_TOTAL_FALLBACK_GIF_BYTES = 192 * 1024 * 1024;
+export const MAX_TOTAL_FALLBACK_GIF_BYTES = GIF_FRAME_BUDGET_BYTES;
+export const MAX_FALLBACK_GIF_BYTES = Math.floor(MAX_TOTAL_FALLBACK_GIF_BYTES / 2);
 const animatedImageCache = new Map<string, AnimatedImageEntry>();
 let fallbackGifBytesInUse = 0;
 
@@ -80,11 +81,7 @@ async function readAnimatedSource(source: string): Promise<ArrayBuffer> {
   return response.arrayBuffer();
 }
 
-function scheduleNextFrame(
-  entry: AnimatedImageEntry,
-  callback: () => void,
-  delay: number,
-): number {
+function scheduleNextFrame(callback: () => void, delay: number): number {
   return window.setTimeout(callback, Math.max(0, delay));
 }
 
@@ -174,7 +171,6 @@ async function startWebCodecsPlayback(
           1000 / maximumRequestedFrameRate(entry),
         );
         timer = scheduleNextFrame(
-          entry,
           () => void drawNextFrame(),
           delay - (performance.now() - startedAt),
         );
@@ -240,7 +236,7 @@ async function decodeGifOffMainThread(
   let workerReportedDecodeFailure = false;
   try {
     const worker = new Worker(
-      new URL("./assets/gifDecode.worker.ts", import.meta.url),
+      new URL("../assets/gifDecode.worker.ts", import.meta.url),
       { type: "module", name: "tabletop-gif-decoder" },
     );
     let rejectPending: ((error: Error) => void) | null = null;
@@ -395,7 +391,6 @@ async function startGifuctPlayback(
     );
     frameIndex = (frameIndex + 1) % frames.length;
     timer = scheduleNextFrame(
-      entry,
       drawNextFrame,
       delay - (performance.now() - startedAt),
     );
@@ -526,16 +521,4 @@ export function useRenderableImage(
   }, [active, animatedGif, maxFrameRate, source]);
 
   return animatedGif ? gifCanvas : staticImage;
-}
-
-export function getAnimatedImageCacheStats(): {
-  entries: number;
-  decodedFallbackBytes: number;
-  budgetBytes: number;
-} {
-  return {
-    entries: animatedImageCache.size,
-    decodedFallbackBytes: fallbackGifBytesInUse,
-    budgetBytes: MAX_TOTAL_FALLBACK_GIF_BYTES,
-  };
 }

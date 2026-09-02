@@ -1,4 +1,4 @@
-import type { TabletopDocument } from "./model";
+import type { TabletopDocument } from "../model";
 
 let latestDocument: TabletopDocument | null = null;
 

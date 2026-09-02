@@ -7,7 +7,7 @@ import {
   useState,
 } from "react";
 import { useVirtualizer } from "@tanstack/react-virtual";
-import { MAX_IMAGE_FILE_SIZE_MB } from "../files";
+import { MAX_IMAGE_FILE_SIZE_MB } from "../assets/files";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";

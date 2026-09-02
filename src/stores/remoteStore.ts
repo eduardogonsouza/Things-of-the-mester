@@ -8,8 +8,9 @@ import {
   createStoredDocumentHeader,
   type StoredDocumentHeader,
   type StoredDocumentLibraries,
-} from "../storage";
+} from "./storage";
 import {
+  IMAGE_BLOB_STORE,
   openDatabase,
   REMOTE_TABLETOP_LIBRARY_STORE,
   REMOTE_TABLETOP_META_STORE,
@@ -18,6 +19,18 @@ import {
   requestResult,
   transactionCompletion,
 } from "./database";
+import {
+  collectPlaceholderIds,
+  dehydrateImages,
+  dropImageBlobScope,
+  dropImageBlobScopesExcept,
+  hydrateImages,
+  hydrateStoredImages,
+  loadImageBlobs,
+  pruneImageBlobScopeOnce,
+  putImageBlobs,
+  type StoredImageBlob,
+} from "./imageBlobStore";
 import {
   emptyTabletopChangeSet,
   mergeTabletopChangeSets,
@@ -126,10 +139,17 @@ async function readSplitRemoteCache(
   );
   if (scenes.some((row) => !row)) return null;
 
+  const sceneRecords = scenes.map((row) => row!.scene);
+  const referencedIds = new Set<string>();
+  collectPlaceholderIds(libraries, referencedIds);
+  collectPlaceholderIds(sceneRecords, referencedIds);
+  await loadImageBlobs(id, referencedIds);
+  void pruneImageBlobScopeOnce(id, referencedIds).catch(() => undefined);
+
   const document = assembleStoredDocument(
     metadata.documentHeader,
-    libraries,
-    scenes.map((row) => row!.scene),
+    hydrateImages(libraries),
+    hydrateImages(sceneRecords),
   );
   if (!document) return null;
 
@@ -150,6 +170,33 @@ async function readLegacyRemoteCache(
     ...row,
     document: normalizeTabletopDocument(row.document),
   });
+}
+
+export type RemoteSyncState = Pick<
+  RemoteTabletopCache,
+  "dirty" | "syncing" | "errorMessage"
+>;
+
+export async function readRemoteSyncState(
+  id: string,
+): Promise<RemoteSyncState | null> {
+  const metadata = await readRemoteMetadata(id);
+  if (metadata) {
+    return {
+      dirty: metadata.dirty,
+      syncing: metadata.syncing,
+      errorMessage: metadata.errorMessage,
+    };
+  }
+
+  const legacy = await readLegacyRemoteCache(id);
+  return legacy
+    ? {
+        dirty: legacy.dirty,
+        syncing: legacy.syncing,
+        errorMessage: legacy.errorMessage,
+      }
+    : null;
 }
 
 export async function readRemoteCache(
@@ -247,18 +294,36 @@ export async function failRemoteSync(
   }));
 }
 
+async function readRemoteMetadata(
+  id: string,
+): Promise<RemoteTabletopMetadata | undefined> {
+  const database = await openDatabase();
+  const transaction = database.transaction(
+    REMOTE_TABLETOP_META_STORE,
+    "readonly",
+  );
+  return requestResult<RemoteTabletopMetadata | undefined>(
+    transaction.objectStore(REMOTE_TABLETOP_META_STORE).get(id),
+  );
+}
+
 export async function writeRemoteCache(
   entry: RemoteTabletopCache,
   changes?: TabletopChangeSet | "checkpoint",
 ): Promise<void> {
-  const database = await openDatabase();
-  const lookupTransaction = database.transaction(
-    REMOTE_TABLETOP_META_STORE,
-    "readonly",
+  await writeRemoteCacheAgainst(
+    entry,
+    changes,
+    await readRemoteMetadata(entry.id),
   );
-  const existingMetadata = await requestResult<
-    RemoteTabletopMetadata | undefined
-  >(lookupTransaction.objectStore(REMOTE_TABLETOP_META_STORE).get(entry.id));
+}
+
+async function writeRemoteCacheAgainst(
+  entry: RemoteTabletopCache,
+  changes: TabletopChangeSet | "checkpoint" | undefined,
+  existingMetadata: RemoteTabletopMetadata | undefined,
+): Promise<void> {
+  const database = await openDatabase();
   const checkpoint = changes === "checkpoint" || !existingMetadata;
   const effectiveChanges =
     changes && changes !== "checkpoint" ? changes : emptyTabletopChangeSet();
@@ -274,41 +339,58 @@ export async function writeRemoteCache(
       )
     : new Set(effectiveChanges.removedSceneIds);
 
+  const blobs: StoredImageBlob[] = [];
+  const dehydrate = <T>(value: T): T => {
+    const dehydrated = dehydrateImages(entry.id, value);
+    blobs.push(...dehydrated.blobs);
+    return dehydrated.value;
+  };
+
+  const storedLibraries =
+    checkpoint || effectiveChanges.librariesChanged
+      ? dehydrate({
+          id: entry.id,
+          tokenLibrary: entry.document.tokenLibrary,
+          objectLibrary: entry.document.objectLibrary,
+          audioLibrary: entry.document.audioLibrary,
+        } satisfies RemoteLibraryRow)
+      : null;
+  const storedScenes = [...changedSceneIds]
+    .map((sceneId) =>
+      entry.document.scenes.find((candidate) => candidate.id === sceneId),
+    )
+    .filter((scene): scene is TabletopScene => scene !== undefined)
+    .map((scene) =>
+      dehydrate({
+        key: remoteSceneKey(entry.id, scene.id),
+        tabletopId: entry.id,
+        sceneId: scene.id,
+        scene,
+      } satisfies RemoteSceneRow),
+    );
+
   const transaction = database.transaction(
     [
       REMOTE_TABLETOP_STORE,
       REMOTE_TABLETOP_META_STORE,
       REMOTE_TABLETOP_LIBRARY_STORE,
       REMOTE_TABLETOP_SCENE_STORE,
+      IMAGE_BLOB_STORE,
     ],
     "readwrite",
   );
+  putImageBlobs(transaction, blobs);
   transaction
     .objectStore(REMOTE_TABLETOP_META_STORE)
     .put(metadataFromCache(entry));
 
-  if (checkpoint || effectiveChanges.librariesChanged) {
-    transaction.objectStore(REMOTE_TABLETOP_LIBRARY_STORE).put({
-      id: entry.id,
-      tokenLibrary: entry.document.tokenLibrary,
-      objectLibrary: entry.document.objectLibrary,
-      audioLibrary: entry.document.audioLibrary,
-    } satisfies RemoteLibraryRow);
+  if (storedLibraries) {
+    transaction.objectStore(REMOTE_TABLETOP_LIBRARY_STORE).put(storedLibraries);
   }
 
   const sceneStore = transaction.objectStore(REMOTE_TABLETOP_SCENE_STORE);
-  for (const sceneId of changedSceneIds) {
-    const scene = entry.document.scenes.find(
-      (candidate) => candidate.id === sceneId,
-    );
-    if (scene) {
-      sceneStore.put({
-        key: remoteSceneKey(entry.id, scene.id),
-        tabletopId: entry.id,
-        sceneId: scene.id,
-        scene,
-      } satisfies RemoteSceneRow);
-    }
+  for (const row of storedScenes) {
+    sceneStore.put(row);
   }
   for (const sceneId of removedSceneIds) {
     sceneStore.delete(remoteSceneKey(entry.id, sceneId));
@@ -347,14 +429,7 @@ export async function cacheLocalEdit(
   document: TabletopDocument,
   changes?: TabletopChangeSet,
 ): Promise<void> {
-  const database = await openDatabase();
-  const metadataTransaction = database.transaction(
-    REMOTE_TABLETOP_META_STORE,
-    "readonly",
-  );
-  let existingMetadata = await requestResult<
-    RemoteTabletopMetadata | undefined
-  >(metadataTransaction.objectStore(REMOTE_TABLETOP_META_STORE).get(id));
+  let existingMetadata = await readRemoteMetadata(id);
   if (!existingMetadata) {
     const legacy = await readLegacyRemoteCache(id);
     if (legacy) {
@@ -370,7 +445,7 @@ export async function cacheLocalEdit(
       librariesChanged: true,
     } satisfies TabletopChangeSet);
 
-  await writeRemoteCache(
+  await writeRemoteCacheAgainst(
     {
       id,
       document,
@@ -389,6 +464,7 @@ export async function cacheLocalEdit(
       librarySignature: existingMetadata?.librarySignature ?? null,
     },
     effectiveChanges,
+    existingMetadata,
   );
 }
 
@@ -446,6 +522,7 @@ export async function dropRemoteCache(id: string): Promise<void> {
   const sceneStore = transaction.objectStore(REMOTE_TABLETOP_SCENE_STORE);
   for (const key of sceneKeys) sceneStore.delete(key);
   await transactionCompletion(transaction);
+  await dropImageBlobScope(id).catch(() => undefined);
   clearEmergencyDocument(id);
 }
 
@@ -465,6 +542,7 @@ export async function clearRemoteTabletopCaches(): Promise<void> {
   transaction.objectStore(REMOTE_TABLETOP_LIBRARY_STORE).clear();
   transaction.objectStore(REMOTE_TABLETOP_SCENE_STORE).clear();
   await transactionCompletion(transaction);
+  await dropImageBlobScopesExcept(new Set(["local"])).catch(() => undefined);
   clearAllEmergencyDocuments();
 }
 
@@ -491,7 +569,10 @@ export function flushRemoteCacheSync(
   try {
     localStorage.setItem(
       emergencyKey(id),
-      JSON.stringify({ document, updatedAt: document.updatedAt }),
+      JSON.stringify({
+        document: dehydrateImages(id, document, { onlyPersisted: true }).value,
+        updatedAt: document.updatedAt,
+      }),
     );
   } catch {
   }
@@ -514,7 +595,9 @@ export async function readRemoteCacheWithEmergencyFallback(
     const raw = localStorage.getItem(emergencyKey(id));
     if (raw) {
       const parsed = JSON.parse(raw) as { document: unknown };
-      emergency = normalizeTabletopDocument(parsed.document);
+      emergency = normalizeTabletopDocument(
+        await hydrateStoredImages(id, parsed.document),
+      );
     }
   } catch {
     emergency = null;

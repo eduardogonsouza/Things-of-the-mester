@@ -2,7 +2,7 @@ import { useCallback, useEffect, useMemo, type ReactNode } from "react";
 import { useNavigate, useParams, useSearchParams } from "react-router-dom";
 import { Button } from "@/components/ui/button";
 import { EditorApp } from "../App";
-import { PlayerView } from "../PlayerView";
+import { PlayerScreen } from "../player/PlayerScreen";
 import { getTabletop } from "../api/tabletops";
 import { useAsyncData } from "../hooks/useAsyncData";
 import {
@@ -10,7 +10,6 @@ import {
   localTabletopStore,
   type TabletopStore,
 } from "../stores/tabletopStore";
-import { requestSync } from "../sync/syncEngine";
 import { ErrorState, PageShell } from "./AppShell";
 import { GuestUploadButton } from "./GuestUploadButton";
 import { SyncIndicator } from "./SyncIndicator";
@@ -33,7 +32,7 @@ function TabletopSurface({
   const playerView = forcePlayerView || searchParams.get("view") === "players";
 
   return playerView ? (
-    <PlayerView store={store} remoteTabletopId={remoteTabletopId} />
+    <PlayerScreen store={store} remoteTabletopId={remoteTabletopId} />
   ) : (
     <EditorApp
       store={store}
@@ -86,10 +85,6 @@ export function RemoteTabletopPage({
   const tabletop = useAsyncData(loadTabletop, [id]);
   const campaignId = tabletop.data?.campaignId ?? null;
 
-  useEffect(() => {
-    void requestSync(id);
-  }, [id]);
-
   if (tabletop.error) {
     return (
       <PageShell title="Mesa indisponível">
@@ -120,8 +115,7 @@ export function RemoteTabletopPage({
                 ? "Voltar para as mesas da campanha"
                 : "Voltar para as campanhas"
             }
-            onLeave={async () => {
-              await requestSync(id);
+            onLeave={() => {
               void navigate(campaignId ? `/campaigns/${campaignId}` : "/dashboard", {
                 replace: true,
               });

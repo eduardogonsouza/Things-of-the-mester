@@ -7,7 +7,6 @@ import {
   type ReactNode,
 } from "react";
 import type { User } from "@supabase/supabase-js";
-import { startBackgroundSync } from "../sync/syncEngine";
 import type { EmailLinkType } from "./callbackParams";
 import {
   beginAuthFlow,
@@ -99,7 +98,18 @@ export function AuthProvider({ children }: { children: ReactNode }) {
 
   useEffect(() => {
     if (state.status !== "authenticated") return;
-    return startBackgroundSync();
+
+    let stopBackgroundSync: (() => void) | null = null;
+    let cancelled = false;
+    void import("../sync/syncEngine").then(({ startBackgroundSync }) => {
+      if (cancelled) return;
+      stopBackgroundSync = startBackgroundSync();
+    });
+
+    return () => {
+      cancelled = true;
+      stopBackgroundSync?.();
+    };
   }, [state.status]);
 
   const signInWithProvider = useCallback(

@@ -3,14 +3,14 @@ import {
   prepareImageBlob,
   selectImageBlob,
   type ImageDimensions,
-} from "./assets/imagePipeline";
+} from "./imagePipeline";
 import {
   getLocalImageAssetBlob,
   localAssetMimeTypeFromUri,
   registerLocalImageAsset,
   rememberLocalImageSource,
   type LocalImageAsset,
-} from "./assets/localAssetRegistry";
+} from "./localAssetRegistry";
 
 export const MAX_IMAGE_FILE_SIZE_MB = 50;
 export const MAX_IMAGE_FILE_SIZE = MAX_IMAGE_FILE_SIZE_MB * 1024 * 1024;
@@ -102,15 +102,14 @@ async function prepareImageFile(
   };
 }
 
-export async function readImageFile(file: File): Promise<string> {
-  return (await prepareImageFile(file)).dataUrl;
-}
+export const TOKEN_IMAGE_MAX_EDGE = 1_024;
+export const OBJECT_IMAGE_MAX_EDGE = 2_048;
 
-export function readImageFileWithMetadata(
+export async function readImageFile(
   file: File,
   options?: ReadImageFileOptions,
-): Promise<ReadImageFileResult> {
-  return prepareImageFile(file, options);
+): Promise<string> {
+  return (await prepareImageFile(file, options)).dataUrl;
 }
 
 const COMBINING_MARKS = /[\u0300-\u036f]/g;

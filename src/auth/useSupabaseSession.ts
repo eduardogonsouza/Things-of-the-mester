@@ -39,6 +39,18 @@ function signedOutStatus(): AuthStatus {
   return env.remoteEnabled ? "anonymous" : "disabled";
 }
 
+function isSameSessionState(
+  current: SessionState,
+  next: SessionState,
+): boolean {
+  return (
+    current.status === next.status &&
+    current.session?.access_token === next.session?.access_token &&
+    current.user?.id === next.user?.id &&
+    current.user?.updated_at === next.user?.updated_at
+  );
+}
+
 export function hasVerifiedFactor(user: User): boolean {
   return user.factors?.some((factor) => factor.status === "verified") ?? false;
 }
@@ -55,6 +67,9 @@ export function useSupabaseSession(
   const refreshPromiseRef = useRef<Promise<string | null> | null>(null);
 
   const commit = useCallback((next: SessionState) => {
+    if (isSameSessionState(stateRef.current, next)) {
+      return;
+    }
     stateRef.current = next;
     setState(next);
   }, []);

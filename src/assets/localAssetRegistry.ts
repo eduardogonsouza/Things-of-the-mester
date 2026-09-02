@@ -1,4 +1,5 @@
 import { ByteLruCache } from "./byteLruCache";
+import { ASSET_BLOB_BUDGET_BYTES } from "./memoryBudget";
 import {
   DEFAULT_RENDER_MAX_EDGE,
   prepareImageBlob,
@@ -16,7 +17,7 @@ const SOURCE_HASH_STORE = "source-hashes";
 const REMOTE_HASH_STORE = "remote-hashes";
 const LOCAL_ASSET_PREFIX = "local-asset://";
 
-export const LOCAL_ASSET_MEMORY_BUDGET_BYTES = 192 * 1024 * 1024;
+export const LOCAL_ASSET_MEMORY_BUDGET_BYTES = ASSET_BLOB_BUDGET_BYTES;
 export const LOCAL_ASSET_STORAGE_BUDGET_BYTES = 512 * 1024 * 1024;
 
 export interface LocalImageAsset {
@@ -676,22 +677,4 @@ export async function pruneLocalAssetRegistry(
     await forgetSourceHashesForAssets(new Set(ids));
   } catch {
   }
-}
-
-export function getLocalAssetMemoryStats(): {
-  entries: number;
-  bytes: number;
-  budgetBytes: number;
-} {
-  return {
-    entries: memoryAssets.size,
-    bytes: memoryAssets.bytes,
-    budgetBytes: memoryAssets.maxBytes,
-  };
-}
-
-export function clearLocalAssetMemoryCache(): void {
-  memoryAssets.clear();
-  memorySourceHashes.clear();
-  memoryRemoteHashes.clear();
 }

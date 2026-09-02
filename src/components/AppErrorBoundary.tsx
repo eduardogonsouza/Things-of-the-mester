@@ -1,8 +1,8 @@
 import { Component, type ErrorInfo, type ReactNode } from "react";
 import { Button } from "@/components/ui/button";
-import { exportDocument } from "../files";
-import { getRecoveryDocument } from "../recovery";
-import { loadDocument } from "../storage";
+import { exportDocument } from "../assets/files";
+import { getRecoveryDocument } from "../stores/recovery";
+import { loadDocument } from "../stores/storage";
 import { DownloadIcon, LogoMark, RefreshIcon } from "./Icons";
 
 interface AppErrorBoundaryProps {

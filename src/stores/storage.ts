@@ -6,8 +6,9 @@ import {
   type TabletopDocument,
   type TabletopScene,
   type TokenLibraryItem,
-} from "./model";
+} from "../model";
 import {
+  IMAGE_BLOB_STORE,
   LOCAL_ACTIVE_KEY,
   LOCAL_DOCUMENT_META_STORE,
   LOCAL_DOCUMENT_STORE,
@@ -16,10 +17,22 @@ import {
   openDatabase,
   requestResult,
   transactionCompletion,
-} from "./stores/database";
-import type { TabletopChangeSet } from "./stores/persistenceChange";
+} from "./database";
+import {
+  collectPlaceholderIds,
+  dehydrateImages,
+  dropImageBlobScope,
+  hydrateImages,
+  hydrateStoredImages,
+  loadImageBlobs,
+  pruneImageBlobScopeOnce,
+  putImageBlobs,
+  type StoredImageBlob,
+} from "./imageBlobStore";
+import type { TabletopChangeSet } from "./persistenceChange";
 
 const LOCAL_STORAGE_KEY = "things-of-the-mester:tabletop:v1";
+const LOCAL_IMAGE_SCOPE = "local";
 
 export interface StoredDocumentHeader {
   version: 2;
@@ -83,7 +96,11 @@ export async function loadDocument(): Promise<TabletopDocument | null> {
 
   const localValue = readFromLocalStorage();
   const fromLocalStorage =
-    localValue === null ? null : normalizeImportedDocument(localValue);
+    localValue === null
+      ? null
+      : normalizeImportedDocument(
+          await hydrateStoredImages(LOCAL_IMAGE_SCOPE, localValue),
+        );
 
   if (
     fromLocalStorage &&
@@ -99,7 +116,10 @@ export async function loadDocument(): Promise<TabletopDocument | null> {
 
 export function flushDocumentSync(document: TabletopDocument): void {
   try {
-    writeToLocalStorage(document);
+    writeToLocalStorage(
+      dehydrateImages(LOCAL_IMAGE_SCOPE, document, { onlyPersisted: true })
+        .value,
+    );
   } catch {
   }
 }
@@ -138,6 +158,7 @@ export async function clearSavedDocument(): Promise<void> {
     transaction.objectStore(LOCAL_LIBRARY_STORE).delete(LOCAL_ACTIVE_KEY);
     transaction.objectStore(LOCAL_SCENE_STORE).clear();
     await transactionCompletion(transaction);
+    await dropImageBlobScope(LOCAL_IMAGE_SCOPE);
   } catch (error) {
     indexedDbError = error;
   }
@@ -190,10 +211,18 @@ async function readIncrementalDocument(): Promise<TabletopDocument | null> {
   );
   if (scenes.some((scene) => !scene)) return null;
 
+  const referencedIds = new Set<string>();
+  collectPlaceholderIds(libraries, referencedIds);
+  collectPlaceholderIds(scenes, referencedIds);
+  await loadImageBlobs(LOCAL_IMAGE_SCOPE, referencedIds);
+  void pruneImageBlobScopeOnce(LOCAL_IMAGE_SCOPE, referencedIds).catch(
+    () => undefined,
+  );
+
   return assembleStoredDocument(
     header,
-    libraries ?? null,
-    scenes as TabletopScene[],
+    hydrateImages(libraries ?? null),
+    hydrateImages(scenes as TabletopScene[]),
   );
 }
 
@@ -232,34 +261,49 @@ async function writeIncrementalDocument(
       )
     : new Set(changes.removedSceneIds);
 
+  const blobs: StoredImageBlob[] = [];
+  const writeLibraries = mustCheckpoint || changes.librariesChanged;
+  const storedLibraries = writeLibraries
+    ? dehydrate(
+        {
+          tokenLibrary: document.tokenLibrary,
+          objectLibrary: document.objectLibrary,
+          audioLibrary: document.audioLibrary,
+        } satisfies StoredDocumentLibraries,
+        blobs,
+      )
+    : null;
+  const storedScenes = [...changedSceneIds]
+    .map((sceneId) =>
+      document.scenes.find((candidate) => candidate.id === sceneId),
+    )
+    .filter((scene): scene is TabletopScene => scene !== undefined)
+    .map((scene) => ({ id: scene.id, scene: dehydrate(scene, blobs) }));
+
   const transaction = database.transaction(
     [
       LOCAL_DOCUMENT_STORE,
       LOCAL_DOCUMENT_META_STORE,
       LOCAL_LIBRARY_STORE,
       LOCAL_SCENE_STORE,
+      IMAGE_BLOB_STORE,
     ],
     "readwrite",
   );
+  putImageBlobs(transaction, blobs);
   transaction
     .objectStore(LOCAL_DOCUMENT_META_STORE)
     .put(createStoredDocumentHeader(document), LOCAL_ACTIVE_KEY);
 
-  if (mustCheckpoint || changes.librariesChanged) {
-    transaction.objectStore(LOCAL_LIBRARY_STORE).put(
-      {
-        tokenLibrary: document.tokenLibrary,
-        objectLibrary: document.objectLibrary,
-        audioLibrary: document.audioLibrary,
-      } satisfies StoredDocumentLibraries,
-      LOCAL_ACTIVE_KEY,
-    );
+  if (storedLibraries) {
+    transaction
+      .objectStore(LOCAL_LIBRARY_STORE)
+      .put(storedLibraries, LOCAL_ACTIVE_KEY);
   }
 
   const sceneStore = transaction.objectStore(LOCAL_SCENE_STORE);
-  for (const sceneId of changedSceneIds) {
-    const scene = document.scenes.find((candidate) => candidate.id === sceneId);
-    if (scene) sceneStore.put(scene, localSceneKey(sceneId));
+  for (const { id, scene } of storedScenes) {
+    sceneStore.put(scene, localSceneKey(id));
   }
   for (const sceneId of removedSceneIds) {
     sceneStore.delete(localSceneKey(sceneId));
@@ -267,6 +311,12 @@ async function writeIncrementalDocument(
 
   transaction.objectStore(LOCAL_DOCUMENT_STORE).delete(LOCAL_ACTIVE_KEY);
   await transactionCompletion(transaction);
+}
+
+function dehydrate<T>(value: T, blobs: StoredImageBlob[]): T {
+  const dehydrated = dehydrateImages(LOCAL_IMAGE_SCOPE, value);
+  blobs.push(...dehydrated.blobs);
+  return dehydrated.value;
 }
 
 function assertTrustedDocumentInDevelopment(
