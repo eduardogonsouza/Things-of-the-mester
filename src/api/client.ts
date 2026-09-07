@@ -25,6 +25,14 @@ export class ApiError extends Error {
   get isUnauthorized(): boolean {
     return this.status === 401;
   }
+
+  get isRateLimited(): boolean {
+    return this.status === 429;
+  }
+
+  get isClientError(): boolean {
+    return this.status >= 400 && this.status < 500;
+  }
 }
 
 interface TokenRequest {

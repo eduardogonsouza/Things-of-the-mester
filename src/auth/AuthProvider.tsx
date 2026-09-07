@@ -16,6 +16,7 @@ import {
   type AuthFlowKind,
   type StoredAuthFlow,
 } from "./flowStorage";
+import { queryClient } from "../api/queryClient";
 import { isSafeAuthorizationCode } from "./security";
 import { getSupabaseClient, requireSupabaseClient } from "./supabaseClient";
 import { useSupabaseSession, type AuthStatus } from "./useSupabaseSession";
@@ -261,6 +262,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
 
   const signOut = useCallback(async () => {
     clearSession();
+    queryClient.clear();
     if (!supabase) return;
 
     try {
