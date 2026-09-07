@@ -1784,25 +1784,35 @@ export function EditorApp({
     [applyChange],
   );
 
+  const appendScene = useCallback(
+    (scene: TabletopScene) => {
+      applyChange((document) => {
+        const synced = syncActiveScene(document);
+        const withScene = projectScene(
+          { ...synced, scenes: [...synced.scenes, scene] },
+          scene.id,
+        );
+        return withScene.playerSceneId === null
+          ? { ...withScene, playerSceneId: synced.activeSceneId }
+          : withScene;
+      });
+      setSelectedTokenId(null);
+      setSelectedObjectId(null);
+      setPanel(null);
+      setTool("select");
+      setFitRequest((value) => value + 1);
+    },
+    [applyChange],
+  );
+
   const addScene = useCallback(() => {
     const scene = createBlankScene(
       `Cena ${tabletopRef.current.scenes.length + 1}`,
     );
 
-    applyChange((document) => {
-      const synced = syncActiveScene(document);
-      return projectScene(
-        { ...synced, scenes: [...synced.scenes, scene] },
-        scene.id,
-      );
-    });
-    setSelectedTokenId(null);
-    setSelectedObjectId(null);
-    setPanel(null);
-    setTool("select");
-    setFitRequest((value) => value + 1);
-    showToast(`${scene.name} criada.`, "success");
-  }, [applyChange, showToast]);
+    appendScene(scene);
+    showToast(`${scene.name} criada. Os jogadores seguem na cena anterior.`, "success");
+  }, [appendScene, showToast]);
 
   const duplicateActiveScene = useCallback(() => {
     const current = syncActiveScene(tabletopRef.current);
@@ -1813,21 +1823,9 @@ export function EditorApp({
       return;
     }
 
-    const duplicate = duplicateSceneSnapshot(source, `${source.name} cópia`);
-    applyChange((document) => {
-      const synced = syncActiveScene(document);
-      return projectScene(
-        { ...synced, scenes: [...synced.scenes, duplicate] },
-        duplicate.id,
-      );
-    });
-    setSelectedTokenId(null);
-    setSelectedObjectId(null);
-    setPanel(null);
-    setTool("select");
-    setFitRequest((value) => value + 1);
-    showToast("Cena duplicada.", "success");
-  }, [applyChange, showToast]);
+    appendScene(duplicateSceneSnapshot(source, `${source.name} cópia`));
+    showToast("Cena duplicada. Os jogadores seguem na cena anterior.", "success");
+  }, [appendScene, showToast]);
 
   const renameScene = useCallback(
     (sceneId: string, name: string) => {
