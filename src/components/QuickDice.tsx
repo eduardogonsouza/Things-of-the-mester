@@ -3,30 +3,15 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { ScrollArea } from "@/components/ui/scroll-area";
 import { TrashIcon } from "./Icons";
+import {
+  DICE_TYPES,
+  DIE_SIDES,
+  rollDice as rollExpression,
+  type DieType,
+  type RollResult,
+} from "../editor/dice";
 
-export type DieType = "d4" | "d6" | "d8" | "d10" | "d12" | "d20" | "d100";
-
-export interface RollResult {
-  id: string;
-  die: DieType;
-  sides: number;
-  count: number;
-  modifier: number;
-  rolls: number[];
-  total: number;
-  timestamp: string;
-  label?: string;
-}
-
-const DIE_SIDES: Record<DieType, number> = {
-  d4: 4,
-  d6: 6,
-  d8: 8,
-  d10: 10,
-  d12: 12,
-  d20: 20,
-  d100: 100,
-};
+export type { DieType, RollResult };
 
 const DIE_ICONS: Record<DieType, string> = {
   d4: "▲",
@@ -37,8 +22,6 @@ const DIE_ICONS: Record<DieType, string> = {
   d20: "⬢",
   d100: "%",
 };
-
-const DICE_TYPES: DieType[] = ["d4", "d6", "d8", "d10", "d12", "d20", "d100"];
 
 export interface QuickDiceState {
   diceCount: number;
@@ -87,44 +70,21 @@ export function QuickDice({
 
   const rollDice = useCallback(
     (die: DieType) => {
-      const sides = DIE_SIDES[die];
-      const count = Math.max(1, Math.min(20, diceCount));
-      const mod = modifier || 0;
-
-      const individualRolls: number[] = Array.from(
-        { length: count },
-        () => Math.floor(Math.random() * sides) + 1
-      );
-
-      const highest = Math.max(...individualRolls);
-      const total = highest + mod;
-
-      const now = new Date();
-      const timeStr = now.toLocaleTimeString([], {
-        hour: "2-digit",
-        minute: "2-digit",
-        second: "2-digit",
+      const result = rollExpression({
+        sides: DIE_SIDES[die],
+        count: Math.max(1, Math.min(20, diceCount)),
+        modifier: modifier || 0,
+        mode: "keep-highest",
       });
-
-      const newResult: RollResult = {
-        id: `roll-${Date.now()}-${Math.random().toString(36).slice(2, 5)}`,
-        die,
-        sides,
-        count,
-        modifier: mod,
-        rolls: individualRolls,
-        total,
-        timestamp: timeStr,
-      };
 
       onStateChange((prev) => ({
         ...prev,
-        currentResult: newResult,
-        history: [newResult, ...prev.history].slice(0, 30),
+        currentResult: result,
+        history: [result, ...prev.history].slice(0, 30),
       }));
-      onRollComplete?.(newResult);
+      onRollComplete?.(result);
     },
-    [diceCount, modifier, onRollComplete, onStateChange]
+    [diceCount, modifier, onRollComplete, onStateChange],
   );
 
   return (
@@ -237,6 +197,9 @@ export function QuickDice({
       {currentResult && (
         <div className="dice-result-banner">
           <div className="flex flex-col gap-0.5">
+            {currentResult.label ? (
+              <span className="eyebrow text-tally-400">{currentResult.label}</span>
+            ) : null}
             <span className="text-[11px] font-semibold text-muted-foreground">
               {currentResult.count > 1 ? `${currentResult.count}` : ""}
               {currentResult.die.toUpperCase()}
@@ -263,7 +226,8 @@ export function QuickDice({
             <div className="flex flex-col gap-1 pr-2">
               {history.map((item) => (
                 <div key={item.id} className="dice-history-item">
-                  <span className="font-semibold text-foreground">
+                  <span className="truncate font-semibold text-foreground">
+                    {item.label ? `${item.label} · ` : ""}
                     {item.count > 1 ? `${item.count}` : ""}
                     {item.die.toUpperCase()}
                     {item.modifier !== 0 ? ` ${item.modifier > 0 ? "+" : ""}${item.modifier}` : ""}

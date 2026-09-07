@@ -26,12 +26,16 @@ import {
   type Point,
   type TabletopDocument,
 } from "../model";
+import "./player.css";
 
 const NOOP = () => undefined;
 const LIGHT_FPS = 10;
 const FULL_FPS = 30;
 const MONITOR_PIXEL_RATIO = 1;
 const EDGE_GAP = 8;
+const DEFAULT_WIDTH = 400;
+const MIN_WIDTH = 240;
+const MAX_WIDTH = 900;
 
 interface PlayerMonitorProps {
   document: TabletopDocument;
@@ -92,6 +96,7 @@ export function PlayerMonitor({
   const [expanded, setExpanded] = useState(false);
   const [fullQuality, setFullQuality] = useState(false);
   const [position, setPosition] = useState<{ x: number; y: number } | null>(null);
+  const [width, setWidth] = useState(DEFAULT_WIDTH);
   const [previewSize, setPreviewSize] = useState<Size>({
     width: 400,
     height: 225,
@@ -194,6 +199,28 @@ export function PlayerMonitor({
     offsetY: number;
   } | null>(null);
 
+  const resizeRef = useRef<{
+    pointerId: number;
+    startX: number;
+    startWidth: number;
+    leftEdge: number;
+    topEdge: number;
+  } | null>(null);
+
+  const headerHeight = () =>
+    panelRef.current?.firstElementChild?.getBoundingClientRect().height ?? 34;
+
+  const clampWidth = useCallback((value: number) => {
+    const roomForHeight =
+      ((window.innerHeight - EDGE_GAP * 2 - headerHeight()) * 16) / 9;
+    const widest = Math.min(
+      MAX_WIDTH,
+      window.innerWidth - EDGE_GAP * 2,
+      roomForHeight,
+    );
+    return Math.round(Math.max(MIN_WIDTH, Math.min(value, widest)));
+  }, []);
+
   const clampToViewport = useCallback((x: number, y: number) => {
     const panel = panelRef.current;
     const bounds = panel?.getBoundingClientRect();
@@ -256,6 +283,58 @@ export function PlayerMonitor({
     }
   }, []);
 
+  const startResizing = useCallback(
+    (event: ReactPointerEvent<HTMLElement>) => {
+      const panel = panelRef.current;
+      if (expanded || event.button !== 0 || !panel) return;
+      const bounds = panel.getBoundingClientRect();
+      setPosition({ x: bounds.left, y: bounds.top });
+      resizeRef.current = {
+        pointerId: event.pointerId,
+        startX: event.clientX,
+        startWidth: bounds.width,
+        leftEdge: bounds.left,
+        topEdge: bounds.top,
+      };
+      event.currentTarget.setPointerCapture(event.pointerId);
+    },
+    [expanded],
+  );
+
+  const resize = useCallback(
+    (event: ReactPointerEvent<HTMLElement>) => {
+      const state = resizeRef.current;
+      if (!state || state.pointerId !== event.pointerId) return;
+      const next = clampWidth(state.startWidth + event.clientX - state.startX);
+      const height = headerHeight() + (next * 9) / 16;
+      setWidth(next);
+      setPosition({
+        x: Math.min(
+          state.leftEdge,
+          Math.max(EDGE_GAP, window.innerWidth - next - EDGE_GAP),
+        ),
+        y: Math.min(
+          state.topEdge,
+          Math.max(EDGE_GAP, window.innerHeight - height - EDGE_GAP),
+        ),
+      });
+    },
+    [clampWidth],
+  );
+
+  const stopResizing = useCallback((event: ReactPointerEvent<HTMLElement>) => {
+    if (resizeRef.current?.pointerId === event.pointerId) {
+      resizeRef.current = null;
+      event.currentTarget.releasePointerCapture(event.pointerId);
+    }
+  }, []);
+
+  useEffect(() => {
+    const refit = () => setWidth((value) => clampWidth(value));
+    window.addEventListener("resize", refit);
+    return () => window.removeEventListener("resize", refit);
+  }, [clampWidth]);
+
   useEffect(() => {
     if (expanded || !position) return;
     const keepInside = () =>
@@ -279,9 +358,17 @@ export function PlayerMonitor({
       data-preview-mounted={active ? "true" : "false"}
       data-preview-fps={fullQuality ? FULL_FPS : LIGHT_FPS}
       style={
-        position && !expanded
-          ? { left: position.x, top: position.y, right: "auto", bottom: "auto" }
-          : undefined
+        {
+          "--monitor-width": `${width}px`,
+          ...(position && !expanded
+            ? {
+                left: position.x,
+                top: position.y,
+                right: "auto",
+                bottom: "auto",
+              }
+            : null),
+        } as React.CSSProperties
       }
     >
       <header
@@ -295,8 +382,14 @@ export function PlayerMonitor({
           <strong>Monitor dos jogadores</strong>
           <span
             className={`player-monitor-status${connected ? " is-live" : ""}`}
+            title={
+              connected
+                ? "Uma tela de jogador está conectada"
+                : "Nenhuma tela de jogador conectada — isto é só uma prévia"
+            }
           >
-            {connected ? "Ao vivo" : "Prévia local"}
+            <span className="player-monitor-dot" aria-hidden="true" />
+            {connected ? "Ao vivo" : "Prévia"}
           </span>
         </div>
 
@@ -407,6 +500,18 @@ export function PlayerMonitor({
               <path d="M1.5 1.5v17.2l4.35-4.15 3.15 7.2 3.35-1.5-3.12-7.05h6.15L1.5 1.5Z" />
             </svg>
           </span>
+
+          {expanded ? null : (
+            <span
+              className="player-monitor-resize"
+              role="separator"
+              aria-label="Redimensionar monitor"
+              onPointerDown={startResizing}
+              onPointerMove={resize}
+              onPointerUp={stopResizing}
+              onPointerCancel={stopResizing}
+            />
+          )}
         </div>
       ) : null}
     </section>

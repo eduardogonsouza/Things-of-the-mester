@@ -88,8 +88,8 @@ const TEMPLATE_CLICK_TOLERANCE = 6;
 const DOOR_HIT_TOLERANCE = 16;
 const DOOR_LINE_WIDTH = 7;
 const DOOR_HANDLE_RADIUS = 12;
-const DOOR_CLOSED_COLOR = "#a8724a";
-const DOOR_OPEN_COLOR = "#6dd39d";
+const DOOR_CLOSED_COLOR = "#8497ad";
+const DOOR_OPEN_COLOR = "#5b7cff";
 export interface Viewport {
   x: number;
   y: number;
@@ -384,8 +384,8 @@ function drawFogStroke(
   context.save();
   context.globalCompositeOperation =
     stroke.mode === "reveal" ? "destination-out" : "source-over";
-  context.fillStyle = "#050507";
-  context.strokeStyle = "#050507";
+  context.fillStyle = "#101015";
+  context.strokeStyle = "#101015";
   if (stroke.shape === "rectangle") {
     const bounds = boundsFromPoints(stroke.points);
     context.fillRect(bounds.x, bounds.y, bounds.width, bounds.height);
@@ -467,9 +467,9 @@ function withAlpha(color: string, alpha: number): string {
   return `rgba(${(value >> 16) & 255}, ${(value >> 8) & 255}, ${value & 255}, ${alpha})`;
 }
 function healthBarColor(ratio: number): string {
-  if (ratio > 0.5) return "#4ade80";
-  if (ratio > 0.25) return "#facc15";
-  return "#f87171";
+  if (ratio > 0.5) return "#46b98b";
+  if (ratio > 0.25) return "#ffb02e";
+  return "#e2483d";
 }
 function counterRotatedOffset(
   worldOffsetX: number,
@@ -932,18 +932,6 @@ function TokenNode({
     stackFanY,
     token.rotation,
   );
-  const facing =
-    typeof token.facing === "number" && !simplified
-      ? {
-          anchor: counterRotatedOffset(
-            Math.sin((token.facing * Math.PI) / 180) * (token.size / 2 + 7),
-            -Math.cos((token.facing * Math.PI) / 180) * (token.size / 2 + 7),
-            token.rotation,
-          ),
-          rotation: token.facing - token.rotation,
-          length: clamp(token.size * 0.19, 8, 17),
-        }
-      : null;
   const tokenId = token.id;
   useEffect(() => {
     onNodeReady(tokenId, groupRef.current);
@@ -1087,7 +1075,7 @@ function TokenNode({
             <Circle
               radius={token.size / 2 + 5}
               fill="rgba(255,255,255,0.001)"
-              stroke="#eef2ff"
+              stroke="#f6f4f1"
               strokeWidth={3}
               shadowColor="#000000"
               shadowBlur={18}
@@ -1101,7 +1089,7 @@ function TokenNode({
               height={token.size + 10}
               cornerRadius={token.frame === "square" ? 10 : 3}
               fill="rgba(255,255,255,0.001)"
-              stroke="#eef2ff"
+              stroke="#f6f4f1"
               strokeWidth={3}
               dash={token.frame === "none" ? [7, 5] : undefined}
               shadowColor="#000000"
@@ -1264,7 +1252,7 @@ function TokenNode({
                 width={labelWidth - 14}
                 text={token.name}
                 align="center"
-                fill="#f4f4f5"
+                fill="#f6f4f1"
                 fontFamily="Inter, Arial, sans-serif"
                 fontSize={11}
                 ellipsis
@@ -1304,7 +1292,7 @@ function TokenNode({
                 y={healthBar.height / 2 - (healthBar.height - 2.5) * 0.6}
                 align="center"
                 text={healthBar.text}
-                fill="#f8fafc"
+                fill="#f6f4f1"
                 fontFamily="Inter, Arial, sans-serif"
                 fontSize={healthBar.height - 2.5}
                 fontStyle="bold"
@@ -1351,26 +1339,6 @@ function TokenNode({
           </Group>
         ) : null}
 
-        {facing ? (
-          <Group x={facing.anchor.x} y={facing.anchor.y} rotation={facing.rotation}>
-            <Line
-              points={[
-                -facing.length * 0.62,
-                facing.length * 0.42,
-                0,
-                -facing.length * 0.58,
-                facing.length * 0.62,
-                facing.length * 0.42,
-              ]}
-              closed
-              fill="#f8fafc"
-              stroke="rgba(4, 5, 8, 0.8)"
-              strokeWidth={1.4}
-              perfectDrawEnabled={false}
-            />
-          </Group>
-        ) : null}
-
         {!token.visible && !presentation ? (
           <Group
             x={hiddenBadgeAnchor.x}
@@ -1379,7 +1347,7 @@ function TokenNode({
           >
             <Circle
               radius={11}
-              fill="#111318"
+              fill="#1a1a21"
               stroke="#ffffff"
               strokeWidth={1.5}
             />
@@ -1609,7 +1577,7 @@ function ObjectNode({
           width={Math.max(1, object.width - 16)}
           text={presentation ? "Objeto" : object.name}
           align="center"
-          fill="#e0e7ff"
+          fill="#5b7cff"
           fontFamily="Inter, Arial, sans-serif"
           fontSize={12}
           ellipsis
@@ -1624,7 +1592,7 @@ function ObjectNode({
           width={object.width + 10}
           height={object.height + 10}
           fill="rgba(255,255,255,0.001)"
-          stroke="#a5b4fc"
+          stroke="#5b7cff"
           strokeWidth={3}
           dash={[7, 5]}
           shadowColor="#000000"
@@ -1642,7 +1610,7 @@ function ObjectNode({
         >
           <Circle
             radius={11}
-            fill="#111318"
+            fill="#1a1a21"
             stroke="#ffffff"
             strokeWidth={1.5}
           />
@@ -2078,7 +2046,7 @@ export function TabletopStage({
       context.globalCompositeOperation = "source-over";
       context.clearRect(0, 0, fogMask.canvas.width, fogMask.canvas.height);
       if (document.fog.baseHidden) {
-        context.fillStyle = "#050507";
+        context.fillStyle = "#101015";
         context.fillRect(0, 0, fogMask.canvas.width, fogMask.canvas.height);
       }
     }
@@ -4183,7 +4151,7 @@ export function TabletopStage({
               width={selectionBounds ? selectionBounds.width + 12 : 0}
               height={selectionBounds ? selectionBounds.height + 12 : 0}
               visible={Boolean(selectionBounds) && !presentation}
-              stroke="#93a0f5"
+              stroke="#5b7cff"
               strokeWidth={2 / viewport.scale}
               dash={[8 / viewport.scale, 5 / viewport.scale]}
               fill="rgba(147, 160, 245, 0.07)"
@@ -4193,7 +4161,7 @@ export function TabletopStage({
             <Rect
               ref={marqueeRectRef}
               visible={false}
-              stroke="#93a0f5"
+              stroke="#5b7cff"
               strokeWidth={1.5 / viewport.scale}
               dash={[6 / viewport.scale, 4 / viewport.scale]}
               fill="rgba(147, 160, 245, 0.13)"
@@ -4208,11 +4176,11 @@ export function TabletopStage({
                   keepRatio
                   flipEnabled={false}
                   enabledAnchors={TOKEN_TRANSFORMER_ANCHORS}
-                  anchorFill="#f7f7f8"
-                  anchorStroke="#111318"
+                  anchorFill="#f6f4f1"
+                  anchorStroke="#1a1a21"
                   anchorStrokeWidth={2}
                   anchorSize={11}
-                  borderStroke="#f7f7f8"
+                  borderStroke="#f6f4f1"
                   borderStrokeWidth={1.5}
                   borderDash={TRANSFORMER_BORDER_DASH}
                   boundBoxFunc={constrainTokenTransformerBox}
@@ -4223,11 +4191,11 @@ export function TabletopStage({
                   keepRatio={selectedObject?.lockAspectRatio ?? false}
                   flipEnabled={false}
                   enabledAnchors={OBJECT_TRANSFORMER_ANCHORS}
-                  anchorFill="#e0e7ff"
-                  anchorStroke="#312e81"
+                  anchorFill="#5b7cff"
+                  anchorStroke="#101015"
                   anchorStrokeWidth={2}
                   anchorSize={11}
-                  borderStroke="#a5b4fc"
+                  borderStroke="#5b7cff"
                   borderStrokeWidth={1.5}
                   borderDash={TRANSFORMER_BORDER_DASH}
                 />
@@ -4369,7 +4337,7 @@ export function TabletopStage({
                 y={0}
                 width={document.world.width}
                 height={document.world.height}
-                fill="#050507"
+                fill="#101015"
                 perfectDrawEnabled={false}
               />
             ) : null}
@@ -4388,7 +4356,7 @@ export function TabletopStage({
                         y={bounds.y}
                         width={bounds.width}
                         height={bounds.height}
-                        fill="#050507"
+                        fill="#101015"
                         globalCompositeOperation={composite}
                         perfectDrawEnabled={false}
                       />
@@ -4403,7 +4371,7 @@ export function TabletopStage({
                         y={bounds.centerY}
                         radiusX={bounds.width / 2}
                         radiusY={bounds.height / 2}
-                        fill="#050507"
+                        fill="#101015"
                         globalCompositeOperation={composite}
                         perfectDrawEnabled={false}
                       />
@@ -4413,7 +4381,7 @@ export function TabletopStage({
                     <Line
                       key={stroke.id}
                       points={pointsToFlat(stroke.points)}
-                      stroke="#050507"
+                      stroke="#101015"
                       strokeWidth={stroke.size}
                       lineCap="round"
                       lineJoin="round"
@@ -4441,7 +4409,7 @@ export function TabletopStage({
               ref={fogPreviewLineRef}
               visible={false}
               points={EMPTY_POINTS}
-              stroke="#050507"
+              stroke="#101015"
               lineCap="round"
               lineJoin="round"
               tension={0.25}
@@ -4451,7 +4419,7 @@ export function TabletopStage({
             <Rect
               ref={fogPreviewRectRef}
               visible={false}
-              fill="#050507"
+              fill="#101015"
               perfectDrawEnabled={false}
               listening={false}
             />
@@ -4460,7 +4428,7 @@ export function TabletopStage({
               visible={false}
               radiusX={0}
               radiusY={0}
-              fill="#050507"
+              fill="#101015"
               perfectDrawEnabled={false}
               listening={false}
             />
@@ -4476,33 +4444,33 @@ export function TabletopStage({
               ref={measurementArrowRef}
               points={EMPTY_POINTS}
               visible={false}
-              stroke="#67d8ff"
-              fill="#67d8ff"
-              shadowColor="#06141d"
+              stroke="#9fb4cc"
+              fill="#9fb4cc"
+              shadowColor="#15151b"
               shadowOpacity={0.8}
             />
             <Circle
               ref={measurementStartRef}
               visible={false}
-              fill="#06141d"
-              stroke="#67d8ff"
+              fill="#15151b"
+              stroke="#9fb4cc"
             />
             <Rect
               ref={measurementAreaRef}
               visible={false}
               fill="rgba(103, 216, 255, 0.12)"
-              stroke="#67d8ff"
+              stroke="#9fb4cc"
             />
             <Group ref={measurementLabelRef}>
               <Rect
                 ref={measurementLabelBoxRef}
                 fill="rgba(7, 13, 18, 0.94)"
-                stroke="#67d8ff"
+                stroke="#9fb4cc"
               />
               <Text
                 ref={measurementTextRef}
                 align="center"
-                fill="#e7f8ff"
+                fill="#f6f4f1"
                 fontFamily="Inter, Arial, sans-serif"
                 fontStyle="bold"
               />

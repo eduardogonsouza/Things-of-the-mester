@@ -10,6 +10,9 @@ import {
   type SetStateAction,
 } from "react";
 import { Badge } from "@/components/ui/badge";
+import { DRAW_COLORS, TOKEN_COLORS } from "./editor/palette";
+import "./editor/editor.css";
+import "./editor/panels.css";
 import {
   AlertDialog,
   AlertDialogAction,
@@ -91,6 +94,15 @@ import { CommandPalette } from "./components/CommandPalette";
 import { InitiativeTracker } from "./components/InitiativeTracker";
 import { OnboardingOverlay } from "./components/OnboardingOverlay";
 import { EditorToolbar, type PanelType } from "./components/EditorToolbar";
+import type { RollResult } from "./editor/dice";
+import {
+  EMPTY_ACCOUNT_LIBRARY,
+  imageToDataUrl,
+  isAccountLibraryId,
+  ACCOUNT_ID_PREFIX,
+  type AccountLibrarySnapshot,
+} from "./sync/accountLibrary";
+import { stableUuidFrom } from "./sync/libraryPipeline";
 import { TokenInspector } from "./components/TokenInspector";
 import { SelectionToolbar } from "./components/SelectionToolbar";
 import { BackgroundInspector } from "./components/BackgroundInspector";
@@ -191,28 +203,6 @@ import { useLiveBroadcaster } from "./live/useLiveBroadcaster";
 type SidePanel = PanelType;
 type SaveStatus = "loading" | "saved" | "pending" | "saving" | "error";
 type ToastTone = "neutral" | "success" | "warning" | "error";
-
-const DRAW_COLORS = [
-  "#ef4444",
-  "#f97316",
-  "#facc15",
-  "#22c55e",
-  "#38bdf8",
-  "#8b5cf6",
-  "#f4f4f5",
-  "#111318",
-];
-
-const TOKEN_COLORS = [
-  "#7b8bff",
-  "#4ecdc4",
-  "#ff6b6b",
-  "#f7b731",
-  "#a55eea",
-  "#ff9ff3",
-  "#54a0ff",
-  "#1dd1a1",
-];
 
 const SEEN_CONTENT_SCENES_KEY = "mester_seen_content_scenes";
 
@@ -737,11 +727,24 @@ interface PendingImageDrop {
   point: Point;
 }
 
+type BestiaryTarget = { kind: "token" } | { kind: "library"; itemId: string };
+
+export interface BestiaryPanelContext {
+  creatureId: string | null;
+  token: TokenEntity | null;
+  onLinkCreature: (creatureId: string | null) => void;
+  onPatchToken: (patch: Partial<TokenEntity>) => void;
+  onRoll: (result: RollResult) => void;
+  onClose: () => void;
+}
+
 export interface EditorAppProps {
   store?: TabletopStore;
   topbarNavigation?: ReactNode;
   topbarStatus?: ReactNode;
   remoteTabletopId?: string;
+  renderBestiary?: (context: BestiaryPanelContext) => ReactNode;
+  accountLibrary?: AccountLibrarySnapshot;
 }
 
 export function EditorApp({
@@ -749,6 +752,8 @@ export function EditorApp({
   topbarNavigation,
   topbarStatus,
   remoteTabletopId,
+  renderBestiary,
+  accountLibrary = EMPTY_ACCOUNT_LIBRARY,
 }: EditorAppProps = {}) {
   const initialDocument = useMemo(() => createInitialDocument(), []);
   const [tabletop, setTabletop] = useState<TabletopDocument>(initialDocument);
@@ -773,6 +778,9 @@ export function EditorApp({
     string | null
   >(null);
   const [panel, setPanel] = useState<SidePanel>(null);
+  const [bestiaryTarget, setBestiaryTarget] = useState<BestiaryTarget>({
+    kind: "token",
+  });
   const [brushSize, setBrushSize] = useState(120);
   const [fogShape, setFogShape] = useState<FogShape>("brush");
   const [templateShape, setTemplateShape] =
@@ -855,6 +863,36 @@ export function EditorApp({
   useEffect(() => {
     rememberRecoveryDocument(tabletop);
   }, [tabletop]);
+
+  const publishRoll = useCallback(
+    (result: RollResult) => {
+      setQuickDiceState((prev) =>
+        prev.history[0]?.id === result.id
+          ? prev
+          : {
+              ...prev,
+              currentResult: result,
+              history: [result, ...prev.history].slice(0, 30),
+            },
+      );
+      setEditorStatus({
+        message: result.label
+          ? `${result.label}: ${result.total}`
+          : `Rolagem ${result.count}${result.die.toUpperCase()}: ${result.total}`,
+        revision: Date.now(),
+      });
+      notify(`${result.label ? `${result.label} · ` : "Rolagem: "}${result.total}`);
+      live.publishDiceRoll({
+        id: result.id,
+        die: result.die,
+        count: result.count,
+        modifier: result.modifier,
+        total: result.total,
+        ...(result.label ? { label: result.label } : {}),
+      });
+    },
+    [live],
+  );
 
   const showToast = useCallback(
     (message: string, tone: ToastTone = "neutral") => {
@@ -1459,8 +1497,69 @@ export function EditorApp({
     [live, syncViewport],
   );
 
+  const [mirroredAccountIds, setMirroredAccountIds] = useState<Set<string>>(
+    () => new Set(),
+  );
+
+  useEffect(() => {
+    let cancelled = false;
+    const localIds = [
+      ...tabletop.tokenLibrary.map((item) => item.id),
+      ...tabletop.objectLibrary.map((item) => item.id),
+    ];
+
+    void Promise.all(
+      localIds.map(async (id) =>
+        isAccountLibraryId(id) ? id : `${ACCOUNT_ID_PREFIX}${await stableUuidFrom(id)}`,
+      ),
+    ).then((ids) => {
+      if (!cancelled) setMirroredAccountIds(new Set(ids));
+    });
+
+    return () => {
+      cancelled = true;
+    };
+  }, [tabletop.tokenLibrary, tabletop.objectLibrary]);
+
+  const mergedTokenLibrary = useMemo(() => {
+    const owned = new Set(tabletop.tokenLibrary.map((item) => item.id));
+    return [
+      ...tabletop.tokenLibrary,
+      ...accountLibrary.tokens.filter(
+        (item) => !owned.has(item.id) && !mirroredAccountIds.has(item.id),
+      ),
+    ];
+  }, [tabletop.tokenLibrary, accountLibrary.tokens, mirroredAccountIds]);
+
+  const mergedObjectLibrary = useMemo(() => {
+    const owned = new Set(tabletop.objectLibrary.map((item) => item.id));
+    return [
+      ...tabletop.objectLibrary,
+      ...accountLibrary.objects.filter(
+        (item) => !owned.has(item.id) && !mirroredAccountIds.has(item.id),
+      ),
+    ];
+  }, [tabletop.objectLibrary, accountLibrary.objects, mirroredAccountIds]);
+
   const selectedToken =
     tabletop.tokens.find((token) => token.id === selectedTokenId) ?? null;
+
+  const bestiaryTargetCreatureId =
+    bestiaryTarget.kind === "library"
+      ? tabletop.tokenLibrary.find((item) => item.id === bestiaryTarget.itemId)
+          ?.creatureId ?? null
+      : selectedToken?.creatureId ?? null;
+
+  const openDossierForToken = useCallback(() => {
+    setBestiaryTarget({ kind: "token" });
+    setPanel("bestiary");
+  }, []);
+
+  const openDossierForLibraryItem = useCallback((itemId: string) => {
+    setBestiaryTarget({ kind: "library", itemId });
+    setPanel("bestiary");
+  }, []);
+
   const selectedObject =
     tabletop.objects.find((object) => object.id === selectedObjectId) ?? null;
   const selectedObjectDefinition = selectedObject
@@ -1818,6 +1917,51 @@ export function EditorApp({
     showToast("Token criado na biblioteca.", "success");
   }, [applyChange, showToast]);
 
+  const accountLibraryRef = useRef(accountLibrary);
+  accountLibraryRef.current = accountLibrary;
+
+  const materialiseAccountToken = useCallback(
+    async (localId: string): Promise<TokenLibraryItem | null> => {
+      const snapshot = accountLibraryRef.current;
+      const source = snapshot.tokens.find((entry) => entry.id === localId);
+      if (!source) return null;
+
+      const imageDataUrl = await imageToDataUrl(snapshot.imageUrls.get(localId));
+      const item: TokenLibraryItem = {
+        ...source,
+        imageDataUrl,
+        variants: imageDataUrl ? [imageDataUrl] : [],
+      };
+
+      applyChange((document) =>
+        document.tokenLibrary.some((entry) => entry.id === item.id)
+          ? document
+          : { ...document, tokenLibrary: [...document.tokenLibrary, item] },
+      );
+      return item;
+    },
+    [applyChange],
+  );
+
+  const materialiseAccountObject = useCallback(
+    async (localId: string): Promise<ObjectLibraryItem | null> => {
+      const snapshot = accountLibraryRef.current;
+      const source = snapshot.objects.find((entry) => entry.id === localId);
+      if (!source) return null;
+
+      const imageDataUrl = await imageToDataUrl(snapshot.imageUrls.get(localId));
+      const item: ObjectLibraryItem = { ...source, imageDataUrl };
+
+      applyChange((document) =>
+        document.objectLibrary.some((entry) => entry.id === item.id)
+          ? document
+          : { ...document, objectLibrary: [...document.objectLibrary, item] },
+      );
+      return item;
+    },
+    [applyChange],
+  );
+
   const patchLibraryToken = useCallback(
     (itemId: string, patch: Partial<TokenLibraryItem>) => {
       applyChange(
@@ -1833,14 +1977,9 @@ export function EditorApp({
     [applyChange],
   );
 
-  const placeLibraryToken = useCallback(
-    (itemId: string) => {
+  const placeTokenFromLibraryItem = useCallback(
+    (item: TokenLibraryItem) => {
       const current = tabletopRef.current;
-      const item = current.tokenLibrary.find((entry) => entry.id === itemId);
-      if (!item) {
-        return;
-      }
-
       const id = createId("token");
       const token: TokenEntity = {
         id,
@@ -1872,6 +2011,7 @@ export function EditorApp({
         frame: item.frame,
         showLabel: item.showLabel,
         stackOrder: nextFrontStackOrder(current),
+        ...(item.creatureId ? { creatureId: item.creatureId } : {}),
       };
 
       applyChange((document) => ({
@@ -1885,6 +2025,33 @@ export function EditorApp({
       showToast(`${token.name} colocado na cena.`, "success");
     },
     [applyChange, showToast],
+  );
+
+  const placeLibraryToken = useCallback(
+    (itemId: string) => {
+      const existing = tabletopRef.current.tokenLibrary.find(
+        (entry) => entry.id === itemId,
+      );
+      if (existing) {
+        placeTokenFromLibraryItem(existing);
+        return;
+      }
+      void materialiseAccountToken(itemId).then((item) => {
+        if (item) placeTokenFromLibraryItem(item);
+      });
+    },
+    [materialiseAccountToken, placeTokenFromLibraryItem],
+  );
+
+  const selectLibraryToken = useCallback(
+    (itemId: string) => {
+      setSelectedLibraryId(itemId);
+      const owned = tabletopRef.current.tokenLibrary.some(
+        (entry) => entry.id === itemId,
+      );
+      if (!owned) void materialiseAccountToken(itemId);
+    },
+    [materialiseAccountToken],
   );
 
   const deleteLibraryToken = useCallback(
@@ -1962,13 +2129,9 @@ export function EditorApp({
     [applyChange],
   );
 
-  const placeObjectLibraryItem = useCallback(
-    (itemId: string) => {
+  const placeObjectFromLibraryItem = useCallback(
+    (item: ObjectLibraryItem) => {
       const current = tabletopRef.current;
-      const item = current.objectLibrary.find((entry) => entry.id === itemId);
-      if (!item) {
-        return;
-      }
       const object = objectFromLibraryItem(item, current);
       applyChange((document) => ({
         ...document,
@@ -1982,6 +2145,33 @@ export function EditorApp({
       showToast(`${object.name} colocado na cena.`, "success");
     },
     [applyChange, showToast],
+  );
+
+  const placeObjectLibraryItem = useCallback(
+    (itemId: string) => {
+      const existing = tabletopRef.current.objectLibrary.find(
+        (entry) => entry.id === itemId,
+      );
+      if (existing) {
+        placeObjectFromLibraryItem(existing);
+        return;
+      }
+      void materialiseAccountObject(itemId).then((item) => {
+        if (item) placeObjectFromLibraryItem(item);
+      });
+    },
+    [materialiseAccountObject, placeObjectFromLibraryItem],
+  );
+
+  const selectObjectLibraryItem = useCallback(
+    (itemId: string) => {
+      setSelectedObjectLibraryId(itemId);
+      const owned = tabletopRef.current.objectLibrary.some(
+        (entry) => entry.id === itemId,
+      );
+      if (!owned) void materialiseAccountObject(itemId);
+    },
+    [materialiseAccountObject],
   );
 
   const deleteObjectLibraryItem = useCallback(
@@ -3725,12 +3915,12 @@ export function EditorApp({
             type="button"
             variant="outline"
             size="sm"
-            className="h-8 gap-2 bg-surface-sunken/60 hover:bg-surface-elevated text-xs border-border/40 text-muted-foreground hover:text-foreground hidden sm:flex"
+            className="hidden h-8 gap-2 border-line bg-ink-850 text-xs text-ink-400 hover:bg-ink-800 hover:text-paper sm:flex"
             onClick={() => setCommandPaletteOpen(true)}
           >
             <CommandIcon size={14} />
             <span>Buscar comandos...</span>
-            <kbd className="text-[10px] bg-surface-elevated border border-border/40 px-1 py-0.5 rounded text-muted-foreground font-mono">
+            <kbd className="numeral rounded-sm border border-line-strong bg-ink-800 px-1 py-0.5 text-micro text-ink-400">
               ⌘K
             </kbd>
           </Button>
@@ -4485,7 +4675,7 @@ export function EditorApp({
               <span />
             </div>
 
-            {selectedObject ? (
+            {selectedObject && panel !== "bestiary" ? (
               <div className="editor-inspector-zone">
                 <ObjectInspector
                   tabletop={tabletop}
@@ -4507,7 +4697,7 @@ export function EditorApp({
                   onDelete={deleteSelectedObject}
                 />
               </div>
-            ) : selectedToken ? (
+            ) : selectedToken && panel !== "bestiary" ? (
               <div className="editor-inspector-zone">
                 <TokenInspector
                   tabletop={tabletop}
@@ -4546,6 +4736,9 @@ export function EditorApp({
                       patchToken(selectedTokenId, { imageDataUrl: null }, true);
                     }
                   }}
+                  onOpenDossier={
+                    renderBestiary ? () => openDossierForToken() : undefined
+                  }
                 />
               </div>
             ) : null}
@@ -4554,13 +4747,17 @@ export function EditorApp({
               <div className="editor-dock-zone">
                 {panel === "library" ? (
                   <TokenLibraryPanel
-                    items={tabletop.tokenLibrary}
+                    items={mergedTokenLibrary}
+                    remoteImageUrls={accountLibrary.imageUrls}
                     selectedId={selectedLibraryId}
-                    onSelect={setSelectedLibraryId}
+                    onSelect={selectLibraryToken}
                     onClose={() => setPanel(null)}
                     onCreate={createLibraryToken}
                     onPatch={patchLibraryToken}
                     onPlace={placeLibraryToken}
+                    onOpenDossier={
+                      renderBestiary ? openDossierForLibraryItem : undefined
+                    }
                     onDelete={deleteLibraryToken}
                     onChooseImage={(itemId) => {
                       libraryImageTargetRef.current = itemId;
@@ -4575,9 +4772,10 @@ export function EditorApp({
                   />
                 ) : panel === "object-library" ? (
                   <ObjectLibraryPanel
-                    items={tabletop.objectLibrary}
+                    items={mergedObjectLibrary}
+                    remoteImageUrls={accountLibrary.imageUrls}
                     selectedId={selectedObjectLibraryId}
-                    onSelect={setSelectedObjectLibraryId}
+                    onSelect={selectObjectLibraryItem}
                     onClose={() => setPanel(null)}
                     onCreate={createObjectLibraryItem}
                     onPatch={patchObjectLibraryItem}
@@ -4605,21 +4803,33 @@ export function EditorApp({
                   <QuickDice
                     state={quickDiceState}
                     onStateChange={setQuickDiceState}
-                    onRollComplete={(result) => {
-                      setEditorStatus({
-                        message: `Rolagem ${result.count}${result.die.toUpperCase()}: ${result.total}`,
-                        revision: Date.now(),
-                      });
-                      showToast(`Rolagem: ${result.total}`, "neutral");
-                      live.publishDiceRoll({
-                        id: result.id,
-                        die: result.die,
-                        count: result.count,
-                        modifier: result.modifier,
-                        total: result.total,
-                      });
-                    }}
+                    onRollComplete={publishRoll}
                   />
+                ) : panel === "bestiary" && renderBestiary ? (
+                  renderBestiary({
+                    creatureId: bestiaryTargetCreatureId,
+                    token: bestiaryTarget.kind === "token" ? selectedToken ?? null : null,
+                    onLinkCreature: (creatureId) => {
+                      if (bestiaryTarget.kind === "library") {
+                        patchLibraryToken(bestiaryTarget.itemId, {
+                          creatureId: creatureId ?? undefined,
+                        });
+                        return;
+                      }
+                      if (!selectedTokenId) return;
+                      patchToken(
+                        selectedTokenId,
+                        { creatureId: creatureId ?? undefined },
+                        true,
+                      );
+                    },
+                    onPatchToken: (patch) => {
+                      if (bestiaryTarget.kind !== "token" || !selectedTokenId) return;
+                      patchToken(selectedTokenId, patch, true);
+                    },
+                    onRoll: publishRoll,
+                    onClose: () => setPanel(null),
+                  })
                 ) : panel === "initiative" ? (
                   <InitiativeTracker
                     tokens={tabletop.tokens}

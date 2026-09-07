@@ -22,6 +22,7 @@ import {
 } from "../model";
 import {
   CloseIcon,
+  FlameIcon,
   ImageIcon,
   PlusIcon,
   TokenIcon,
@@ -40,6 +41,8 @@ export interface TokenLibraryPanelProps {
   onDelete: (id: string) => void;
   onChooseImage: (id: string) => void;
   onChooseVariant: (id: string) => void;
+  onOpenDossier?: (itemId: string) => void;
+  remoteImageUrls?: Map<string, string>;
 }
 
 function initials(name: string): string {
@@ -57,10 +60,13 @@ function initials(name: string): string {
 function TokenPreview({
   item,
   large = false,
+  remoteImageUrl,
 }: {
   item: TokenLibraryItem;
   large?: boolean;
+  remoteImageUrl?: string;
 }) {
+  const image = item.imageDataUrl ?? remoteImageUrl ?? null;
   return (
     <span
       className={`library-token-preview frame-${item.frame}${
@@ -72,9 +78,9 @@ function TokenPreview({
       }}
       aria-hidden="true"
     >
-      {item.imageDataUrl ? (
+      {image ? (
         <img
-          src={item.imageDataUrl}
+          src={image}
           alt=""
           style={{
             transform: `scaleX(${item.mirrorX ? -1 : 1}) scaleY(${
@@ -94,11 +100,15 @@ function LibraryCard({
   selected,
   onSelect,
   onPlace,
+  onOpenDossier,
+  remoteImageUrl,
 }: {
   item: TokenLibraryItem;
   selected: boolean;
   onSelect: (id: string) => void;
   onPlace: (id: string) => void;
+  onOpenDossier?: (id: string) => void;
+  remoteImageUrl?: string;
 }) {
   return (
     <Card
@@ -112,7 +122,7 @@ function LibraryCard({
         aria-pressed={selected}
         onClick={() => onSelect(item.id)}
       >
-        <TokenPreview item={item} />
+        <TokenPreview item={item} remoteImageUrl={remoteImageUrl} />
         <span className="library-card-name">{item.name}</span>
       </Button>
       <Button
@@ -126,6 +136,19 @@ function LibraryCard({
         <PlusIcon size={15} />
         <span>Colocar</span>
       </Button>
+      {item.creatureId && onOpenDossier ? (
+        <Button
+          type="button"
+          variant="ghost"
+          className="library-card-sheet"
+          aria-label={`Abrir a ficha de ${item.name}`}
+          title="Abrir a ficha do bestiário"
+          onClick={() => onOpenDossier(item.id)}
+        >
+          <FlameIcon size={14} />
+          <span>Ficha</span>
+        </Button>
+      ) : null}
     </Card>
   );
 }
@@ -141,6 +164,8 @@ export function TokenLibraryPanel({
   onDelete,
   onChooseImage,
   onChooseVariant,
+  onOpenDossier,
+  remoteImageUrls,
 }: TokenLibraryPanelProps) {
   const [query, setQuery] = useState("");
   const [columns, setColumns] = useState(2);
@@ -355,6 +380,8 @@ export function TokenLibraryPanel({
                           selected={item.id === selectedId}
                           onSelect={selectForEditing}
                           onPlace={onPlace}
+                          onOpenDossier={onOpenDossier}
+                          remoteImageUrl={remoteImageUrls?.get(item.id)}
                         />
                       ))}
                     </div>
@@ -408,7 +435,11 @@ export function TokenLibraryPanel({
                 aria-label={`Escolher imagem de ${selectedItem.name}`}
                 onClick={() => onChooseImage(selectedItem.id)}
               >
-                <TokenPreview item={selectedItem} large />
+                <TokenPreview
+                  item={selectedItem}
+                  large
+                  remoteImageUrl={remoteImageUrls?.get(selectedItem.id)}
+                />
                 <span className="library-image-badge" aria-hidden="true">
                   <UploadIcon size={14} />
                 </span>
@@ -515,6 +546,20 @@ export function TokenLibraryPanel({
                 Use as teclas de 1 a 9 para aplicar uma variante na mesa.
               </small>
             </div>
+
+            {onOpenDossier ? (
+              <Button
+                type="button"
+                variant={selectedItem.creatureId ? "outline" : "ghost"}
+                className="library-link-sheet"
+                onClick={() => onOpenDossier(selectedItem.id)}
+              >
+                <FlameIcon size={14} />
+                {selectedItem.creatureId
+                  ? "Abrir ficha do bestiário"
+                  : "Vincular ficha do bestiário"}
+              </Button>
+            ) : null}
 
             <Label className="field library-name-field">
               <span>Nome</span>

@@ -251,6 +251,7 @@ export function AudioPanel({
           <Label className="field">
             <span>Transição entre faixas</span>
             <ToggleGroup
+              className="audio-crossfade"
               aria-label="Duração do fade entre faixas"
               value={[crossfadeValue]}
               onValueChange={(value) => {

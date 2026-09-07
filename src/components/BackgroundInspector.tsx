@@ -12,8 +12,9 @@ import {
   ImageIcon,
   MoonIcon,
   PlusIcon,
+  RefreshIcon,
   SunIcon,
-  UploadIcon,
+  TrashIcon,
 } from "./Icons";
 import { NIGHT_DARKNESS } from "../model";
 import type {
@@ -34,8 +35,56 @@ const BACKGROUND_PRESETS = [
   { name: "Floresta Noturna", color: "#0d2018" },
 ];
 
+const DARKNESS_PRESETS = [
+  { name: "Noite Fria", color: "#050914" },
+  { name: "Breu", color: "#000000" },
+  { name: "Luar", color: "#0b1730" },
+  { name: "Névoa Roxa", color: "#140b22" },
+];
+
 function clamp(value: number, min: number, max: number) {
   return Math.max(min, Math.min(max, value));
+}
+
+function ColorSwatchRow({
+  presets,
+  selected,
+  onSelect,
+  customLabel,
+}: {
+  presets: { name: string; color: string }[];
+  selected: string;
+  onSelect: (color: string) => void;
+  customLabel: string;
+}) {
+  return (
+    <div className="background-presets">
+      {presets.map((preset) => (
+        <Button
+          key={preset.color}
+          type="button"
+          variant="ghost"
+          size="icon-sm"
+          style={{ backgroundColor: preset.color }}
+          className={selected === preset.color ? "is-selected" : ""}
+          aria-label={preset.name}
+          title={preset.name}
+          onClick={() => onSelect(preset.color)}
+        >
+          {selected === preset.color ? <CheckIcon size={13} /> : null}
+        </Button>
+      ))}
+      <Label className="custom-background-color" title={customLabel}>
+        <input
+          type="color"
+          value={selected}
+          aria-label={customLabel}
+          onChange={(event) => onSelect(event.target.value)}
+        />
+        <PlusIcon size={14} />
+      </Label>
+    </div>
+  );
 }
 
 interface BackgroundInspectorProps {
@@ -58,8 +107,10 @@ export function BackgroundInspector({
   onToggleFogExploration,
 }: BackgroundInspectorProps) {
   const darknessPercent = Math.round(tabletop.lighting.darkness * 100);
+  const hasImage = tabletop.background.imageDataUrl !== null;
+
   return (
-    <aside className="inspector animate-slide-in-right" aria-label="Configurações do fundo e grade">
+    <aside className="inspector rise-in" aria-label="Configurações do fundo e grade">
       <div className="inspector-header">
         <div>
           <span className="eyebrow">CENÁRIO</span>
@@ -79,108 +130,95 @@ export function BackgroundInspector({
 
       <ScrollArea className="inspector-scroll">
         <section className="inspector-section">
-          <Button
-            type="button"
-            variant="outline"
-            className="upload-card"
-            onClick={onChooseBackground}
-          >
-            {tabletop.background.imageDataUrl ? (
-              <img src={tabletop.background.imageDataUrl} alt="" />
-            ) : (
-              <span className="upload-card-icon">
-                <ImageIcon size={25} />
-              </span>
-            )}
-            <span>
-              <strong>{tabletop.background.imageName ?? "Escolher mapa ou imagem"}</strong>
-              <small>PNG, JPG, WebP ou GIF · até {MAX_IMAGE_FILE_SIZE_MB} MB</small>
-            </span>
-            <UploadIcon size={18} />
-          </Button>
+          <div className="map-card">
+            <button
+              type="button"
+              className={`map-preview${hasImage ? "" : " map-preview-empty"}`}
+              onClick={onChooseBackground}
+              aria-label={hasImage ? "Trocar mapa" : "Escolher mapa ou imagem"}
+            >
+              {hasImage ? (
+                <>
+                  <img src={tabletop.background.imageDataUrl!} alt="" />
+                  <span className="map-preview-overlay">
+                    <RefreshIcon size={15} />
+                    Trocar mapa
+                  </span>
+                </>
+              ) : (
+                <>
+                  <ImageIcon size={26} />
+                  <strong>Escolher mapa ou imagem</strong>
+                  <small>PNG, JPG, WebP ou GIF · até {MAX_IMAGE_FILE_SIZE_MB} MB</small>
+                </>
+              )}
+            </button>
 
-          {tabletop.background.imageDataUrl ? (
-            <>
-              <div className="field mt-3">
-                <span>Ajuste da imagem</span>
-                <ToggleGroup
-                  className="segmented"
-                  value={[tabletop.background.fit]}
-                  onValueChange={(value) => {
-                    const fit = value[0];
-                    if (fit === "cover" || fit === "contain" || fit === "stretch") {
-                      onPatchBackground({ fit }, true);
-                    }
-                  }}
-                  variant="outline"
-                  spacing={0}
+            {hasImage ? (
+              <div className="map-card-footer">
+                <span className="map-card-name" title={tabletop.background.imageName ?? undefined}>
+                  {tabletop.background.imageName ?? "Imagem de fundo"}
+                </span>
+                <Button
+                  type="button"
+                  variant="ghost"
+                  size="icon-xs"
+                  className="danger"
+                  aria-label="Remover imagem do fundo"
+                  onClick={() =>
+                    onPatchBackground({ imageDataUrl: null, imageName: null }, true)
+                  }
                 >
-                  {(
-                    [
-                      ["cover", "Preencher"],
-                      ["contain", "Encaixar"],
-                      ["stretch", "Esticar"],
-                    ] as const
-                  ).map(([fit, label]) => (
-                    <ToggleGroupItem
-                      key={fit}
-                      value={fit}
-                      className={tabletop.background.fit === fit ? "is-active" : ""}
-                    >
-                      {label}
-                    </ToggleGroupItem>
-                  ))}
-                </ToggleGroup>
+                  <TrashIcon size={14} />
+                </Button>
               </div>
-              <Button
-                type="button"
-                variant="link"
-                className="text-button danger mt-1"
-                onClick={() =>
-                  onPatchBackground({ imageDataUrl: null, imageName: null }, true)
-                }
+            ) : null}
+          </div>
+
+          {hasImage ? (
+            <div className="field mt-3">
+              <span>Ajuste da imagem</span>
+              <ToggleGroup
+                className="segmented"
+                value={[tabletop.background.fit]}
+                onValueChange={(value) => {
+                  const fit = value[0];
+                  if (fit === "cover" || fit === "contain" || fit === "stretch") {
+                    onPatchBackground({ fit }, true);
+                  }
+                }}
+                variant="outline"
+                spacing={0}
               >
-                Remover imagem do fundo
-              </Button>
-            </>
+                {(
+                  [
+                    ["cover", "Preencher"],
+                    ["contain", "Encaixar"],
+                    ["stretch", "Esticar"],
+                  ] as const
+                ).map(([fit, label]) => (
+                  <ToggleGroupItem
+                    key={fit}
+                    value={fit}
+                    className={tabletop.background.fit === fit ? "is-active" : ""}
+                  >
+                    {label}
+                  </ToggleGroupItem>
+                ))}
+              </ToggleGroup>
+            </div>
           ) : null}
         </section>
 
         <section className="inspector-section">
           <div className="field">
             <span>Cor base do fundo</span>
-            <div className="background-presets">
-              {BACKGROUND_PRESETS.map((preset) => (
-                <Button
-                  key={preset.color}
-                  type="button"
-                  variant="ghost"
-                  size="icon"
-                  style={{ backgroundColor: preset.color }}
-                  className={
-                    tabletop.background.color === preset.color ? "is-selected" : ""
-                  }
-                  aria-label={preset.name}
-                  title={preset.name}
-                  onClick={() => onPatchBackground({ color: preset.color }, true)}
-                >
-                  {tabletop.background.color === preset.color ? (
-                    <CheckIcon size={14} />
-                  ) : null}
-                </Button>
-              ))}
-              <Label className="custom-background-color" title="Cor personalizada">
-                <input
-                  type="color"
-                  value={tabletop.background.color}
-                  aria-label="Cor de fundo personalizada"
-                  onChange={(event) =>
-                    onPatchBackground({ color: event.target.value }, false)
-                  }
-                />
-                <PlusIcon size={15} />
-              </Label>
-            </div>
+            <ColorSwatchRow
+              presets={BACKGROUND_PRESETS}
+              selected={tabletop.background.color}
+              customLabel="Cor de fundo personalizada"
+              onSelect={(color) => onPatchBackground({ color }, true)}
+            />
           </div>
         </section>
 
@@ -244,38 +282,20 @@ export function BackgroundInspector({
             />
           </Label>
 
-          <div className="field">
-            <span>Cor da escuridão</span>
-            <div className="background-presets">
-              {[
-                { name: "Noite Fria", color: "#050914" },
-                { name: "Breu", color: "#000000" },
-                { name: "Luar", color: "#0b1730" },
-                { name: "Névoa Roxa", color: "#140b22" },
-              ].map((preset) => (
-                <Button
-                  key={preset.color}
-                  type="button"
-                  variant="ghost"
-                  size="icon"
-                  style={{ backgroundColor: preset.color }}
-                  className={
-                    tabletop.lighting.color === preset.color ? "is-selected" : ""
-                  }
-                  aria-label={preset.name}
-                  title={preset.name}
-                  onClick={() => onPatchLighting({ color: preset.color }, true)}
-                >
-                  {tabletop.lighting.color === preset.color ? (
-                    <CheckIcon size={14} />
-                  ) : null}
-                </Button>
-              ))}
+          {darknessPercent > 0 ? (
+            <div className="field">
+              <span>Cor da escuridão</span>
+              <ColorSwatchRow
+                presets={DARKNESS_PRESETS}
+                selected={tabletop.lighting.color}
+                customLabel="Cor de escuridão personalizada"
+                onSelect={(color) => onPatchLighting({ color }, true)}
+              />
+              <small className="field-hint">
+                O mestre enxerga a cena mais clara do que os jogadores.
+              </small>
             </div>
-            <small className="field-hint">
-              O mestre enxerga a cena mais clara do que os jogadores.
-            </small>
-          </div>
+          ) : null}
         </section>
 
         <section className="inspector-section">

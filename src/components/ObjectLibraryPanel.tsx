@@ -18,21 +18,25 @@ interface ObjectLibraryPanelProps {
   onPlace: (id: string) => void;
   onDelete: (id: string) => void;
   onChooseImage: (id: string) => void;
+  remoteImageUrls?: Map<string, string>;
 }
 
 function ObjectPreview({
   item,
   large = false,
+  remoteImageUrl,
 }: {
   item: ObjectLibraryItem;
   large?: boolean;
+  remoteImageUrl?: string;
 }) {
+  const image = item.imageDataUrl ?? remoteImageUrl ?? null;
   return (
     <span
       className={`library-token-preview object-library-preview${large ? " is-large" : ""}`}
     >
-      {item.imageDataUrl ? (
-        <img src={item.imageDataUrl} alt="" />
+      {image ? (
+        <img src={image} alt="" />
       ) : (
         <ImageIcon size={large ? 30 : 22} />
       )}
@@ -50,6 +54,7 @@ export function ObjectLibraryPanel({
   onPlace,
   onDelete,
   onChooseImage,
+  remoteImageUrls,
 }: ObjectLibraryPanelProps) {
   const [query, setQuery] = useState("");
   const [activeView, setActiveView] = useState<"catalog" | "editor">("catalog");
@@ -170,7 +175,10 @@ export function ObjectLibraryPanel({
                       aria-label={`Editar ${item.name}`}
                       onClick={() => selectForEditing(item.id)}
                     >
-                      <ObjectPreview item={item} />
+                      <ObjectPreview
+                        item={item}
+                        remoteImageUrl={remoteImageUrls?.get(item.id)}
+                      />
                       <span className="library-card-name">{item.name}</span>
                     </Button>
                     <Button
@@ -231,7 +239,11 @@ export function ObjectLibraryPanel({
                 aria-label={`Escolher imagem de ${selectedItem.name}`}
                 onClick={() => onChooseImage(selectedItem.id)}
               >
-                <ObjectPreview item={selectedItem} large />
+                <ObjectPreview
+                  item={selectedItem}
+                  large
+                  remoteImageUrl={remoteImageUrls?.get(selectedItem.id)}
+                />
                 <span className="library-image-badge" aria-hidden="true">
                   <UploadIcon size={14} />
                 </span>

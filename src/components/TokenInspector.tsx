@@ -12,52 +12,17 @@ import {
   CheckIcon,
   DuplicateIcon,
   TrashIcon,
+  FlameIcon,
 } from "./Icons";
 import { ConditionPicker, ConditionBadgesList } from "./ConditionBadges";
 import type { TokenEntity, TabletopDocument } from "../model";
-
-const TOKEN_COLORS = [
-  "#263238",
-  "#2962ff",
-  "#00c853",
-  "#ffd600",
-  "#ff6d00",
-  "#d50000",
-  "#aa00ff",
-  "#00b0ff",
-  "#00bfa5",
-  "#aeea00",
-  "#ffab00",
-  "#ff3d00",
-  "#c51162",
-  "#6200ea",
-  "#304ffe",
-  "#0091ea",
-];
+import { TOKEN_COLORS } from "../editor/palette";
 
 const MAX_IMAGE_FILE_SIZE_MB = 10;
 const MAX_TOKEN_IMAGE_VARIANTS = 9;
 const MIN_TOKEN_SIZE = 12;
 const MAX_TOKEN_SIZE = 600;
 const TOKEN_CELL_PRESETS = [1, 2, 3];
-
-const FACING_DIRECTIONS: Array<{
-  degrees: number | null;
-  label: string;
-  glyph: string;
-  column: number;
-  row: number;
-}> = [
-  { degrees: 315, label: "Noroeste", glyph: "↖", column: 1, row: 1 },
-  { degrees: 0, label: "Norte", glyph: "↑", column: 2, row: 1 },
-  { degrees: 45, label: "Nordeste", glyph: "↗", column: 3, row: 1 },
-  { degrees: 270, label: "Oeste", glyph: "←", column: 1, row: 2 },
-  { degrees: null, label: "Sem direção", glyph: "•", column: 2, row: 2 },
-  { degrees: 90, label: "Leste", glyph: "→", column: 3, row: 2 },
-  { degrees: 225, label: "Sudoeste", glyph: "↙", column: 1, row: 3 },
-  { degrees: 180, label: "Sul", glyph: "↓", column: 2, row: 3 },
-  { degrees: 135, label: "Sudeste", glyph: "↘", column: 3, row: 3 },
-];
 
 function clamp(value: number, min: number, max: number) {
   return Math.max(min, Math.min(max, value));
@@ -88,6 +53,7 @@ interface TokenInspectorProps {
   onRemoveTokenVariant: (index: number) => void;
   onApplyTokenVariant: (index: number) => void;
   onRemoveTokenImage: () => void;
+  onOpenDossier?: () => void;
 }
 
 export function TokenInspector({
@@ -104,11 +70,12 @@ export function TokenInspector({
   onRemoveTokenVariant,
   onApplyTokenVariant,
   onRemoveTokenImage,
+  onOpenDossier,
 }: TokenInspectorProps) {
   const [activeTab, setActiveTab] = useState<"general" | "conditions" | "variants">("general");
 
   return (
-    <aside className="inspector animate-slide-in-right" aria-label="Propriedades do token">
+    <aside className="inspector rise-in" aria-label="Propriedades do token">
       <div className="inspector-header">
         <div className="flex flex-col min-w-0">
           <span className="eyebrow">TOKEN SELECIONADO</span>
@@ -128,6 +95,71 @@ export function TokenInspector({
           <CloseIcon size={16} />
         </Button>
       </div>
+
+        <section className="inspector-section token-visual-row">
+          <Button
+            type="button"
+            variant="ghost"
+            className="token-preview"
+            style={{ backgroundColor: selectedToken.color }}
+            onClick={onChooseTokenImage}
+            aria-label="Alterar imagem do token"
+          >
+            {selectedToken.imageDataUrl ? (
+              <img src={selectedToken.imageDataUrl} alt="" />
+            ) : (
+              <span>
+                {selectedToken.name
+                  .split(/\s+/)
+                  .slice(0, 2)
+                  .map((part) => part[0] ?? "")
+                  .join("")
+                  .toUpperCase() || "T"}
+              </span>
+            )}
+            <i>
+              <UploadIcon size={14} />
+            </i>
+          </Button>
+          <div>
+            <strong>Aparência</strong>
+            <p>PNG, JPEG, WebP ou GIF animado · até {MAX_IMAGE_FILE_SIZE_MB} MB.</p>
+            {selectedToken.imageDataUrl ? (
+              <Button
+                type="button"
+                variant="link"
+                className="text-button danger"
+                onClick={onRemoveTokenImage}
+              >
+                Remover imagem
+              </Button>
+            ) : (
+              <Button
+                type="button"
+                variant="link"
+                className="text-button"
+                onClick={onChooseTokenImage}
+              >
+                Escolher imagem
+              </Button>
+            )}
+          </div>
+        </section>
+
+      {onOpenDossier && selectedToken.creatureId ? (
+        <section className="inspector-section compact">
+          <Button
+            type="button"
+            variant="outline"
+            size="sm"
+            className="w-full justify-start gap-2"
+            onClick={onOpenDossier}
+          >
+            <FlameIcon size={14} />
+            Abrir ficha da criatura
+          </Button>
+        </section>
+      ) : null}
 
       <div className="inspector-tabs-nav">
         <button
@@ -156,56 +188,6 @@ export function TokenInspector({
       <ScrollArea className="inspector-scroll">
         {activeTab === "general" && (
           <>
-            <section className="inspector-section token-visual-row">
-              <Button
-                type="button"
-                variant="ghost"
-                className="token-preview"
-                style={{ backgroundColor: selectedToken.color }}
-                onClick={onChooseTokenImage}
-                aria-label="Alterar imagem do token"
-              >
-                {selectedToken.imageDataUrl ? (
-                  <img src={selectedToken.imageDataUrl} alt="" />
-                ) : (
-                  <span>
-                    {selectedToken.name
-                      .split(/\s+/)
-                      .slice(0, 2)
-                      .map((part) => part[0] ?? "")
-                      .join("")
-                      .toUpperCase() || "T"}
-                  </span>
-                )}
-                <i>
-                  <UploadIcon size={14} />
-                </i>
-              </Button>
-              <div>
-                <strong>Aparência</strong>
-                <p>PNG, JPEG, WebP ou GIF animado · até {MAX_IMAGE_FILE_SIZE_MB} MB.</p>
-                {selectedToken.imageDataUrl ? (
-                  <Button
-                    type="button"
-                    variant="link"
-                    className="text-button danger"
-                    onClick={onRemoveTokenImage}
-                  >
-                    Remover imagem
-                  </Button>
-                ) : (
-                  <Button
-                    type="button"
-                    variant="link"
-                    className="text-button"
-                    onClick={onChooseTokenImage}
-                  >
-                    Escolher imagem
-                  </Button>
-                )}
-              </div>
-            </section>
-
             <section className="inspector-section">
               <Label className="field">
                 <span>Nome</span>
@@ -480,40 +462,6 @@ export function TokenInspector({
                 </div>
               </div>
 
-              <div className="field">
-                <span>Direção que encara</span>
-                <div className="token-facing-dial">
-                  {FACING_DIRECTIONS.map(({ degrees, label, glyph, column, row }) => {
-                    const isActive =
-                      degrees === null
-                        ? typeof selectedToken.facing !== "number"
-                        : selectedToken.facing === degrees;
-                    return (
-                      <Button
-                        key={label}
-                        type="button"
-                        variant="ghost"
-                        size="icon-xs"
-                        className={`token-facing-button${isActive ? " is-active" : ""}`}
-                        style={{ gridColumn: column, gridRow: row }}
-                        aria-label={label}
-                        aria-pressed={isActive}
-                        title={label}
-                        onClick={() =>
-                          onPatchToken(
-                            selectedToken.id,
-                            { facing: degrees ?? undefined },
-                            true
-                          )
-                        }
-                      >
-                        <b aria-hidden="true">{glyph}</b>
-                      </Button>
-                    );
-                  })}
-                </div>
-              </div>
-
               <div className="coordinate-row">
                 <Label className="field">
                   <span>X</span>
@@ -590,7 +538,7 @@ export function TokenInspector({
             </section>
 
             <section className="inspector-section compact">
-              <label className="flex items-center justify-between p-2 rounded-lg bg-surface-sunken border border-border/30 cursor-pointer">
+              <label className="flex items-center justify-between cursor-pointer rounded-md border border-line-soft bg-ink-850 p-2">
                 <div className="flex flex-col">
                   <span className="text-xs font-semibold text-foreground">Visível na apresentação</span>
                   <span className="text-[10px] text-muted-foreground">O mestre ainda vê tokens ocultos.</span>
@@ -598,12 +546,12 @@ export function TokenInspector({
                 <input
                   type="checkbox"
                   checked={selectedToken.visible}
-                  className="w-4 h-4 rounded border-border text-brand focus:ring-brand"
+                  className="size-4 accent-tally-500"
                   onChange={(e) => onPatchToken(selectedToken.id, { visible: e.target.checked }, true)}
                 />
               </label>
 
-              <label className="flex items-center justify-between p-2 rounded-lg bg-surface-sunken border border-border/30 cursor-pointer mt-1">
+              <label className="flex items-center justify-between cursor-pointer rounded-md border border-line-soft bg-ink-850 p-2 mt-1">
                 <div className="flex flex-col">
                   <span className="text-xs font-semibold text-foreground">Travar posição</span>
                   <span className="text-[10px] text-muted-foreground">Evita movimentos acidentais no mapa.</span>
@@ -611,12 +559,12 @@ export function TokenInspector({
                 <input
                   type="checkbox"
                   checked={selectedToken.locked}
-                  className="w-4 h-4 rounded border-border text-brand focus:ring-brand"
+                  className="size-4 accent-tally-500"
                   onChange={(e) => onPatchToken(selectedToken.id, { locked: e.target.checked }, true)}
                 />
               </label>
 
-              <label className="flex items-center justify-between p-2 rounded-lg bg-surface-sunken border border-border/30 cursor-pointer mt-1">
+              <label className="flex items-center justify-between cursor-pointer rounded-md border border-line-soft bg-ink-850 p-2 mt-1">
                 <div className="flex flex-col">
                   <span className="text-xs font-semibold text-foreground">Mostrar nome</span>
                   <span className="text-[10px] text-muted-foreground">Exibe a legenda abaixo do token.</span>
@@ -624,7 +572,7 @@ export function TokenInspector({
                 <input
                   type="checkbox"
                   checked={selectedToken.showLabel}
-                  className="w-4 h-4 rounded border-border text-brand focus:ring-brand"
+                  className="size-4 accent-tally-500"
                   onChange={(e) => onPatchToken(selectedToken.id, { showLabel: e.target.checked }, true)}
                 />
               </label>

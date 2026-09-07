@@ -251,9 +251,9 @@ try {
   });
 
   await page.goto(url, { waitUntil: "domcontentloaded" });
-  await page.getByRole("heading", { name: "Sua história, visível na mesa." }).waitFor();
+  await page.getByRole("heading", { name: "Você decide o que a mesa vê" }).waitFor();
   await page
-    .getByRole("button", { name: /Abrir uma mesa r[aá]pida/i })
+    .getByRole("button", { name: /Abrir mesa r[aá]pida/i })
     .click();
   await page.waitForURL(guestUrl);
   await page.locator(".stage-host").waitFor();
@@ -379,10 +379,10 @@ try {
       mimeType: "image/png",
       buffer: mapPng,
     });
-  await page.getByRole("heading", { name: "Fundo da mesa" }).waitFor();
+  await page.getByRole("heading", { name: "Fundo & Grade" }).waitFor();
   await page.getByRole("button", { name: "Fechar configurações" }).click();
 
-  await page.getByRole("button", { name: "Token (T)" }).click();
+  await page.getByRole("button", { name: "Criar Token" }).click();
   const tokenStage = page.locator(".konvajs-content");
   const tokenBounds = await tokenStage.boundingBox();
   assert(tokenBounds, "A área da mesa não foi encontrada para criar o token.");
@@ -501,6 +501,7 @@ try {
       buffer: tokenPng,
     });
   await page.locator('.stage-host[data-animated-token-count="0"]').waitFor();
+  await page.getByRole("button", { name: /^Variantes/ }).click();
   await page.getByText("1/9", { exact: true }).waitFor();
   await page.getByRole("button", { name: "Aplicar variante 1" }).waitFor();
   await page.getByLabel("Adicionar variante de token").setInputFiles({
@@ -541,6 +542,7 @@ try {
   );
   const variantScreenshot = join(tmpdir(), "mester-tabletop-variants.png");
   await page.screenshot({ path: variantScreenshot, fullPage: true });
+  await page.getByRole("button", { name: /^Geral/ }).click();
   await page.getByRole("button", { name: "Transparente" }).click();
   await page.getByRole("button", { name: "Horizontal" }).click();
   await page.locator(".inspector").getByRole("slider").first().fill("0.55");
@@ -653,6 +655,7 @@ try {
   await page.mouse.move(preciseTokenDragPoint.x, preciseTokenDragPoint.y, {
     steps: 14,
   });
+  await page.mouse.up();
   await playerPage.waitForFunction(
     (before) =>
       document
@@ -660,7 +663,6 @@ try {
         ?.getAttribute("data-visible-token-positions") !== before,
     playerPositionBefore,
   );
-  await page.mouse.up();
   await page.waitForFunction(({ x, y }) => {
     const fields = Array.from(
       document.querySelectorAll('.coordinate-row input[type="number"]'),
@@ -785,7 +787,7 @@ try {
   await page.getByRole("button", { name: "Excluir", exact: true }).click();
   await playerPage.locator('.player-view[data-token-count="1"]').waitFor();
 
-  await page.getByRole("button", { name: "Objeto (O)" }).click();
+  await page.getByRole("button", { name: "Criar Objeto" }).click();
   const objectPlacementPoint = await worldPointOnScreen(page, {
     x: 1_150,
     y: 720,
@@ -941,7 +943,7 @@ try {
   );
   await playerPage.locator('.stage-host[data-measurement*="m²"]').waitFor();
 
-  await page.getByRole("button", { name: "Ocultar (F)" }).click();
+  await page.getByRole("button", { name: "Ocultar Névoa" }).click();
   await page.getByRole("button", { name: "Retângulo" }).click();
   await page
     .locator('.stage-host[data-tool="fog-hide"][data-fog-shape="rectangle"]')
@@ -974,7 +976,7 @@ try {
     `A névoa retangular não foi criada: ${JSON.stringify(rectangleTargets)}.`,
   );
 
-  await page.getByRole("button", { name: "Revelar (R)" }).click();
+  await page.getByRole("button", { name: "Revelar Névoa" }).click();
   await page.getByRole("button", { name: "Círculo" }).click();
   await page
     .locator('.stage-host[data-tool="fog-reveal"][data-fog-shape="ellipse"]')

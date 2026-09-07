@@ -47,6 +47,7 @@ export type PanelType =
   | "dice"
   | "initiative"
   | "audio"
+  | "bestiary"
   | null;
 
 interface ToolbarButtonProps {
