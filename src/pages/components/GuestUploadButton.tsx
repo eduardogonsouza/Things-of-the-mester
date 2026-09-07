@@ -188,7 +188,7 @@ export function GuestUploadButton() {
           <Button
             type="button"
             variant="ghost"
-            className="tabletop-exit-button"
+            className="w-full justify-start"
             aria-label="Salvar na conta"
             title="Guardar esta mesa em uma conta, com sincronização na nuvem"
           />
@@ -207,7 +207,7 @@ export function GuestUploadButton() {
                 A cópia na nuvem foi criada e sua versão local continua intacta neste navegador.
               </AlertDialogDescription>
             </AlertDialogHeader>
-            <div className="guest-upload-success" role="status">
+            <div className="flex items-start gap-3 rounded-md border border-signal-500/30 bg-signal-soft p-4 text-sm text-ink-200 [&_svg]:mt-0.5 [&_svg]:text-signal-500" role="status">
               <CloudUploadIcon size={28} />
               <p>Envio concluído com sucesso.</p>
             </div>

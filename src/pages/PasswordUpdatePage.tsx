@@ -111,7 +111,7 @@ export function PasswordUpdatePage() {
                   }}
                 />
                 {error ? (
-                  <p id="passwordUpdateError" className="field-error" role="alert">
+                  <p id="passwordUpdateError" className="text-sm text-alarm-400" role="alert">
                     {error}
                   </p>
                 ) : null}

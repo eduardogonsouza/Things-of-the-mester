@@ -102,8 +102,9 @@ export function AuthCallbackPage() {
         </CardHeader>
         <CardContent>
           {!error ? (
-            <div className="state-loading is-list" role="status">
-              <span className="sr-only">Validando sessão…</span>
+            <div className="flex items-center gap-2.5" role="status">
+              <span className="tally-pulse size-1.5 rounded-full bg-tally-500" />
+              <span className="eyebrow text-ink-400">Validando sessão</span>
             </div>
           ) : null}
         </CardContent>

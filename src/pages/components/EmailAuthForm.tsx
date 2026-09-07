@@ -74,7 +74,7 @@ export function EmailAuthForm({
           }}
         />
         {error ? (
-          <p id="authPasswordError" className="field-error" role="alert">
+          <p id="authPasswordError" className="text-sm text-alarm-400" role="alert">
             {error}
           </p>
         ) : null}
@@ -84,7 +84,7 @@ export function EmailAuthForm({
         {busy ? "Entrando…" : "Entrar"}
       </Button>
 
-      <div className="auth-form-links">
+      <div className="flex flex-wrap items-center justify-between gap-2">
         <Link
           to="/auth/cadastro"
           state={{ from: requestedPath }}

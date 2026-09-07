@@ -17,7 +17,7 @@ export function TabletopExitButton({
     <Button
       type="button"
       variant="ghost"
-      className="tabletop-exit-button"
+      size="sm"
       title={title}
       aria-label={leaving ? "Voltando" : `Voltar para ${label.toLowerCase()}`}
       aria-busy={leaving}
@@ -29,9 +29,9 @@ export function TabletopExitButton({
       }}
     >
       {leaving ? (
-        <LoaderIcon className="tabletop-exit-spinner" size={20} />
+        <LoaderIcon className="animate-spin" size={15} />
       ) : (
-        <ArrowLeftIcon size={20} />
+        <ArrowLeftIcon size={15} />
       )}
       <span>{label}</span>
     </Button>

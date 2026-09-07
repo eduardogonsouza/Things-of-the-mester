@@ -5,6 +5,14 @@ import { RefreshIcon } from "../../components/Icons";
 import { ApiError } from "../../api/client";
 import { requestSync, subscribeSyncStatus, type SyncStatus } from "../../sync/syncEngine";
 
+const DOT_CLASS: Record<SyncStatus, string> = {
+  synced: "bg-ink-500",
+  dirty: "bg-veil-400",
+  syncing: "bg-veil-400 tally-pulse",
+  error: "bg-alarm-500",
+  conflict: "bg-alarm-400",
+};
+
 const LABELS: Record<SyncStatus, string> = {
   synced: "Sincronizado",
   dirty: "Alterações locais",
@@ -35,24 +43,26 @@ export function SyncIndicator({ tabletopId }: { tabletopId: string }) {
 
   return (
     <div
-      className={`sync-indicator is-${status}`}
       title={LABELS[status]}
       role="status"
       aria-live="polite"
+      className="flex h-7 items-center gap-2 rounded-md border border-line-soft bg-ink-850 pr-1 pl-2.5"
     >
-      <span className="sync-indicator-dot" aria-hidden="true" />
-      <span className="sync-indicator-label">{LABELS[status]}</span>
+      <span
+        aria-hidden="true"
+        className={`size-1.5 shrink-0 rounded-full ${DOT_CLASS[status]}`}
+      />
+      <span className="eyebrow text-ink-400">{LABELS[status]}</span>
       {status === "dirty" || status === "error" ? (
         <Button
           type="button"
           size="icon-xs"
           variant="ghost"
-          className="sync-indicator-action"
           aria-label="Sincronizar agora"
           title="Sincronizar agora"
           onClick={() => void handleSyncNow()}
         >
-          <RefreshIcon size={16} />
+          <RefreshIcon size={13} />
         </Button>
       ) : null}
     </div>

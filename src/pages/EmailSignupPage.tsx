@@ -113,7 +113,7 @@ export function EmailSignupPage() {
           </CardHeader>
 
           <CardContent>
-            <div className="guest-upload-success" role="status">
+            <div className="flex items-start gap-3 rounded-md border border-signal-500/30 bg-signal-soft p-4 text-sm text-ink-200 [&_svg]:mt-0.5 [&_svg]:text-signal-500" role="status">
               <CloudUploadIcon size={28} />
               <p>
                 Link enviado — pode levar alguns minutos para chegar. Ele vale
@@ -122,7 +122,7 @@ export function EmailSignupPage() {
               </p>
             </div>
             {error ? (
-              <p className="field-error" role="alert">
+              <p className="text-sm text-alarm-400" role="alert">
                 {error}
               </p>
             ) : null}
@@ -232,7 +232,7 @@ export function EmailSignupPage() {
                 }}
               />
               {error ? (
-                <p id="signupError" className="field-error" role="alert">
+                <p id="signupError" className="text-sm text-alarm-400" role="alert">
                   {error}
                 </p>
               ) : null}

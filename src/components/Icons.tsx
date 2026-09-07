@@ -35,13 +35,18 @@ function IconBase({ size = 20, className, style, children }: IconBaseProps) {
   );
 }
 
-export function LogoMark(props: IconProps) {
+export function LogoMark({ size = 20, className, style }: IconProps) {
   return (
-    <IconBase {...props}>
-      <path d="M12 2.75 20.25 7.5v9L12 21.25 3.75 16.5v-9L12 2.75Z" />
-      <path d="m8.25 9.2 3.75-2.15 3.75 2.15v4.3L12 15.65 8.25 13.5V9.2Z" />
-      <path d="M12 15.65v5.6M3.75 7.5l4.5 2.6m7.5 0 4.5-2.6" />
-    </IconBase>
+    <img
+      aria-hidden="true"
+      className={className}
+      style={style}
+      height={size}
+      src="/app-icon-192.png?v=dragon-royal"
+      alt=""
+      draggable={false}
+      width={size}
+    />
   );
 }
 

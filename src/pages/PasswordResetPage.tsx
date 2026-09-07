@@ -73,7 +73,7 @@ export function PasswordResetPage() {
                   }}
                 />
                 {error ? (
-                  <p id="recoveryError" className="field-error" role="alert">
+                  <p id="recoveryError" className="text-sm text-alarm-400" role="alert">
                     {error}
                   </p>
                 ) : null}
