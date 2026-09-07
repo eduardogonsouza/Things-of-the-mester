@@ -9,6 +9,7 @@ export interface Campaign {
   id: string;
   name: string;
   description: string | null;
+  deletedAt: string | null;
   createdAt: string;
   updatedAt: string;
 }
@@ -19,8 +20,23 @@ export interface Tabletop {
   name: string;
   revision: number;
   snapshotUpdatedAt: string | null;
+  deletedAt: string | null;
+  previousSnapshotAt: string | null;
   createdAt: string;
   updatedAt: string;
+}
+
+export interface ChecklistItem {
+  id: string;
+  label: string;
+  done: boolean;
+}
+
+export interface TabletopPrep {
+  id: string;
+  notes: string | null;
+  checklist: ChecklistItem[];
+  creatureIds: string[];
 }
 
 export interface TabletopSnapshot extends Tabletop {
@@ -64,4 +80,15 @@ export interface Asset {
   sha256: string;
   createdAt: string;
   url?: string;
+}
+
+export interface Creature {
+  id: string;
+  name: string;
+  system: string;
+  imageAssetId: string | null;
+  data: Record<string, unknown>;
+  notes: string | null;
+  createdAt: string;
+  updatedAt: string;
 }
