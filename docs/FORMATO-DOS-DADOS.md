@@ -76,8 +76,8 @@ O campo `initiative` pertence ao documento, não à cena: a ordem de combate é 
 | `stackOrder` | number | Ordem compartilhada com objetos; valores maiores aparecem na frente. |
 | `hp` | objeto | Opcional. `current` e `max` inteiros de -99.999 a 99.999 (`max` a partir de 0). Com `max` maior que zero, o canvas desenha a barra de vida sob o token. |
 | `hpHiddenFromPlayers` | boolean | Opcional. Esconde a barra de vida na tela dos jogadores; o mestre continua vendo. Só é preservado quando existe `hp`. |
+| `pe` / `san` / `pd` | objeto | Opcionais, mesma forma de `hp`. São os recursos por instância do token, e quais aparecem depende do modo escolhido na ficha vinculada (`data.recurso`): `pe-san` (padrão) usa `pe` e `san`, `pd` usa só `pd`. Os que não pertencem ao modo atual continuam guardados, então alternar o modo de ida e volta não perde valores. |
 | `conditions` | string[] | Opcional. Até 20 ids de condição (`poisoned`, `stunned`, `prone`, …). As cinco primeiras viram ícones acima do token. |
-| `facing` | number | Opcional. Direção que o token encara, de 0 a 359, com 0 = norte e crescendo no sentido horário. É independente de `rotation` (que gira a arte): desenha uma seta na borda do token, sempre apontando no mesmo sentido em tela por mais que o token esteja rotacionado. Ausente = sem indicador. |
 | `groupId` | string | Opcional. Id do grupo persistente a que o token pertence. Clicar em qualquer membro seleciona o grupo inteiro e arrastar um move todos juntos. Colar um grupo gera um `groupId` novo, para não fundir a cópia com o original. |
 
 ## 5. Item da biblioteca

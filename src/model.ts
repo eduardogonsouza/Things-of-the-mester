@@ -59,9 +59,12 @@ export interface TokenEntity {
   stackOrder?: number;
   conditions?: string[];
   hp?: { current: number; max: number };
+  pe?: { current: number; max: number };
+  san?: { current: number; max: number };
+  pd?: { current: number; max: number };
   hpHiddenFromPlayers?: boolean;
-  facing?: number;
   groupId?: string;
+  creatureId?: string;
 }
 
 export interface ObjectEntity {
@@ -204,6 +207,7 @@ export interface TokenLibraryItem {
   mirrorX: boolean;
   mirrorY: boolean;
   showLabel: boolean;
+  creatureId?: string;
 }
 
 export interface ObjectLibraryItem {
@@ -278,7 +282,7 @@ export const DOOR_FOG_PADDING = 24;
 export const NIGHT_DARKNESS = 0.72;
 
 const DEFAULT_BACKGROUND: BackgroundSettings = {
-  color: "#171b24",
+  color: "#1a1a21",
   imageDataUrl: null,
   imageName: null,
   fit: "cover",
@@ -294,7 +298,7 @@ const DEFAULT_GRID: GridSettings = {
 
 const DEFAULT_LIGHTING: SceneLighting = {
   darkness: 0,
-  color: "#050914",
+  color: "#05050a",
 };
 
 const DEFAULT_SCENE_AUDIO: SceneAudio = {
@@ -313,12 +317,12 @@ const MAX_LIBRARY_ITEMS = 1_000;
 const MAX_AUDIO_LIBRARY_ITEMS = 200;
 const MAX_FOG_STROKES = 5_000;
 const MAX_DRAWING_STROKES = 5_000;
-const DEFAULT_TEMPLATE_COLOR = "#67d8ff";
+const DEFAULT_TEMPLATE_COLOR = "#9fb4cc";
 const MAX_POINTS_PER_STROKE = 20_000;
 const MAX_TEXT_LENGTH = 160;
 const MIN_STACK_ORDER = -1_000_000_000;
 const MAX_STACK_ORDER = 1_000_000_000;
-const DEFAULT_DRAW_COLOR = "#ef4444";
+const DEFAULT_DRAW_COLOR = "#e2483d";
 const DEFAULT_DRAW_SIZE = 6;
 
 type UnknownRecord = Record<string, unknown>;
@@ -1067,7 +1071,7 @@ function normalizeInitiativeItem(
 
   const color = readOptionalText(input.color);
   if (color) {
-    item.color = readColor(color, "#e7684b");
+    item.color = readColor(color, "#ffb02e");
   }
 
   if (isRecord(input.hp)) {
@@ -1142,13 +1146,15 @@ function normalizeTokenLibraryItem(
   }
 
   const imageDataUrl = readImageDataUrl(input.imageDataUrl);
+  const creatureId = readOptionalText(input.creatureId);
 
   return {
     id: readUniqueId(input.id, `library-${index + 1}`, usedIds),
     name: readText(input.name, `Token ${index + 1}`),
+    ...(creatureId !== null ? { creatureId } : {}),
     imageDataUrl,
     variants: normalizeTokenImageVariants(imageDataUrl, input.variants),
-    color: readColor(input.color, "#e7684b"),
+    color: readColor(input.color, "#ffb02e"),
     frame: readTokenFrame(input.frame, "circle"),
     opacity: readBoundedNumber(input.opacity, 1, 0.1, 1),
     defaultSize: readBoundedNumber(input.defaultSize, 80, 12, 600),
@@ -1179,7 +1185,7 @@ function normalizeToken(
     y: readBoundedNumber(input.y, WORLD_HEIGHT / 2, 0, WORLD_HEIGHT),
     size,
     rotation: normalizeRotation(readFiniteNumber(input.rotation, 0)),
-    color: readColor(input.color, "#e7684b"),
+    color: readColor(input.color, "#ffb02e"),
     imageDataUrl,
     variants: normalizeTokenImageVariants(imageDataUrl, input.variants),
     visible: readBoolean(input.visible, true),
@@ -1207,17 +1213,45 @@ function normalizeToken(
     };
   }
 
-  if (readBoolean(input.hpHiddenFromPlayers, false)) {
-    token.hpHiddenFromPlayers = true;
+  if (isRecord(input.pe)) {
+    token.pe = {
+      current: Math.round(
+        readBoundedNumber(input.pe.current, 0, -MAX_TOKEN_HP, MAX_TOKEN_HP),
+      ),
+      max: Math.round(readBoundedNumber(input.pe.max, 0, 0, MAX_TOKEN_HP)),
+    };
   }
 
-  if (typeof input.facing === "number" && Number.isFinite(input.facing)) {
-    token.facing = normalizeRotation(input.facing);
+  if (isRecord(input.san)) {
+    token.san = {
+      current: Math.round(
+        readBoundedNumber(input.san.current, 0, -MAX_TOKEN_HP, MAX_TOKEN_HP),
+      ),
+      max: Math.round(readBoundedNumber(input.san.max, 0, 0, MAX_TOKEN_HP)),
+    };
+  }
+
+  if (isRecord(input.pd)) {
+    token.pd = {
+      current: Math.round(
+        readBoundedNumber(input.pd.current, 0, -MAX_TOKEN_HP, MAX_TOKEN_HP),
+      ),
+      max: Math.round(readBoundedNumber(input.pd.max, 0, 0, MAX_TOKEN_HP)),
+    };
+  }
+
+  if (readBoolean(input.hpHiddenFromPlayers, false)) {
+    token.hpHiddenFromPlayers = true;
   }
 
   const groupId = readOptionalText(input.groupId);
   if (groupId !== null) {
     token.groupId = groupId;
+  }
+
+  const creatureId = readOptionalText(input.creatureId);
+  if (creatureId !== null) {
+    token.creatureId = creatureId;
   }
 
   const conditions = normalizeConditionIds(input.conditions);
@@ -1433,6 +1467,9 @@ function cloneToken(token: TokenEntity): TokenEntity {
   const clone: TokenEntity = { ...token, variants: [...token.variants] };
   if (token.hp) {
     clone.hp = { ...token.hp };
+  }
+  if (token.pe) {
+    clone.pe = { ...token.pe };
   }
   if (token.conditions) {
     clone.conditions = [...token.conditions];
