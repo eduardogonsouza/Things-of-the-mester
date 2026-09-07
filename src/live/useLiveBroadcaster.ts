@@ -202,7 +202,17 @@ export function useLiveBroadcaster(
   );
 
   const publishOverlays = useCallback((patch: Partial<LiveOverlays>) => {
-    const next = { ...overlaysRef.current, ...patch };
+    const current = overlaysRef.current;
+    const next = { ...current, ...patch };
+
+    if (
+      next.measurement === current.measurement &&
+      next.fogStroke === current.fogStroke &&
+      next.drawStroke === current.drawStroke
+    ) {
+      return;
+    }
+
     overlaysRef.current = next;
     setOverlays(next);
 

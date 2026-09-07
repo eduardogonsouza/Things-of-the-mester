@@ -12,10 +12,15 @@ import {
   updateTokenItem,
 } from "../api/library";
 import type { TabletopDocument } from "../model";
+import { accountIdOf } from "./accountLibrary";
 
 const UUID_SALT = "mester-library-item";
 
-async function stableUuidFrom(localId: string): Promise<string> {
+async function accountIdFor(localId: string): Promise<string> {
+  return accountIdOf(localId) ?? (await stableUuidFrom(localId));
+}
+
+export async function stableUuidFrom(localId: string): Promise<string> {
   const source = new TextEncoder().encode(`${UUID_SALT}:${localId}`);
   const digest = new Uint8Array(await crypto.subtle.digest("SHA-256", source));
   const bytes = digest.slice(0, 16);
@@ -86,7 +91,7 @@ export async function pushLibraryToAccount(
   document: TabletopDocument,
 ): Promise<void> {
   for (const item of document.tokenLibrary) {
-    const id = await stableUuidFrom(item.id);
+    const id = await accountIdFor(item.id);
     const imageAssetId = await uploadImage(item.imageDataUrl);
 
     const variantAssetIds: string[] = [];
@@ -116,7 +121,7 @@ export async function pushLibraryToAccount(
   }
 
   for (const item of document.objectLibrary) {
-    const id = await stableUuidFrom(item.id);
+    const id = await accountIdFor(item.id);
     const imageAssetId = await uploadImage(item.imageDataUrl);
 
     const payload = {

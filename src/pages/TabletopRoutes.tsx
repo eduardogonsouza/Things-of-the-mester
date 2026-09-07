@@ -1,7 +1,9 @@
 import { useCallback, useMemo, type ReactNode } from "react";
 import { useNavigate, useParams, useSearchParams } from "react-router-dom";
 import { Button } from "@/components/ui/button";
-import { EditorApp } from "../App";
+import { EditorApp, type BestiaryPanelContext } from "../App";
+import { CreatureDossier } from "../features/bestiary/CreatureDossier";
+import { useAccountLibrary } from "../features/library/useAccountLibrary";
 import { PlayerScreen } from "../player/PlayerScreen";
 import { getTabletop } from "../api/tabletops";
 import { useAsyncData } from "../hooks/useAsyncData";
@@ -21,15 +23,18 @@ function TabletopSurface({
   topbarNavigation,
   topbarStatus,
   remoteTabletopId,
+  withBestiary = false,
 }: {
   store: TabletopStore;
   forcePlayerView?: boolean;
   topbarNavigation?: ReactNode;
   topbarStatus?: ReactNode;
   remoteTabletopId?: string;
+  withBestiary?: boolean;
 }) {
   const [searchParams] = useSearchParams();
   const playerView = forcePlayerView || searchParams.get("view") === "players";
+  const accountLibrary = useAccountLibrary(withBestiary && !playerView);
 
   return playerView ? (
     <PlayerScreen store={store} remoteTabletopId={remoteTabletopId} />
@@ -39,6 +44,12 @@ function TabletopSurface({
       topbarNavigation={topbarNavigation}
       topbarStatus={topbarStatus}
       remoteTabletopId={remoteTabletopId}
+      renderBestiary={
+        withBestiary
+          ? (context: BestiaryPanelContext) => <CreatureDossier {...context} />
+          : undefined
+      }
+      accountLibrary={accountLibrary}
     />
   );
 }
@@ -92,7 +103,7 @@ export function RemoteTabletopPage({
         <Button
           type="button"
           variant="outline"
-          onClick={() => void navigate("/dashboard", { replace: true })}
+          onClick={() => void navigate("/campaigns", { replace: true })}
         >
           Voltar para as campanhas
         </Button>
@@ -105,6 +116,7 @@ export function RemoteTabletopPage({
       store={store}
       forcePlayerView={playerView}
       remoteTabletopId={id}
+      withBestiary
       topbarStatus={<SyncIndicator tabletopId={id} />}
       topbarNavigation={
         <>
@@ -116,7 +128,7 @@ export function RemoteTabletopPage({
                 : "Voltar para as campanhas"
             }
             onLeave={() => {
-              void navigate(campaignId ? `/campaigns/${campaignId}` : "/dashboard", {
+              void navigate(campaignId ? `/campaigns/${campaignId}` : "/campaigns", {
                 replace: true,
               });
             }}

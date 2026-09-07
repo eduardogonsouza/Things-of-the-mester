@@ -5,6 +5,7 @@ import { TabletopStage, type Viewport } from "../components/TabletopStage";
 import { useLiveReceiver } from "../live/useLiveReceiver";
 import { localTabletopStore, type TabletopStore } from "../stores/tabletopStore";
 import { usePerformanceMode } from "../hooks/usePerformanceMode";
+import "./player.css";
 
 const NOOP = () => undefined;
 const CHROME_IDLE_MS = 2_600;
@@ -151,6 +152,9 @@ export function PlayerScreen({
               title="Dispensar"
             >
               <span className="player-dice-roll-label">
+                {roll.label ? (
+                  <b className="player-dice-roll-name">{roll.label}</b>
+                ) : null}
                 {roll.count > 1 ? roll.count : ""}
                 {roll.die.toUpperCase()}
                 {roll.modifier !== 0
@@ -174,7 +178,7 @@ export function PlayerScreen({
           onRegisterEntityMover={registerMover}
           tool="pan"
           brushSize={120}
-          drawColor="#ef4444"
+          drawColor="#e2483d"
           drawSize={6}
           selectedTokenId={null}
           selectedObjectId={null}

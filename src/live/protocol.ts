@@ -108,6 +108,7 @@ export interface LiveDiceRollMessage {
   count: number;
   modifier: number;
   total: number;
+  label?: string;
 }
 
 export type LiveMessage =
@@ -242,6 +243,9 @@ export function readLiveMessage(value: unknown): LiveMessage | null {
         count: value.count,
         modifier: value.modifier,
         total: value.total,
+        ...(isNonEmptyString(value.label)
+          ? { label: value.label.slice(0, 80) }
+          : {}),
       };
     }
 
