@@ -555,7 +555,7 @@ try {
   await playerMonitor.waitFor();
   await playerMonitor.locator(".stage-host").waitFor();
   assert(
-    await playerMonitor.getByText("Prévia local", { exact: true }).isVisible(),
+    await playerMonitor.getByText("Prévia", { exact: true }).isVisible(),
     "O monitor não informou que estava exibindo a prévia local.",
   );
 
