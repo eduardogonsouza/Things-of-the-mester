@@ -22,6 +22,7 @@ import {
   TokenAppearanceFields,
   TokenImagePicker,
   TokenPreview,
+  TokenVariants,
   useTokenImageUrl,
   type TokenDraft,
 } from "./TokenAppearance";
@@ -202,6 +203,16 @@ function TokenForm({ item }: { item: TokenLibraryItem }) {
               >
                 <TokenAppearanceFields draft={draft} set={set} />
               </Fieldset>
+
+              <Fieldset
+                title="Variantes"
+                note="Outras artes do mesmo token, para trocar sem sair da cena."
+              >
+                <TokenVariants
+                  assetIds={draft.variantAssetIds}
+                  onChange={(assetIds) => set("variantAssetIds", assetIds)}
+                />
+              </Fieldset>
             </>
           ) : (
             <TokenSheetSection
@@ -228,6 +239,7 @@ function toDraft(item: TokenLibraryItem): TokenDraft {
     mirrorY: item.mirrorY,
     showLabel: item.showLabel,
     imageAssetId: item.imageAssetId,
+    variantAssetIds: item.variantAssetIds,
   };
 }
 
@@ -242,7 +254,9 @@ function sameDraft(a: TokenDraft, b: TokenDraft): boolean {
     a.mirrorX === b.mirrorX &&
     a.mirrorY === b.mirrorY &&
     a.showLabel === b.showLabel &&
-    a.imageAssetId === b.imageAssetId
+    a.imageAssetId === b.imageAssetId &&
+    a.variantAssetIds.length === b.variantAssetIds.length &&
+    a.variantAssetIds.every((id, index) => id === b.variantAssetIds[index])
   );
 }
 

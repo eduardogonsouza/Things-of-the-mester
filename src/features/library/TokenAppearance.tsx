@@ -23,7 +23,10 @@ export interface TokenDraft {
   mirrorY: boolean;
   showLabel: boolean;
   imageAssetId: string | null;
+  variantAssetIds: string[];
 }
+
+export const MAX_TOKEN_VARIANTS = 9;
 
 const FRAMES: Array<{ value: TokenDraft["frame"]; label: string }> = [
   { value: "circle", label: "Círculo" },
@@ -320,4 +323,99 @@ function RangeField({
 export function useTokenImageUrl(assetId: string | null): string | undefined {
   const urls = useSignedAssetUrls([assetId]);
   return assetId ? urls.get(assetId) : undefined;
+}
+
+export function TokenVariants({
+  assetIds,
+  onChange,
+}: {
+  assetIds: string[];
+  onChange: (assetIds: string[]) => void;
+}) {
+  const input = useRef<HTMLInputElement>(null);
+  const [busy, setBusy] = useState(false);
+  const urls = useSignedAssetUrls(assetIds);
+  const room = MAX_TOKEN_VARIANTS - assetIds.length;
+
+  async function handleFiles(files: File[]) {
+    if (room <= 0) return;
+    setBusy(true);
+    try {
+      const uploaded = await Promise.all(
+        files.slice(0, room).map((file) => uploadAsset(file, file.name)),
+      );
+      onChange([...assetIds, ...uploaded.map((asset) => asset.id)]);
+    } catch (error) {
+      toast.error(
+        error instanceof ApiError
+          ? error.message
+          : "Não foi possível enviar as variantes.",
+      );
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  return (
+    <div className="flex flex-col gap-3">
+      <div className="flex flex-wrap gap-2">
+        {assetIds.map((assetId, index) => {
+          const url = urls.get(assetId);
+          return (
+            <div
+              key={assetId}
+              className="group relative size-16 overflow-hidden rounded-md border border-line-soft bg-ink-950"
+            >
+              {url ? (
+                <img src={url} alt="" className="size-full object-contain" />
+              ) : null}
+              <span className="numeral absolute top-0.5 left-1 text-micro text-ink-400">
+                {index + 1}
+              </span>
+              <Button
+                type="button"
+                variant="ghost"
+                size="icon-xs"
+                className="absolute right-0.5 bottom-0.5 bg-ink-900/80 opacity-0 group-hover:opacity-100 focus-visible:opacity-100"
+                aria-label={`Remover variante ${index + 1}`}
+                onClick={() =>
+                  onChange(assetIds.filter((entry) => entry !== assetId))
+                }
+              >
+                <TrashIcon size={12} />
+              </Button>
+            </div>
+          );
+        })}
+
+        <input
+          ref={input}
+          type="file"
+          accept="image/png,image/jpeg,image/webp,image/gif"
+          multiple
+          hidden
+          onChange={(event) => {
+            const files = Array.from(event.target.files ?? []);
+            event.target.value = "";
+            if (files.length > 0) void handleFiles(files);
+          }}
+        />
+        <button
+          type="button"
+          disabled={busy || room <= 0}
+          onClick={() => input.current?.click()}
+          className="grid size-16 place-items-center rounded-md border border-dashed border-line-strong text-ink-500 transition-colors hover:border-tally-line hover:text-tally-400 disabled:opacity-40"
+          aria-label="Adicionar variantes"
+        >
+          <UploadIcon size={16} />
+        </button>
+      </div>
+
+      <p className="text-xs text-ink-500">
+        {room > 0
+          ? `Trocas rápidas da arte deste token durante a sessão. Você pode enviar mais ${room}.`
+          : "Limite de 9 variantes atingido."}
+      </p>
+    </div>
+  );
 }
