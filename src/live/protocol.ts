@@ -6,6 +6,7 @@ import type {
   FogStroke,
   GridSettings,
   ObjectEntity,
+  ObjectLibraryItem,
   Point,
   TabletopScene,
   TokenEntity,
@@ -41,6 +42,7 @@ export interface LiveScene {
   grid: GridSettings;
   tokens: TokenEntity[];
   objects: ObjectEntity[];
+  objectLibrary: ObjectLibraryItem[];
   fog: LiveFog;
   drawings: DrawStroke[];
   templates: AreaTemplate[];
@@ -77,6 +79,7 @@ export interface LiveObjectMoveMessage extends LiveMoveEnvelope {
 
 export interface LiveOverlayMessage extends LiveOverlays {
   type: "overlay";
+  sceneId: string;
 }
 
 export interface LiveCameraMessage {
@@ -197,7 +200,11 @@ export function readLiveMessage(value: unknown): LiveMessage | null {
     }
 
     case "overlay":
-      return { type: "overlay", ...readOverlays(value) };
+      return {
+        type: "overlay",
+        sceneId: isNonEmptyString(value.sceneId) ? value.sceneId : "",
+        ...readOverlays(value),
+      };
 
     case "camera": {
       const camera = readCamera(value.camera);

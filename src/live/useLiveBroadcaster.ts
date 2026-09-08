@@ -219,7 +219,11 @@ export function useLiveBroadcaster(
     if (!channelRef.current || overlayFrameRef.current !== null) return;
     overlayFrameRef.current = window.requestAnimationFrame(() => {
       overlayFrameRef.current = null;
-      channelRef.current?.post({ type: "overlay", ...overlaysRef.current });
+      channelRef.current?.post({
+        type: "overlay",
+        sceneId: documentRef.current.activeSceneId,
+        ...overlaysRef.current,
+      });
     });
   }, []);
 
@@ -268,7 +272,11 @@ export function useLiveBroadcaster(
         case "hello":
           lastSeenRef.current = Date.now();
           sendSnapshot();
-          channel.post({ type: "overlay", ...overlaysRef.current });
+          channel.post({
+            type: "overlay",
+            sceneId: documentRef.current.activeSceneId,
+            ...overlaysRef.current,
+          });
           return;
 
         case "presence":

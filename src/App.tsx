@@ -1925,10 +1925,19 @@ export function EditorApp({
       if (!source) return null;
 
       const imageDataUrl = await imageToDataUrl(snapshot.imageUrls.get(localId));
+      const variants = (
+        await Promise.all(
+          (snapshot.variantUrls.get(localId) ?? []).map(imageToDataUrl),
+        )
+      ).filter((dataUrl): dataUrl is string => dataUrl !== null);
+
       const item: TokenLibraryItem = {
         ...source,
         imageDataUrl,
-        variants: imageDataUrl ? [imageDataUrl] : [],
+        variants:
+          imageDataUrl && !variants.includes(imageDataUrl)
+            ? [imageDataUrl, ...variants]
+            : variants,
       };
 
       applyChange((document) =>

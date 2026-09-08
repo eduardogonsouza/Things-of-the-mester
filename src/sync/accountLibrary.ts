@@ -27,12 +27,14 @@ export interface AccountLibrarySnapshot {
   tokens: TokenLibraryItem[];
   objects: ObjectLibraryItem[];
   imageUrls: Map<string, string>;
+  variantUrls: Map<string, string[]>;
 }
 
 export const EMPTY_ACCOUNT_LIBRARY: AccountLibrarySnapshot = {
   tokens: [],
   objects: [],
   imageUrls: new Map(),
+  variantUrls: new Map(),
 };
 
 function toTokenItem(item: AccountTokenItem): TokenLibraryItem {
@@ -83,6 +85,7 @@ export async function loadAccountLibrary(): Promise<AccountLibrarySnapshot> {
 
   const assetIds = [
     ...tokenItems.map((item) => item.imageAssetId),
+    ...tokenItems.flatMap((item) => item.variantAssetIds),
     ...objectItems.map((item) => item.imageAssetId),
   ].filter((id): id is string => Boolean(id));
 
@@ -100,8 +103,16 @@ export async function loadAccountLibrary(): Promise<AccountLibrarySnapshot> {
     if (url) imageUrls.set(localId, url);
   };
 
+  const variantUrls = new Map<string, string[]>();
+
   for (const item of tokenItems) {
-    remember(localIdForAccountItem(item.id), item.imageAssetId);
+    const localId = localIdForAccountItem(item.id);
+    remember(localId, item.imageAssetId);
+
+    const urls = item.variantAssetIds
+      .map((assetId) => signed.get(assetId))
+      .filter((url): url is string => Boolean(url));
+    if (urls.length > 0) variantUrls.set(localId, urls);
   }
   for (const item of objectItems) {
     remember(localIdForAccountItem(item.id), item.imageAssetId);
@@ -115,6 +126,7 @@ export async function loadAccountLibrary(): Promise<AccountLibrarySnapshot> {
     }),
     objects: objectItems.map(toObjectItem),
     imageUrls,
+    variantUrls,
   };
 }
 

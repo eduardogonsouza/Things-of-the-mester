@@ -18,6 +18,8 @@ export function buildLiveScene(
   imageScope: string,
 ): LiveScene {
   const projected = projectSceneForPlayers(document);
+  const objects = projected.objects.filter((object) => object.visible);
+  const usedLibraryIds = new Set(objects.map((object) => object.libraryId));
   const scene: LiveScene = {
     title: projected.title,
     sceneId: projected.activeSceneId,
@@ -25,7 +27,10 @@ export function buildLiveScene(
     background: projected.background,
     grid: projected.grid,
     tokens: projected.tokens.filter((token) => token.visible),
-    objects: projected.objects.filter((object) => object.visible),
+    objects,
+    objectLibrary: document.objectLibrary.filter((item) =>
+      usedLibraryIds.has(item.id),
+    ),
     fog: projected.fog,
     drawings: projected.drawings,
     templates: projected.templates,
@@ -49,7 +54,7 @@ export async function liveSceneToDocument(
     updatedAt: new Date().toISOString(),
     playerSceneId: null,
     tokenLibrary: [],
-    objectLibrary: [],
+    objectLibrary: hydrated.objectLibrary ?? [],
     audioLibrary: [],
     initiative: { combatants: [], round: 1, currentTurnIndex: 0 },
     scenes: [
@@ -79,6 +84,7 @@ export interface LiveSceneSources {
   grid: unknown;
   tokens: unknown;
   objects: unknown;
+  objectLibrary: unknown;
   fog: unknown;
   drawings: unknown;
   templates: unknown;
@@ -97,6 +103,7 @@ export function readLiveSceneSources(
     grid: projected.grid,
     tokens: projected.tokens,
     objects: projected.objects,
+    objectLibrary: document.objectLibrary,
     fog: projected.fog,
     drawings: projected.drawings,
     templates: projected.templates,
@@ -117,6 +124,7 @@ export function liveSourcesMatch(
     left.grid === right.grid &&
     left.tokens === right.tokens &&
     left.objects === right.objects &&
+    left.objectLibrary === right.objectLibrary &&
     left.fog === right.fog &&
     left.drawings === right.drawings &&
     left.templates === right.templates &&

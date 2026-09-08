@@ -209,13 +209,22 @@ export function useLiveReceiver(
           setLive(true);
           return;
 
-        case "overlay":
+        case "overlay": {
+          const current = sceneRef.current;
+          if (
+            message.sceneId !== "" &&
+            current !== null &&
+            current.activeSceneId !== message.sceneId
+          ) {
+            return;
+          }
           setOverlays({
             measurement: message.measurement,
             fogStroke: message.fogStroke,
             drawStroke: message.drawStroke,
           });
           return;
+        }
 
         case "camera":
           setForcedCamera(message.camera);

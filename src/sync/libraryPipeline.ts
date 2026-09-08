@@ -8,6 +8,8 @@ import { ApiError } from "../api/client";
 import {
   createObjectItem,
   createTokenItem,
+  listObjectItems,
+  listTokenItems,
   updateObjectItem,
   updateTokenItem,
 } from "../api/library";
@@ -16,9 +18,7 @@ import { accountIdOf } from "./accountLibrary";
 
 const UUID_SALT = "mester-library-item";
 
-async function accountIdFor(localId: string): Promise<string> {
-  return accountIdOf(localId) ?? (await stableUuidFrom(localId));
-}
+const MAX_VARIANTS = 9;
 
 export async function stableUuidFrom(localId: string): Promise<string> {
   const source = new TextEncoder().encode(`${UUID_SALT}:${localId}`);
@@ -41,16 +41,21 @@ export async function stableUuidFrom(localId: string): Promise<string> {
 const clamp = (value: number, min: number, max: number) =>
   Math.min(Math.max(Number.isFinite(value) ? value : min, min), max);
 
-export function librarySignature(document: TabletopDocument): string {
-  const describe = (id: string, name: string, image: string | null) =>
-    `${id}:${name}:${image?.length ?? 0}`;
+function fingerprint(image: string | null): string {
+  if (!image) return "0";
+  return `${image.length}~${image.slice(-24)}`;
+}
 
+export function librarySignature(document: TabletopDocument): string {
   return [
-    ...document.tokenLibrary.map((item) =>
-      describe(item.id, item.name, item.imageDataUrl),
+    ...document.tokenLibrary.map(
+      (item) =>
+        `${item.id}:${item.name}:${fingerprint(item.imageDataUrl)}:${item.variants
+          .map(fingerprint)
+          .join(",")}`,
     ),
-    ...document.objectLibrary.map((item) =>
-      describe(item.id, item.name, item.imageDataUrl),
+    ...document.objectLibrary.map(
+      (item) => `${item.id}:${item.name}:${fingerprint(item.imageDataUrl)}`,
     ),
   ].join("|");
 }
@@ -87,18 +92,56 @@ async function upsert(
   }
 }
 
+function mergeVariants(local: string[], remote: string[]): string[] {
+  return [...new Set([...local, ...remote])].slice(0, MAX_VARIANTS);
+}
+
+async function readAccountLibrary(): Promise<{
+  tokens: Map<string, { imageAssetId: string | null; variantAssetIds: string[] }>;
+  objects: Map<string, { imageAssetId: string | null }>;
+}> {
+  const [tokens, objects] = await Promise.all([
+    listTokenItems().catch(() => []),
+    listObjectItems().catch(() => []),
+  ]);
+
+  return {
+    tokens: new Map(
+      tokens.map((item) => [
+        item.id,
+        {
+          imageAssetId: item.imageAssetId,
+          variantAssetIds: item.variantAssetIds ?? [],
+        },
+      ]),
+    ),
+    objects: new Map(
+      objects.map((item) => [item.id, { imageAssetId: item.imageAssetId }]),
+    ),
+  };
+}
+
 export async function pushLibraryToAccount(
   document: TabletopDocument,
 ): Promise<void> {
+  const account = await readAccountLibrary();
+
   for (const item of document.tokenLibrary) {
-    const id = await accountIdFor(item.id);
+    const upstreamId = accountIdOf(item.id);
+    const id = upstreamId ?? (await stableUuidFrom(item.id));
     const imageAssetId = await uploadImage(item.imageDataUrl);
 
-    const variantAssetIds: string[] = [];
-    for (const variant of item.variants.slice(0, 9)) {
+    const localVariantIds: string[] = [];
+    for (const variant of item.variants.slice(0, MAX_VARIANTS)) {
       const assetId = await uploadImage(variant);
-      if (assetId) variantAssetIds.push(assetId);
+      if (assetId) localVariantIds.push(assetId);
     }
+
+    const stored = account.tokens.get(id);
+    const variantAssetIds = mergeVariants(
+      localVariantIds,
+      stored?.variantAssetIds ?? [],
+    );
 
     const payload = {
       name: item.name.slice(0, 160),
@@ -110,7 +153,7 @@ export async function pushLibraryToAccount(
       mirrorX: item.mirrorX,
       mirrorY: item.mirrorY,
       showLabel: item.showLabel,
-      imageAssetId,
+      imageAssetId: imageAssetId ?? stored?.imageAssetId ?? null,
       variantAssetIds,
     };
 
@@ -121,7 +164,8 @@ export async function pushLibraryToAccount(
   }
 
   for (const item of document.objectLibrary) {
-    const id = await accountIdFor(item.id);
+    const upstreamId = accountIdOf(item.id);
+    const id = upstreamId ?? (await stableUuidFrom(item.id));
     const imageAssetId = await uploadImage(item.imageDataUrl);
 
     const payload = {
@@ -130,7 +174,8 @@ export async function pushLibraryToAccount(
       defaultHeight: clamp(item.defaultHeight, 12, 1600),
       defaultLayer: item.defaultLayer,
       lockAspectRatio: item.lockAspectRatio,
-      imageAssetId,
+      imageAssetId:
+        imageAssetId ?? account.objects.get(id)?.imageAssetId ?? null,
     };
 
     await upsert(
