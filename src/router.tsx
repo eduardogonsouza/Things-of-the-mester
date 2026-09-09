@@ -1,9 +1,9 @@
 import { lazy, Suspense, type ReactNode } from "react";
 import { Navigate, Route, Routes } from "react-router-dom";
-import { RedirectIfAuthenticated, RequireAuth } from "./auth/SessionGuard";
-import { LoadingState } from "./pages/AppShell";
-import { AppShell } from "./features/shell/AppShell";
-import { LoginPage } from "./pages/LoginPage";
+import { RedirectIfAuthenticated, RequireAuth } from "@/components/SessionGuard";
+import { LoadingState } from "@/components/PageShell";
+import { AppShell } from "@/components/AppShell";
+import { LoginPage } from "@/pages/login";
 
 function lazyPage<Key extends string>(
   load: () => Promise<Record<Key, React.ComponentType>>,
@@ -13,53 +13,53 @@ function lazyPage<Key extends string>(
 }
 
 const CampaignsPage = lazyPage(
-  () => import("./features/campaigns/CampaignsPage"),
+  () => import("@/pages/campaigns"),
   "CampaignsPage",
 );
 const CampaignPage = lazyPage(
-  () => import("./features/campaigns/CampaignPage"),
+  () => import("@/pages/campaign"),
   "CampaignPage",
 );
-const LibraryPage = lazyPage(() => import("./features/library/LibraryPage"), "LibraryPage");
+const LibraryPage = lazyPage(() => import("@/pages/library"), "LibraryPage");
 const LibraryItemPage = lazyPage(
-  () => import("./features/library/LibraryItemPage"),
+  () => import("@/pages/library-item"),
   "LibraryItemPage",
 );
 const EmailSignupPage = lazyPage(
-  () => import("./pages/EmailSignupPage"),
+  () => import("@/pages/email-signup"),
   "EmailSignupPage",
 );
 const AuthCallbackPage = lazyPage(
-  () => import("./pages/AuthCallbackPage"),
+  () => import("@/pages/auth-callback"),
   "AuthCallbackPage",
 );
 const PasswordResetPage = lazyPage(
-  () => import("./pages/PasswordResetPage"),
+  () => import("@/pages/password-reset"),
   "PasswordResetPage",
 );
 const PasswordUpdatePage = lazyPage(
-  () => import("./pages/PasswordUpdatePage"),
+  () => import("@/pages/password-update"),
   "PasswordUpdatePage",
 );
 const CreaturePage = lazyPage(
-  () => import("./features/bestiary/CreaturePage"),
+  () => import("@/pages/creature"),
   "CreaturePage",
 );
-const TrashPage = lazyPage(() => import("./features/campaigns/TrashPage"), "TrashPage");
-const PrepPage = lazyPage(() => import("./features/tabletops/PrepPage"), "PrepPage");
+const TrashPage = lazyPage(() => import("@/pages/trash"), "TrashPage");
+const PrepPage = lazyPage(() => import("@/pages/prep"), "PrepPage");
 const SettingsPage = lazyPage(
-  () => import("./features/account/SettingsPage"),
+  () => import("@/pages/settings"),
   "SettingsPage",
 );
-const NotFoundPage = lazyPage(() => import("./pages/NotFoundPage"), "NotFoundPage");
+const NotFoundPage = lazyPage(() => import("@/pages/not-found"), "NotFoundPage");
 
 const GuestTabletopPage = lazy(() =>
-  import("./pages/TabletopRoutes").then((module) => ({
+  import("@/pages/tabletop").then((module) => ({
     default: module.GuestTabletopPage,
   })),
 );
 const RemoteTabletopPage = lazy(() =>
-  import("./pages/TabletopRoutes").then((module) => ({
+  import("@/pages/tabletop").then((module) => ({
     default: module.RemoteTabletopPage,
   })),
 );

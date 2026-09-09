@@ -1,5 +1,5 @@
-import { apiFetch } from "./client";
-import type { Tabletop, TabletopPrep } from "./types";
+import { apiFetch } from "@/api/client";
+import type { Tabletop, TabletopPrep } from "@/types/api";
 
 export async function listTabletops(campaignId: string): Promise<Tabletop[]> {
   const response = await apiFetch<{ tabletops: Tabletop[] }>(

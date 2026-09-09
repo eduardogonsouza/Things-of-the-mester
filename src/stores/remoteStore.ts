@@ -2,13 +2,13 @@ import {
   normalizeTabletopDocument,
   type TabletopDocument,
   type TabletopScene,
-} from "../model";
+} from "@/helpers/model";
 import {
   assembleStoredDocument,
   createStoredDocumentHeader,
   type StoredDocumentHeader,
   type StoredDocumentLibraries,
-} from "./storage";
+} from "@/stores/storage";
 import {
   IMAGE_BLOB_STORE,
   openDatabase,
@@ -18,7 +18,7 @@ import {
   REMOTE_TABLETOP_STORE,
   requestResult,
   transactionCompletion,
-} from "./database";
+} from "@/stores/database";
 import {
   collectPlaceholderIds,
   dehydrateImages,
@@ -30,12 +30,12 @@ import {
   pruneImageBlobScopeOnce,
   putImageBlobs,
   type StoredImageBlob,
-} from "./imageBlobStore";
+} from "@/stores/imageBlobStore";
 import {
   emptyTabletopChangeSet,
   mergeTabletopChangeSets,
   type TabletopChangeSet,
-} from "./persistenceChange";
+} from "@/stores/persistenceChange";
 
 export interface RemoteTabletopCache {
   id: string;

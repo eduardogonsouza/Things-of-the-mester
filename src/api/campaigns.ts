@@ -1,5 +1,5 @@
-import { apiFetch } from "./client";
-import type { Campaign } from "./types";
+import { apiFetch } from "@/api/client";
+import type { Campaign } from "@/types/api";
 
 export async function listCampaigns(trash = false): Promise<Campaign[]> {
   const response = await apiFetch<{ campaigns: Campaign[] }>(

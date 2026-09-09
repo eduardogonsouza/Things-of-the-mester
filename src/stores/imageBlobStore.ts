@@ -1,11 +1,11 @@
-import { ByteLruCache } from "../assets/byteLruCache";
-import { IMAGE_PAYLOAD_BUDGET_BYTES } from "../assets/memoryBudget";
+import { ByteLruCache } from "@/helpers/assets/byteLruCache";
+import { IMAGE_PAYLOAD_BUDGET_BYTES } from "@/helpers/assets/memoryBudget";
 import {
   IMAGE_BLOB_STORE,
   openDatabase,
   requestResult,
   transactionCompletion,
-} from "./database";
+} from "@/stores/database";
 
 const STORED_IMAGE_PREFIX = "stored-image://";
 const MIN_EXTERNALIZED_LENGTH = 2_048;

@@ -1,5 +1,5 @@
-import { apiFetch } from "./client";
-import type { ObjectLibraryItem, TokenLibraryItem } from "./types";
+import { apiFetch } from "@/api/client";
+import type { ObjectLibraryItem, TokenLibraryItem } from "@/types/api";
 
 export async function listTokenItems(): Promise<TokenLibraryItem[]> {
   const response = await apiFetch<{ items: TokenLibraryItem[] }>(

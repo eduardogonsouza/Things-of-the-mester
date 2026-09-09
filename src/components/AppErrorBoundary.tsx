@@ -1,9 +1,10 @@
 import { Component, type ErrorInfo, type ReactNode } from "react";
-import { Button } from "@/components/ui/button";
-import { exportDocument } from "../assets/files";
-import { getRecoveryDocument } from "../stores/recovery";
-import { loadDocument } from "../stores/storage";
-import { DownloadIcon, LogoMark, RefreshIcon } from "./Icons";
+import { Button } from "@/components/Button";
+import { exportDocument } from "@/helpers/assets/files";
+import { getRecoveryDocument } from "@/stores/recovery";
+import { loadDocument } from "@/stores/storage";
+import { LuDownload, LuRefreshCw } from "react-icons/lu";
+import { LogoMark } from "@/components/LogoMark";
 
 interface AppErrorBoundaryProps {
   children: ReactNode;
@@ -81,7 +82,7 @@ export class AppErrorBoundary extends Component<
               variant="tally"
               onClick={() => void this.downloadRecoveryCopy()}
             >
-              <DownloadIcon size={15} />
+              <LuDownload size={15} />
               Baixar cópia da mesa
             </Button>
             <Button
@@ -89,7 +90,7 @@ export class AppErrorBoundary extends Component<
               variant="outline"
               onClick={() => window.location.reload()}
             >
-              <RefreshIcon size={15} />
+              <LuRefreshCw size={15} />
               Recarregar aplicativo
             </Button>
           </div>

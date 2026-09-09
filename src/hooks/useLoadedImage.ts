@@ -1,18 +1,18 @@
 import { useEffect, useState } from "react";
 
-import { ByteLruCache } from "../assets/byteLruCache";
-import { DECODED_IMAGE_BUDGET_BYTES } from "../assets/memoryBudget";
+import { ByteLruCache } from "@/helpers/assets/byteLruCache";
+import { DECODED_IMAGE_BUDGET_BYTES } from "@/helpers/assets/memoryBudget";
 import {
   DEFAULT_RENDER_MAX_EDGE,
   IMAGE_DERIVATIVE_EDGES,
   validateImageDimensions,
-} from "../assets/imagePipeline";
+} from "@/helpers/assets/imagePipeline";
 import {
   getLocalImageAssetBlob,
   isLocalAssetUri,
   localAssetMimeTypeFromUri,
-} from "../assets/localAssetRegistry";
-import { useDocumentVisible } from "../assets/useDocumentVisible";
+} from "@/helpers/assets/localAssetRegistry";
+import { useDocumentVisible } from "@/hooks/useDocumentVisible";
 
 export const STATIC_IMAGE_CACHE_BUDGET_BYTES = DECODED_IMAGE_BUDGET_BYTES;
 

@@ -1,5 +1,5 @@
-import { apiFetch } from "./client";
-import type { Creature } from "./types";
+import { apiFetch } from "@/api/client";
+import type { Creature } from "@/types/api";
 
 export async function listCreatures(): Promise<Creature[]> {
   const response = await apiFetch<{ creatures: Creature[] }>("/bestiary");

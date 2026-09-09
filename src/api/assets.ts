@@ -1,14 +1,14 @@
-import { apiFetch } from "./client";
-import type { Asset } from "./types";
+import { apiFetch } from "@/api/client";
+import type { Asset } from "@/types/api";
 import {
   findRemoteAssetId,
   forgetRemoteAssetId,
   rememberRemoteAssetId,
   resolveRegisteredOriginalBlob,
   sha256Blob,
-} from "../assets/localAssetRegistry";
-import { inspectImageBlob } from "../assets/imagePipeline";
-import { validateImageFile } from "../assets/files";
+} from "@/helpers/assets/localAssetRegistry";
+import { inspectImageBlob } from "@/helpers/assets/imagePipeline";
+import { validateImageFile } from "@/helpers/assets/files";
 
 export async function uploadAsset(
   file: Blob,

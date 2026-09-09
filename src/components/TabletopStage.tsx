@@ -41,12 +41,12 @@ import {
   type TabletopDocument,
   type TokenEntity,
   type Tool,
-} from "../model";
-import { RPG_CONDITIONS, type ConditionDef } from "./ConditionBadges";
-import { isGifImageSource } from "../assets/files";
-import { useLoadedImage } from "../hooks/useLoadedImage";
-import { useRenderableImage } from "../hooks/useRenderableImage";
-import type { LiveMeasurement } from "../live/protocol";
+} from "@/helpers/model";
+import { RPG_CONDITIONS, type ConditionDef } from "@/components/ConditionBadges";
+import { isGifImageSource } from "@/helpers/assets/files";
+import { useLoadedImage } from "@/hooks/useLoadedImage";
+import { useRenderableImage } from "@/hooks/useRenderableImage";
+import type { LiveMeasurement } from "@/stores/live/protocol";
 function queryFlag(name: string, fallback: boolean): boolean {
   if (typeof window === "undefined") {
     return fallback;

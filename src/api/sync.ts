@@ -1,5 +1,5 @@
-import { apiFetch } from "./client";
-import type { Tabletop, TabletopSnapshot } from "./types";
+import { apiFetch } from "@/api/client";
+import type { Tabletop, TabletopSnapshot } from "@/types/api";
 
 export function getSnapshot(tabletopId: string): Promise<TabletopSnapshot> {
   return apiFetch<TabletopSnapshot>(`/tabletops/${tabletopId}/snapshot`);

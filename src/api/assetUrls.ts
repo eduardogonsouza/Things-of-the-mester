@@ -1,6 +1,6 @@
 import { useQueries } from "@tanstack/react-query";
-import { signAssets } from "./assets";
-import { queryKeys } from "./queryKeys";
+import { signAssets } from "@/api/assets";
+import { queryKeys } from "@/api/queryKeys";
 
 const SIGN_CHUNK = 500;
 const FLUSH_WINDOW_MS = 50;

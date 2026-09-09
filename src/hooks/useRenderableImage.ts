@@ -6,15 +6,15 @@ import {
   type DecodedGifPayload,
   type GifDecodeWorkerRequest,
   type GifDecodeWorkerResponse,
-} from "../assets/gifDecoder";
+} from "@/helpers/assets/gifDecoder";
 import {
   getLocalImageAssetOriginalBlob,
   isLocalAssetUri,
-} from "../assets/localAssetRegistry";
-import { GIF_FRAME_BUDGET_BYTES } from "../assets/memoryBudget";
-import { useDocumentVisible } from "../assets/useDocumentVisible";
-import { isGifImageSource } from "../assets/files";
-import { useLoadedImage } from "./useLoadedImage";
+} from "@/helpers/assets/localAssetRegistry";
+import { GIF_FRAME_BUDGET_BYTES } from "@/helpers/assets/memoryBudget";
+import { useDocumentVisible } from "@/hooks/useDocumentVisible";
+import { isGifImageSource } from "@/helpers/assets/files";
+import { useLoadedImage } from "@/hooks/useLoadedImage";
 
 type RenderableImage = HTMLImageElement | HTMLCanvasElement;
 
@@ -236,7 +236,7 @@ async function decodeGifOffMainThread(
   let workerReportedDecodeFailure = false;
   try {
     const worker = new Worker(
-      new URL("../assets/gifDecode.worker.ts", import.meta.url),
+      new URL("../helpers/assets/gifDecode.worker.ts", import.meta.url),
       { type: "module", name: "tabletop-gif-decoder" },
     );
     let rejectPending: ((error: Error) => void) | null = null;

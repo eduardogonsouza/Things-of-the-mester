@@ -1,5 +1,5 @@
-import { apiFetch } from "./client";
-import type { Profile } from "./types";
+import { apiFetch } from "@/api/client";
+import type { Profile } from "@/types/api";
 
 export function getProfile(): Promise<Profile> {
   return apiFetch<Profile>("/profile");

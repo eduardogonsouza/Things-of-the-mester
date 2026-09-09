@@ -6,7 +6,7 @@ import {
   type TabletopDocument,
   type TabletopScene,
   type TokenLibraryItem,
-} from "../model";
+} from "@/helpers/model";
 import {
   IMAGE_BLOB_STORE,
   LOCAL_ACTIVE_KEY,
@@ -17,7 +17,7 @@ import {
   openDatabase,
   requestResult,
   transactionCompletion,
-} from "./database";
+} from "@/stores/database";
 import {
   collectPlaceholderIds,
   dehydrateImages,
@@ -28,8 +28,8 @@ import {
   pruneImageBlobScopeOnce,
   putImageBlobs,
   type StoredImageBlob,
-} from "./imageBlobStore";
-import type { TabletopChangeSet } from "./persistenceChange";
+} from "@/stores/imageBlobStore";
+import type { TabletopChangeSet } from "@/stores/persistenceChange";
 
 const LOCAL_STORAGE_KEY = "things-of-the-mester:tabletop:v1";
 const LOCAL_IMAGE_SCOPE = "local";

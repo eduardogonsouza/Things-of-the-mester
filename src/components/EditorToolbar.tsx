@@ -1,5 +1,5 @@
 import React from "react";
-import { Button } from "@/components/ui/button";
+import { Button } from "@/components/Button";
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -8,36 +8,14 @@ import {
   DropdownMenuLabel,
   DropdownMenuSeparator,
   DropdownMenuTrigger,
-} from "@/components/ui/dropdown-menu";
+} from "@/components/DropdownMenu";
 import {
   Tooltip,
   TooltipContent,
   TooltipTrigger,
-} from "@/components/ui/tooltip";
-import type { Tool } from "../model";
-import {
-  BrushIcon,
-  CursorIcon,
-  DiceIcon,
-  EraserIcon,
-  EyeIcon,
-  GridIcon,
-  HandIcon,
-  ImageIcon,
-  LayersIcon,
-  LibraryIcon,
-  MeasureAreaIcon,
-  MeasureIcon,
-  MoreIcon,
-  MusicIcon,
-  ObjectIcon,
-  PenIcon,
-  DoorIcon,
-  SwordsIcon,
-  TemplateIcon,
-  TokenIcon,
-  TvIcon,
-} from "./Icons";
+} from "@/components/Tooltip";
+import type { Tool } from "@/helpers/model";
+import { LuBox, LuBrush, LuCircleUserRound, LuCrosshair, LuDice5, LuDoorClosed, LuEllipsis, LuEraser, LuEye, LuGrid3X3, LuHand, LuImage, LuLayers, LuLibrary, LuMousePointer2, LuMusic, LuPen, LuPentagon, LuRuler, LuSwords, LuTv } from "react-icons/lu";
 
 export type PanelType =
   | "library"
@@ -149,14 +127,14 @@ export function EditorToolbar({
     >
       <div className="toolbar-section" aria-label="Ferramentas">
         <ToolbarButton
-          icon={<CursorIcon size={20} />}
+          icon={<LuMousePointer2 size={20} />}
           label="Selecionar"
           shortcut="V"
           isActive={isSelectActive}
           onClick={() => onSelectTool("select")}
         />
         <ToolbarButton
-          icon={<HandIcon size={20} />}
+          icon={<LuHand size={20} />}
           label="Mover Visão"
           shortcut="H / Espaço"
           isActive={isPanActive}
@@ -166,14 +144,14 @@ export function EditorToolbar({
         <div className="toolbar-subdivider" />
 
         <ToolbarButton
-          icon={<TokenIcon size={20} />}
+          icon={<LuCircleUserRound size={20} />}
           label="Criar Token"
           shortcut="T"
           isActive={tool === "token"}
           onClick={() => onSelectTool("token")}
         />
         <ToolbarButton
-          icon={<ObjectIcon size={20} />}
+          icon={<LuBox size={20} />}
           label="Criar Objeto"
           shortcut="O"
           isActive={tool === "object"}
@@ -183,21 +161,21 @@ export function EditorToolbar({
         <div className="toolbar-subdivider" />
 
         <ToolbarButton
-          icon={<BrushIcon size={20} />}
+          icon={<LuBrush size={20} />}
           label="Ocultar Névoa"
           shortcut="F"
           isActive={tool === "fog-hide"}
           onClick={() => onSelectTool("fog-hide")}
         />
         <ToolbarButton
-          icon={<EraserIcon size={20} />}
+          icon={<LuEraser size={20} />}
           label="Revelar Névoa"
           shortcut="R"
           isActive={tool === "fog-reveal"}
           onClick={() => onSelectTool("fog-reveal")}
         />
         <ToolbarButton
-          icon={<DoorIcon size={20} />}
+          icon={<LuDoorClosed size={20} />}
           label="Portas e passagens"
           shortcut="J"
           isActive={tool === "door"}
@@ -207,14 +185,14 @@ export function EditorToolbar({
         <div className="toolbar-subdivider" />
 
         <ToolbarButton
-          icon={<PenIcon size={20} />}
+          icon={<LuPen size={20} />}
           label="Caneta"
           shortcut="P"
           isActive={tool === "draw"}
           onClick={() => onSelectTool("draw")}
         />
         <ToolbarButton
-          icon={<TemplateIcon size={20} />}
+          icon={<LuCrosshair size={20} />}
           label="Gabaritos de área"
           shortcut="E"
           isActive={tool === "template"}
@@ -242,11 +220,11 @@ export function EditorToolbar({
                 }
               >
                 {tool === "measure" ? (
-                  <MeasureIcon size={20} />
+                  <LuRuler size={20} />
                 ) : tool === "measure-area" ? (
-                  <MeasureAreaIcon size={20} />
+                  <LuPentagon size={20} />
                 ) : (
-                  <MoreIcon size={20} />
+                  <LuEllipsis size={20} />
                 )}
               </DropdownMenuTrigger>
             }
@@ -267,14 +245,14 @@ export function EditorToolbar({
               Medição
             </DropdownMenuLabel>
             <MoreMenuItem
-              icon={<MeasureIcon size={18} />}
+              icon={<LuRuler size={18} />}
               label="Régua de distância"
               shortcut="M"
               isActive={tool === "measure"}
               onClick={() => onSelectTool("measure")}
             />
             <MoreMenuItem
-              icon={<MeasureAreaIcon size={18} />}
+              icon={<LuPentagon size={18} />}
               label="Medir área de efeito"
               shortcut="A"
               isActive={tool === "measure-area"}
@@ -289,43 +267,43 @@ export function EditorToolbar({
               Painéis do mestre
             </DropdownMenuLabel>
             <MoreMenuItem
-              icon={<LibraryIcon size={18} />}
+              icon={<LuLibrary size={18} />}
               label="Biblioteca de tokens"
               isActive={panel === "library"}
               onClick={() => togglePanel("library")}
             />
             <MoreMenuItem
-              icon={<ImageIcon size={18} />}
+              icon={<LuImage size={18} />}
               label="Biblioteca de objetos"
               isActive={panel === "object-library"}
               onClick={() => togglePanel("object-library")}
             />
             <MoreMenuItem
-              icon={<GridIcon size={18} />}
+              icon={<LuGrid3X3 size={18} />}
               label="Fundo e grade"
               isActive={panel === "background"}
               onClick={() => togglePanel("background")}
             />
             <MoreMenuItem
-              icon={<LayersIcon size={18} />}
+              icon={<LuLayers size={18} />}
               label="Camadas"
               isActive={panel === "layers"}
               onClick={() => togglePanel("layers")}
             />
             <MoreMenuItem
-              icon={<DiceIcon size={18} />}
+              icon={<LuDice5 size={18} />}
               label="Dados poliédricos"
               isActive={panel === "dice"}
               onClick={() => togglePanel("dice")}
             />
             <MoreMenuItem
-              icon={<SwordsIcon size={18} />}
+              icon={<LuSwords size={18} />}
               label="Ordem de combate"
               isActive={panel === "initiative"}
               onClick={() => togglePanel("initiative")}
             />
             <MoreMenuItem
-              icon={<MusicIcon size={18} />}
+              icon={<LuMusic size={18} />}
               label="Trilha e efeitos sonoros"
               shortcut="S"
               isActive={panel === "audio"}
@@ -340,13 +318,13 @@ export function EditorToolbar({
               Tela dos jogadores
             </DropdownMenuLabel>
             <MoreMenuItem
-              icon={<TvIcon size={18} />}
+              icon={<LuTv size={18} />}
               label="Monitor embutido"
               isActive={playerMonitorOpen}
               onClick={onTogglePlayerMonitor}
             />
             <MoreMenuItem
-              icon={<EyeIcon size={18} />}
+              icon={<LuEye size={18} />}
               label="Abrir em nova janela"
               onClick={onOpenPlayerView}
             />
