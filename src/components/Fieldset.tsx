@@ -19,8 +19,10 @@ export function Fieldset({
   children,
 }: FieldsetProps) {
   const shell = cn(
-    "flex flex-col gap-4 rounded-lg border bg-ink-900 p-5",
-    tone === "danger" ? "border-alarm-500/40" : "border-line-soft",
+    "flex flex-col gap-4 rounded-xl bg-ink-900 p-5",
+    tone === "danger"
+      ? "shadow-[inset_0_0_0_1px_rgba(226,72,61,0.4)]"
+      : "shadow-[inset_0_0_0_1px_rgba(255,255,255,0.06),0_1px_2px_0_rgba(0,0,0,0.4)]",
     className,
   );
 
@@ -30,7 +32,7 @@ export function Fieldset({
         <h2
           className={cn(
             "eyebrow",
-            tone === "danger" ? "text-alarm-400" : "text-tally-400",
+            tone === "danger" ? "text-alarm-400" : "text-ink-400",
           )}
         >
           {title}

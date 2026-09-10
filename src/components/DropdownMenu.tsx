@@ -35,7 +35,7 @@ export function DropdownMenuContent({
         <MenuPrimitive.Popup
           data-slot="dropdown-menu-content"
           className={cn(
-            "z-50 max-h-(--available-height) min-w-48 origin-(--transform-origin) overflow-x-hidden overflow-y-auto rounded-xl bg-ink-850 p-1.5 text-ink-200 shadow-[inset_0_0_0_1px_rgba(255,255,255,0.09),0_24px_56px_-18px_rgba(0,0,0,0.95)] duration-100 outline-none data-open:animate-in data-open:fade-in-0 data-open:zoom-in-95 data-closed:animate-out data-closed:fade-out-0 data-closed:zoom-out-95",
+            "grain-surface z-50 max-h-(--available-height) min-w-48 origin-(--transform-origin) overflow-x-hidden overflow-y-auto rounded-lg bg-ink-850 p-1.5 text-ink-200 shadow-[inset_0_0_0_1px_rgba(255,255,255,0.09),0_24px_56px_-18px_rgba(0,0,0,0.95)] duration-100 outline-none data-open:animate-in data-open:fade-in-0 data-open:zoom-in-95 data-closed:animate-out data-closed:fade-out-0 data-closed:zoom-out-95",
             className,
           )}
           {...props}
@@ -59,7 +59,7 @@ export function DropdownMenuLabel({
       data-slot="dropdown-menu-label"
       data-inset={inset}
       className={cn(
-        "px-2 pt-1.5 pb-1 text-xs font-medium text-ink-500 data-inset:pl-8",
+        "px-2 pt-1.5 pb-1 text-xs font-medium text-ink-400 data-inset:pl-8",
         className,
       )}
       {...props}
@@ -82,7 +82,7 @@ export function DropdownMenuItem({
       data-inset={inset}
       data-variant={variant}
       className={cn(
-        "relative flex cursor-default items-center gap-2.5 rounded-lg px-2.5 py-2 text-sm text-ink-200 outline-hidden transition-colors duration-100 select-none data-inset:pl-8 data-disabled:pointer-events-none data-disabled:opacity-40 data-highlighted:bg-white/[0.08] data-highlighted:text-paper [&_svg]:pointer-events-none [&_svg]:shrink-0 [&_svg:not([class*='size-'])]:size-4",
+        "relative flex cursor-default items-center gap-2.5 rounded-md px-2.5 py-2 text-sm text-ink-200 outline-hidden transition-colors duration-100 select-none data-inset:pl-8 data-disabled:pointer-events-none data-disabled:opacity-40 data-highlighted:bg-white/[0.08] data-highlighted:text-paper [&_svg]:pointer-events-none [&_svg]:shrink-0 [&_svg:not([class*='size-'])]:size-4",
         variant === "destructive"
           ? "text-alarm-400 data-highlighted:bg-alarm-500/15 data-highlighted:text-alarm-400"
           : null,

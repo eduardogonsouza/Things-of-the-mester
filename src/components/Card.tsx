@@ -9,7 +9,7 @@ export function Card({ className, size = "default", ...props }: CardProps) {
       data-slot="card"
       data-size={size}
       className={cn(
-        "group/card flex flex-col overflow-hidden rounded-xl bg-ink-900 text-sm text-ink-300 shadow-[inset_0_0_0_1px_rgba(255,255,255,0.06),0_1px_2px_0_rgba(0,0,0,0.4)] transition-shadow duration-200 hover:shadow-[inset_0_0_0_1px_rgba(255,255,255,0.1),0_8px_28px_-12px_rgba(0,0,0,0.9)]",
+        "group/card flex flex-col overflow-hidden rounded-xl bg-ink-900 text-sm text-ink-300 shadow-[inset_0_1px_0_0_rgba(255,255,255,0.08),inset_0_0_0_1px_rgba(255,255,255,0.06),0_1px_0_0_rgba(0,0,0,0.55),0_3px_10px_-6px_rgba(0,0,0,0.9)] transition-[box-shadow,transform] duration-200 ease-cine hover:-translate-y-px hover:shadow-[inset_0_1px_0_0_rgba(255,255,255,0.12),inset_0_0_0_1px_rgba(255,255,255,0.1),0_2px_0_0_rgba(0,0,0,0.6),0_14px_32px_-14px_rgba(0,0,0,0.95)]",
         size === "sm" ? "gap-3 py-4" : "gap-4 py-5",
         className,
       )}
@@ -48,7 +48,7 @@ export function CardDescription({ className, ...props }: ComponentProps<"div">) 
   return (
     <div
       data-slot="card-description"
-      className={cn("text-xs text-ink-500", className)}
+      className={cn("text-xs text-ink-400", className)}
       {...props}
     />
   );

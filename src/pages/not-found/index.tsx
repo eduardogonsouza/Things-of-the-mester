@@ -7,7 +7,7 @@ export function NotFoundPage() {
     <main className="grain flex min-h-dvh flex-col items-center justify-center gap-6 bg-ink-950 px-6 text-center">
       <LogoMark size={34} className="text-paper" />
       <div className="flex flex-col gap-3">
-        <p className="numeral text-4xl text-tally-500">404</p>
+        <p className="numeral text-4xl text-ink-500">404</p>
         <h1 className="font-cond text-2xl font-bold tracking-[0.02em] text-paper uppercase">
           Esta página não existe
         </h1>

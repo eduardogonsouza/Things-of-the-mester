@@ -91,7 +91,7 @@ export function AppShell() {
           className="flex items-center gap-1 md:flex-col md:items-stretch md:gap-0.5"
         >
           {compact ? null : (
-            <p className="eyebrow mb-2 hidden px-3 text-ink-500 md:block">Sua mesa</p>
+            <p className="eyebrow mb-2 hidden px-3 text-ink-400 md:block">Sua mesa</p>
           )}
           {navigation.map(({ to, label, icon: Icon }) => (
             <NavLink
@@ -109,7 +109,7 @@ export function AppShell() {
 
         <div className="ml-auto flex items-center gap-1 md:mt-auto md:ml-0 md:flex-col md:items-stretch md:gap-0.5">
           {compact ? null : (
-            <p className="eyebrow mb-2 hidden px-3 text-ink-500 md:block">Sistema</p>
+            <p className="eyebrow mb-2 hidden px-3 text-ink-400 md:block">Sistema</p>
           )}
           {systemNavigation.map(({ to, label, icon: Icon }) => (
             <NavLink
@@ -181,7 +181,7 @@ export function AppShell() {
             aria-label={compact ? "Expandir menu" : "Recolher menu"}
             aria-expanded={!compact}
             onClick={() => update({ railCollapsed: !compact })}
-            className="mt-1 hidden h-7 items-center justify-center rounded-md text-ink-500 transition-colors hover:bg-ink-850 hover:text-paper md:flex"
+            className="mt-1 hidden h-7 items-center justify-center rounded-md text-ink-400 transition-colors hover:bg-ink-850 hover:text-paper md:flex"
           >
             <LuChevronRight
               size={15}

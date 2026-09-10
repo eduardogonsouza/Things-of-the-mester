@@ -16,7 +16,7 @@ export function ScrollArea({
       <div
         ref={viewportRef}
         data-slot="scroll-area-viewport"
-        className="size-full overflow-auto rounded-[inherit] outline-none focus-visible:outline focus-visible:outline-1 focus-visible:-outline-offset-1 focus-visible:outline-tally-500"
+        className="size-full overflow-auto rounded-[inherit] outline-none focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-tally-500"
       >
         {children}
       </div>

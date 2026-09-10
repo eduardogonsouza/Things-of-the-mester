@@ -177,7 +177,7 @@ export function CreatureSheetEditor({
   }
 
   const status = (
-    <span className="eyebrow text-ink-500">
+    <span className="eyebrow text-ink-400">
       {update.isPending ? "Salvando…" : "Salvo automaticamente"}
     </span>
   );

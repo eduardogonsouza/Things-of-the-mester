@@ -38,7 +38,7 @@ export function TooltipContent({
         <TooltipPrimitive.Popup
           data-slot="tooltip-content"
           className={cn(
-            "z-50 inline-flex w-fit max-w-xs origin-(--transform-origin) items-center gap-1.5 rounded-lg bg-ink-750 px-2.5 py-1.5 text-xs font-medium text-paper shadow-[inset_0_0_0_1px_rgba(255,255,255,0.09),0_12px_32px_-10px_rgba(0,0,0,0.9)] duration-100 data-open:animate-in data-open:fade-in-0 data-open:zoom-in-95 data-closed:animate-out data-closed:fade-out-0 data-closed:zoom-out-95",
+            "grain-surface z-50 inline-flex w-fit max-w-xs origin-(--transform-origin) items-center gap-1.5 rounded-md bg-ink-750 px-2.5 py-1.5 text-xs font-medium text-paper shadow-[inset_0_0_0_1px_rgba(255,255,255,0.09),0_12px_32px_-10px_rgba(0,0,0,0.9)] duration-100 data-open:animate-in data-open:fade-in-0 data-open:zoom-in-95 data-closed:animate-out data-closed:fade-out-0 data-closed:zoom-out-95",
             className,
           )}
           {...props}

@@ -32,11 +32,10 @@ export function CampaignCard({
   return (
     <article
       className={`group relative flex min-h-44 flex-col gap-3 rounded-lg border border-line-soft bg-ink-900 p-5 transition-colors hover:border-line-strong ${
-        readyCount > 0 ? "tally-bar before:rounded-l-lg" : ""
+        readyCount > 0 ? "shadow-[inset_0_0_0_1px_rgba(255,255,255,0.12)]" : ""
       }`}
     >
       <div className="flex items-start justify-between gap-2">
-        <span className="eyebrow text-ink-500">Campanha</span>
         <DropdownMenu>
           <DropdownMenuTrigger
             render={
@@ -71,7 +70,7 @@ export function CampaignCard({
       <h2 className="font-cond text-xl leading-tight font-bold tracking-[0.02em] text-paper uppercase">
         <Link
           to={`/campaigns/${campaign.id}`}
-          className={`transition-colors group-hover:text-tally-400 ${STRETCHED_LINK}`}
+          className={`transition-colors group-hover:text-paper ${STRETCHED_LINK}`}
         >
           {campaign.name}
         </Link>
@@ -90,7 +89,7 @@ export function CampaignCard({
             : `${tableCount} ${tableCount === 1 ? "mesa" : "mesas"}`}
         </span>
         {readyCount > 0 ? (
-          <span className="numeral text-micro text-tally-400">
+          <span className="numeral text-micro text-ink-200">
             · {readyCount} pronta{readyCount === 1 ? "" : "s"}
           </span>
         ) : null}
@@ -110,7 +109,7 @@ export function NewCampaignCard({ onClick }: { onClick: () => void }) {
     <button
       type="button"
       onClick={onClick}
-      className="eyebrow flex min-h-44 flex-col items-center justify-center gap-2 rounded-lg border border-dashed border-line bg-ink-950/40 p-5 text-ink-500 transition-colors hover:border-tally-line hover:text-tally-400"
+      className="eyebrow flex min-h-44 flex-col items-center justify-center gap-2 rounded-lg border border-dashed border-line bg-ink-950/40 p-5 text-ink-400 transition-colors hover:border-line-strong hover:text-paper"
     >
       <LuPlus size={18} />
       Nova campanha

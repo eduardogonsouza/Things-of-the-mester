@@ -60,11 +60,10 @@ export class AppErrorBoundary extends Component<
       <main className="grid min-h-dvh place-items-center bg-ink-950 p-6">
         <section
           aria-labelledby="app-error-title"
-          className="tally-bar flex w-full max-w-lg flex-col gap-5 rounded-lg border border-line bg-ink-900 py-7 pr-7 pl-8 shadow-pop"
+          className="flex w-full max-w-lg flex-col gap-5 rounded-xl bg-ink-900 p-7 shadow-[inset_0_0_0_1px_rgba(226,72,61,0.35),0_28px_64px_-20px_rgba(0,0,0,0.95)]"
         >
           <LogoMark size={22} className="text-paper" />
           <div className="flex flex-col gap-2">
-            <p className="eyebrow text-tally-400">Recuperação da mesa</p>
             <h1
               id="app-error-title"
               className="font-cond text-2xl font-bold tracking-[0.01em] text-paper uppercase"

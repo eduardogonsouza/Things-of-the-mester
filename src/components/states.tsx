@@ -7,7 +7,6 @@ export function ListSkeleton({ rows = 5 }: { rows?: number }) {
   return (
     <div
       role="status"
-      aria-label="Carregando"
       className="flex flex-col overflow-hidden rounded-lg border border-line-soft"
     >
       {Array.from({ length: rows }, (_, index) => (
@@ -32,7 +31,6 @@ export function GridSkeleton({ tiles = 8 }: { tiles?: number }) {
   return (
     <ul
       role="status"
-      aria-label="Carregando"
       className="grid list-none grid-cols-[repeat(auto-fill,minmax(180px,1fr))] gap-3 p-0"
     >
       {Array.from({ length: tiles }, (_, index) => (
@@ -60,9 +58,8 @@ export function ErrorState({
   return (
     <section
       role="alert"
-      className="tally-bar flex flex-col items-start gap-3 rounded-lg border border-alarm-500/35 bg-alarm-soft/40 py-5 pr-5 pl-6 before:bg-alarm-500"
+      className="flex flex-col items-start gap-3 rounded-xl bg-alarm-soft/40 p-5 shadow-[inset_0_0_0_1px_rgba(226,72,61,0.35)]"
     >
-      <p className="eyebrow text-alarm-400">Falhou</p>
       <div className="flex flex-col gap-1">
         <h2 className="text-md font-semibold text-paper">Não foi possível carregar</h2>
         <p className="text-sm text-ink-300">{message}</p>
@@ -103,7 +100,7 @@ export function EmptyState({ title, description, actions, hint }: EmptyStateProp
         <p className="mx-auto max-w-[46ch] text-sm text-ink-300">{description}</p>
       </div>
       {actions ? <div className="flex flex-wrap justify-center gap-2">{actions}</div> : null}
-      {hint ? <p className="text-xs text-ink-500">{hint}</p> : null}
+      {hint ? <p className="text-xs text-ink-400">{hint}</p> : null}
     </section>
   );
 }

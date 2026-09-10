@@ -15,8 +15,47 @@ export type SliderProps = Omit<
   step?: number;
 };
 
-const TRACK_HEIGHT = "6px";
 const THUMB_SIZE = 16;
+
+const TRACK = [
+  "[&::-webkit-slider-runnable-track]:h-1.5",
+  "[&::-webkit-slider-runnable-track]:rounded-full",
+  "[&::-webkit-slider-runnable-track]:bg-black/55",
+  "[&::-webkit-slider-runnable-track]:shadow-recess-deep",
+  "[&::-webkit-slider-runnable-track]:bg-[linear-gradient(var(--color-tally-500),var(--color-tally-500))]",
+  "[&::-webkit-slider-runnable-track]:bg-no-repeat",
+  "[&::-webkit-slider-runnable-track]:[background-size:var(--track-fill)_100%]",
+  "[&::-moz-range-track]:h-1.5",
+  "[&::-moz-range-track]:rounded-full",
+  "[&::-moz-range-track]:bg-black/55",
+  "[&::-moz-range-track]:shadow-recess-deep",
+  "[&::-moz-range-progress]:h-1.5",
+  "[&::-moz-range-progress]:rounded-full",
+  "[&::-moz-range-progress]:bg-tally-500",
+].join(" ");
+
+const THUMB = [
+  "[&::-webkit-slider-thumb]:-mt-[5px]",
+  "[&::-webkit-slider-thumb]:size-4",
+  "[&::-webkit-slider-thumb]:appearance-none",
+  "[&::-webkit-slider-thumb]:rounded-full",
+  "[&::-webkit-slider-thumb]:bg-paper",
+  "[&::-webkit-slider-thumb]:shadow-[inset_0_1px_0_0_rgba(255,255,255,0.9),0_1px_3px_0_rgba(0,0,0,0.75)]",
+  "[&::-webkit-slider-thumb]:transition-[box-shadow]",
+  "[&::-webkit-slider-thumb]:duration-150",
+  "hover:[&::-webkit-slider-thumb]:shadow-[inset_0_1px_0_0_rgba(255,255,255,0.9),0_0_0_5px_rgba(65,105,225,0.22),0_1px_3px_0_rgba(0,0,0,0.75)]",
+  "focus-visible:[&::-webkit-slider-thumb]:shadow-[inset_0_1px_0_0_rgba(255,255,255,0.9),0_0_0_5px_rgba(65,105,225,0.5),0_1px_3px_0_rgba(0,0,0,0.75)]",
+  "active:[&::-webkit-slider-thumb]:shadow-[inset_0_1px_2px_0_rgba(0,0,0,0.35),0_0_0_5px_rgba(65,105,225,0.3)]",
+  "[&::-moz-range-thumb]:size-4",
+  "[&::-moz-range-thumb]:appearance-none",
+  "[&::-moz-range-thumb]:rounded-full",
+  "[&::-moz-range-thumb]:border-0",
+  "[&::-moz-range-thumb]:bg-paper",
+  "[&::-moz-range-thumb]:shadow-[inset_0_1px_0_0_rgba(255,255,255,0.9),0_1px_3px_0_rgba(0,0,0,0.75)]",
+  "[&::-moz-range-thumb]:transition-[box-shadow]",
+  "hover:[&::-moz-range-thumb]:shadow-[0_0_0_5px_rgba(65,105,225,0.22),0_1px_3px_0_rgba(0,0,0,0.75)]",
+  "focus-visible:[&::-moz-range-thumb]:shadow-[0_0_0_5px_rgba(65,105,225,0.5),0_1px_3px_0_rgba(0,0,0,0.75)]",
+].join(" ");
 
 function firstNumber(value: SliderValue | undefined, fallback: number): number {
   if (typeof value === "number") return value;
@@ -42,17 +81,12 @@ export function Slider({
   const span = max - min;
   const percent = span > 0 ? ((current - min) / span) * 100 : 0;
   const filled = Math.min(100, Math.max(0, percent));
-
   const thumbOffset = (0.5 - filled / 100) * THUMB_SIZE;
 
-  const trackStyle: CSSProperties = {
-    backgroundImage:
-      "linear-gradient(var(--color-tally-500), var(--color-tally-500)), linear-gradient(rgba(255,255,255,0.10), rgba(255,255,255,0.10))",
-    backgroundSize: `calc(${filled}% + ${thumbOffset.toFixed(2)}px) ${TRACK_HEIGHT}, 100% ${TRACK_HEIGHT}`,
-    backgroundPosition: "left center, left center",
-    backgroundRepeat: "no-repeat",
+  const trackStyle = {
+    "--track-fill": `calc(${filled}% + ${thumbOffset.toFixed(2)}px)`,
     ...style,
-  };
+  } as CSSProperties;
 
   return (
     <input
@@ -75,11 +109,8 @@ export function Slider({
       style={trackStyle}
       className={cn(
         "h-5 w-full cursor-pointer appearance-none bg-transparent outline-none disabled:pointer-events-none disabled:opacity-40",
-        "[&::-webkit-slider-runnable-track]:h-5 [&::-webkit-slider-runnable-track]:bg-transparent",
-        "[&::-webkit-slider-thumb]:mt-0.5 [&::-webkit-slider-thumb]:size-4 [&::-webkit-slider-thumb]:appearance-none [&::-webkit-slider-thumb]:rounded-full [&::-webkit-slider-thumb]:bg-paper [&::-webkit-slider-thumb]:shadow-[0_1px_3px_0_rgba(0,0,0,0.55)] [&::-webkit-slider-thumb]:transition-shadow",
-        "hover:[&::-webkit-slider-thumb]:shadow-[0_0_0_5px_rgba(65,105,225,0.22),0_1px_3px_0_rgba(0,0,0,0.55)] focus-visible:[&::-webkit-slider-thumb]:shadow-[0_0_0_5px_rgba(65,105,225,0.4),0_1px_3px_0_rgba(0,0,0,0.55)]",
-        "[&::-moz-range-track]:h-5 [&::-moz-range-track]:bg-transparent",
-        "[&::-moz-range-thumb]:size-4 [&::-moz-range-thumb]:appearance-none [&::-moz-range-thumb]:rounded-full [&::-moz-range-thumb]:border-0 [&::-moz-range-thumb]:bg-paper",
+        TRACK,
+        THUMB,
         className,
       )}
       {...props}

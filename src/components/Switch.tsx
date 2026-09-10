@@ -29,11 +29,11 @@ export function Switch({
         if (!event.defaultPrevented) onCheckedChange?.(!checked);
       }}
       className={cn(
-        "relative inline-flex shrink-0 cursor-pointer items-center rounded-full p-0.5 transition-[background-color,box-shadow] duration-200 ease-cine outline-none focus-visible:ring-2 focus-visible:ring-tally-500/60 focus-visible:ring-offset-2 focus-visible:ring-offset-ink-950 disabled:cursor-not-allowed disabled:opacity-40",
+        "relative inline-flex shrink-0 cursor-pointer items-center rounded-full p-0.5 transition-[background-color,box-shadow] duration-200 ease-cine outline-none focus-visible:shadow-focus disabled:cursor-not-allowed disabled:opacity-40",
         size === "sm" ? "h-4 w-7" : "h-5 w-9",
         checked
-          ? "bg-tally-500 shadow-[0_2px_10px_-2px_rgba(65,105,225,0.6)]"
-          : "bg-white/[0.12] shadow-[inset_0_0_0_1px_rgba(255,255,255,0.06)]",
+          ? "bg-tally-600 shadow-[inset_0_2px_4px_0_rgba(0,0,0,0.5),inset_0_0_0_1px_rgba(65,105,225,0.95),inset_0_-1px_0_0_rgba(138,164,255,0.35)]"
+          : "bg-black/40 shadow-recess",
         className,
       )}
       {...props}
@@ -41,7 +41,9 @@ export function Switch({
       <span
         data-slot="switch-thumb"
         className={cn(
-          "pointer-events-none block rounded-full bg-paper shadow-[0_1px_2px_0_rgba(0,0,0,0.5)] transition-transform duration-200 ease-cine",
+          "pointer-events-none block rounded-full transition-transform duration-200 ease-cine",
+          "shadow-[inset_0_1px_0_0_rgba(255,255,255,0.9),0_1px_2px_0_rgba(0,0,0,0.7)]",
+          checked ? "bg-paper" : "bg-ink-300",
           size === "sm" ? "size-3" : "size-4",
           checked ? (size === "sm" ? "translate-x-3" : "translate-x-4") : "translate-x-0",
         )}

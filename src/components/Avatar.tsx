@@ -10,8 +10,8 @@ export function Avatar({ initial, size = "md" }: AvatarProps) {
     <span
       aria-hidden="true"
       className={cn(
-        "grid shrink-0 place-items-center rounded-sm bg-tally-500 font-cond font-bold text-tally-ink",
-        size === "lg" ? "size-12 text-xl" : "size-7 text-sm",
+        "grid shrink-0 place-items-center bg-tally-500 font-cond font-bold text-tally-ink",
+        size === "lg" ? "size-12 rounded-lg text-xl" : "size-7 rounded-md text-sm",
       )}
     >
       {initial}

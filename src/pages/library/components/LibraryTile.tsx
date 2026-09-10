@@ -136,14 +136,14 @@ export function LibraryTile({
           <p className="min-w-0 flex-1 truncate text-sm font-medium text-paper">
             <Link
               to={href}
-              className={`transition-colors group-hover:text-tally-400 ${STRETCHED_LINK}`}
+              className={`transition-colors group-hover:text-paper ${STRETCHED_LINK}`}
             >
               {item.name}
             </Link>
           </p>
           {item.hasSheet ? (
             <span
-              className="eyebrow shrink-0 rounded-sm bg-tally-soft px-1 py-0.5 text-tally-400"
+              className="eyebrow shrink-0 rounded-sm bg-white/[0.07] px-1 py-0.5 text-ink-200"
               title="Este token tem ficha"
             >
               Ficha

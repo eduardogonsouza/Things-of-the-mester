@@ -7,25 +7,9 @@ import { Button } from "@/components/Button";
 import { useAuth, type OAuthProvider } from "@/components/AuthProvider";
 import { describeAuthError } from "@/helpers/auth/errors";
 import { safeReturnPath } from "@/helpers/auth/security";
-import { LogoMark } from "@/components/LogoMark";
 import { env } from "@/helpers/env";
 import { CenteredCard } from "@/components/PageShell";
 import { EmailAuthForm } from "@/pages/login/components/EmailAuthForm";
-
-const capabilities = [
-  {
-    label: "Cenas",
-    copy: "Monte a sessão inteira antes e troque de mapa sem sair do jogo.",
-  },
-  {
-    label: "Névoa",
-    copy: "Pincele a revelação enquanto o grupo avança pelo corredor.",
-  },
-  {
-    label: "Projeção",
-    copy: "Uma segunda janela para a TV, sem nada que você guardou em segredo.",
-  },
-];
 
 export function LoginPage() {
   const navigate = useNavigate();
@@ -51,54 +35,18 @@ export function LoginPage() {
   }
 
   return (
-    <CenteredCard wide>
-      <div className="mx-auto grid min-h-dvh w-full max-w-[1240px] items-center gap-14 px-6 py-14 lg:grid-cols-[1.15fr_minmax(360px,0.85fr)] lg:px-12">
-        <section className="rise-in flex flex-col gap-9" aria-labelledby="login-title">
-          <div className="flex items-center gap-3">
-            <LogoMark size={22} className="text-paper" />
-            <span className="font-cond text-lg leading-none font-bold tracking-[0.24em] text-paper uppercase">
-              Mester
-            </span>
-          </div>
-
-          <div className="flex flex-col gap-5">
-            <p className="eyebrow text-tally-500">Cabine do mestre</p>
-            <h1
-              id="login-title"
-              className="max-w-[16ch] font-cond text-4xl font-bold tracking-[-0.01em] text-paper uppercase"
-            >
-              Você decide o que a mesa vê
-            </h1>
-            <p className="max-w-[52ch] text-md text-ink-300">
-              Prepare tudo em segredo, revele o mapa no ritmo da história e projete
-              para o grupo só o que ele precisa enxergar agora.
-            </p>
-          </div>
-
-          <dl className="grid gap-x-6 gap-y-4 sm:grid-cols-3">
-            {capabilities.map((item) => (
-              <div key={item.label} className="flex flex-col gap-1.5 border-t border-line-soft pt-3">
-                <dt className="eyebrow text-ink-200">{item.label}</dt>
-                <dd className="text-sm text-ink-300">{item.copy}</dd>
-              </div>
-            ))}
-          </dl>
-        </section>
-
-        <section
-          className="rise-in flex w-full flex-col gap-6 rounded-lg border border-line bg-ink-900 p-7 shadow-pop"
-          style={{ animationDelay: "120ms" }}
-          aria-labelledby="login-access"
-        >
-          <header className="flex flex-col gap-2">
-            <hr className="hairline mb-1" />
-            <p className="eyebrow text-ink-400">Acesso</p>
-            <h2
-              id="login-access"
-              className="font-cond text-2xl font-bold tracking-[0.01em] text-paper uppercase"
-            >
-              Entrar
-            </h2>
+    <CenteredCard>
+      <section
+        className="flex w-full flex-col gap-6 rounded-xl bg-ink-900 p-7 shadow-[inset_0_1px_0_0_rgba(255,255,255,0.08),inset_0_0_0_1px_rgba(255,255,255,0.07),0_28px_64px_-20px_rgba(0,0,0,0.95)]"
+        aria-labelledby="login-access"
+      >
+        <header className="flex flex-col gap-2">
+          <h1
+            id="login-access"
+            className="font-cond text-2xl font-bold tracking-[0.01em] text-paper uppercase"
+          >
+            Entrar
+          </h1>
             <p className="text-sm text-ink-300">
               {env.remoteEnabled
                 ? "Suas campanhas, bibliotecas e mesas ficam salvas na conta."
@@ -185,8 +133,7 @@ export function LoginPage() {
               Sem conta. Fica guardada só neste navegador e funciona offline.
             </p>
           </div>
-        </section>
-      </div>
+      </section>
     </CenteredCard>
   );
 }

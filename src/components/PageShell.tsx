@@ -83,46 +83,25 @@ export function PageShell({
   );
 }
 
-export function CenteredCard({
-  children,
-  wide = false,
-}: {
-  children: ReactNode;
-  wide?: boolean;
-}) {
+export function CenteredCard({ children }: { children: ReactNode }) {
   return (
     <main
       id="main-content"
       className="grain relative min-h-dvh overflow-y-auto bg-ink-950"
     >
-      <div
-        aria-hidden="true"
-        className="pointer-events-none absolute inset-0 opacity-[0.55]"
-        style={{
-          backgroundImage:
-            "linear-gradient(rgba(255,255,255,0.028) 1px, transparent 1px), linear-gradient(90deg, rgba(255,255,255,0.028) 1px, transparent 1px)",
-          backgroundSize: "72px 72px",
-          maskImage:
-            "radial-gradient(120% 90% at 20% 0%, #000 20%, transparent 78%)",
-        }}
-      />
       <a className="skip-link" href="#auth-card">
         Pular para o formulário
       </a>
       <div id="auth-card" className="relative">
-        {wide ? (
-          children
-        ) : (
-          <div className="rise-in mx-auto flex min-h-dvh w-full max-w-[430px] flex-col justify-center gap-6 px-6 py-12">
-            <Link to="/" className="flex items-center gap-2.5 self-start">
-              <LogoMark size={19} className="text-paper" />
-              <span className="font-cond text-base leading-none font-bold tracking-[0.24em] text-paper uppercase">
-                Mester
-              </span>
-            </Link>
-            {children}
-          </div>
-        )}
+        <div className="rise-in mx-auto flex min-h-dvh w-full max-w-[430px] flex-col justify-center gap-6 px-6 py-12">
+          <Link to="/" className="flex items-center gap-2.5 self-start">
+            <LogoMark size={19} className="text-paper" />
+            <span className="font-cond text-base leading-none font-bold tracking-[0.24em] text-paper uppercase">
+              Mester
+            </span>
+          </Link>
+          {children}
+        </div>
       </div>
     </main>
   );
@@ -165,11 +144,10 @@ export function ErrorState({
   return (
     <section
       role="alert"
-      className="tally-bar flex flex-wrap items-center gap-5 rounded-lg border border-alarm-500/35 bg-alarm-soft/40 py-5 pr-5 pl-6 before:bg-alarm-500"
+      className="flex flex-wrap items-center gap-5 rounded-xl bg-alarm-soft/40 p-5 shadow-[inset_0_0_0_1px_rgba(226,72,61,0.35)]"
     >
       <div className="flex min-w-[240px] flex-1 flex-col gap-1">
-        <p className="eyebrow text-alarm-400">Falhou</p>
-        <p className="text-md font-semibold text-paper">Não foi possível carregar</p>
+          <p className="text-md font-semibold text-paper">Não foi possível carregar</p>
         <p className="text-sm text-ink-300">{message}</p>
       </div>
       {onRetry ? (

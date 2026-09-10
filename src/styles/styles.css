@@ -15,7 +15,7 @@
   --color-ink-700: #2f2f39;
   --color-ink-600: #3d3d49;
   --color-ink-500: #545461;
-  --color-ink-400: #767684;
+  --color-ink-400: #868694;
   --color-ink-300: #9f9fae;
   --color-ink-200: #c8c8d4;
   --color-ink-100: #e9e9ef;
@@ -81,9 +81,25 @@
 
   --shadow-panel: 0 18px 40px -18px rgba(0, 0, 0, 0.9);
   --shadow-pop: 0 28px 64px -20px rgba(0, 0, 0, 0.95);
-  --shadow-tally: 0 0 0 1px rgba(65, 105, 225, 0.55), 0 0 20px -4px rgba(65, 105, 225, 0.5);
+  --shadow-key:
+    inset 0 1px 0 0 rgba(255, 255, 255, 0.11), inset 0 0 0 1px rgba(255, 255, 255, 0.07),
+    0 1px 0 0 rgba(0, 0, 0, 0.6), 0 2px 5px -2px rgba(0, 0, 0, 0.65);
+  --shadow-key-pressed:
+    inset 0 2px 4px 0 rgba(0, 0, 0, 0.6), inset 0 0 0 1px rgba(255, 255, 255, 0.06);
+  --shadow-recess:
+    inset 0 2px 4px 0 rgba(0, 0, 0, 0.7), inset 0 0 0 1px rgba(255, 255, 255, 0.05),
+    inset 0 -1px 0 0 rgba(255, 255, 255, 0.09);
+  --shadow-recess-deep:
+    inset 0 1px 3px 0 rgba(0, 0, 0, 0.85), inset 0 0 0 1px rgba(255, 255, 255, 0.05);
+  --shadow-focus: inset 0 0 0 1px var(--color-tally-500), 0 0 0 3px rgba(65, 105, 225, 0.42);
+  --shadow-focus-key:
+    inset 0 1px 0 0 rgba(255, 255, 255, 0.11), inset 0 0 0 1px var(--color-tally-500),
+    0 0 0 3px rgba(65, 105, 225, 0.42);
+  --shadow-alarm-focus:
+    inset 0 0 0 1px var(--color-alarm-500), 0 0 0 3px rgba(226, 72, 61, 0.3);
 
   --ease-cine: cubic-bezier(0.16, 0.84, 0.34, 1);
+  --ease-key: cubic-bezier(0.34, 0.02, 0.28, 1);
 }
 
 :root {
@@ -223,6 +239,16 @@
     color: inherit;
   }
 
+  option,
+  optgroup {
+    background: var(--color-ink-850);
+    color: var(--color-paper);
+  }
+
+  option:disabled {
+    color: var(--color-ink-400);
+  }
+
   input[type="number"] {
     appearance: textfield;
   }
@@ -308,6 +334,11 @@
   font-weight: 600;
   letter-spacing: -0.025em;
   line-height: 1.15;
+}
+
+@utility grain-surface {
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='120' height='120'%3E%3Cfilter id='g'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.85' numOctaves='3'/%3E%3C/filter%3E%3Crect width='120' height='120' filter='url(%23g)' opacity='0.04'/%3E%3C/svg%3E");
+  background-repeat: repeat;
 }
 
 @utility surface-lift {

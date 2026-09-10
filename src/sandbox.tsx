@@ -60,6 +60,16 @@ import {
   TooltipTrigger,
 } from "@/components/Tooltip";
 import { Toaster } from "@/components/Toaster";
+import { NativeSelect } from "@/components/NativeSelect";
+import { ColorInput } from "@/components/ColorInput";
+import { SearchBox } from "@/components/SearchBox";
+import { Field } from "@/components/Field";
+import { Fieldset } from "@/components/Fieldset";
+import { SwitchRow } from "@/components/SwitchRow";
+import { Avatar } from "@/components/Avatar";
+import { Kbd } from "@/components/Kbd";
+import { BulkBar } from "@/components/BulkBar";
+import { ErrorState, EmptyState, GridSkeleton, ListSkeleton } from "@/components/states";
 import { LuCheck, LuEllipsis, LuMoon, LuPlus, LuSun, LuTrash2 } from "react-icons/lu";
 import "@/styles/styles.css";
 
@@ -536,6 +546,153 @@ function OverlaysShowcase() {
   );
 }
 
+function PickersShowcase() {
+  const [system, setSystem] = useState("ordem");
+  const [color, setColor] = useState("#4169e1");
+  const [query, setQuery] = useState("goblin");
+
+  return (
+    <Section
+      title="NativeSelect · ColorInput · SearchBox · Field"
+      note="Todos compartilham a superfície e o foco do Input."
+    >
+      <Row label="lado a lado">
+        <Input className="w-52" defaultValue="Cripta afogada" aria-label="Nome" />
+        <NativeSelect
+          className="w-52"
+          aria-label="Sistema"
+          value={system}
+          onChange={(event) => setSystem(event.target.value)}
+        >
+          <option value="ordem">Ordem Paranormal</option>
+          <option value="livre">Sistema livre</option>
+        </NativeSelect>
+        <ColorInput
+          className="w-20"
+          aria-label="Cor"
+          value={color}
+          onChange={(event) => setColor(event.target.value)}
+        />
+      </Row>
+
+      <Row label="search-box">
+        <SearchBox
+          className="max-w-80"
+          value={query}
+          onValueChange={setQuery}
+          placeholder="Buscar token"
+          label="Buscar token"
+        />
+      </Row>
+
+      <Row label="field">
+        <Field label="Nome da mesa" hint="Aparece na tela do jogador." className="w-64">
+          <Input defaultValue="Porão do sanatório" />
+        </Field>
+        <Field label="Escuridão" className="w-64">
+          <NativeSelect defaultValue="noite">
+            <option value="dia">Dia</option>
+            <option value="noite">Noite</option>
+          </NativeSelect>
+        </Field>
+      </Row>
+
+      <Row label="disabled">
+        <NativeSelect className="w-52" disabled defaultValue="ordem">
+          <option value="ordem">Ordem Paranormal</option>
+        </NativeSelect>
+        <ColorInput className="w-20" disabled defaultValue="#8497ad" />
+      </Row>
+    </Section>
+  );
+}
+
+function ContainersShowcase() {
+  const [memory, setMemory] = useState(true);
+  const [ducking, setDucking] = useState(false);
+
+  return (
+    <>
+      <Section title="Fieldset · SwitchRow" note="Fieldset agora fala a mesma língua do Card.">
+        <Fieldset title="Preferências" note="Valem para todas as mesas desta conta.">
+          <SwitchRow label="Memória de exploração" hint="Áreas já reveladas voltam como penumbra.">
+            <Switch checked={memory} onCheckedChange={setMemory} />
+          </SwitchRow>
+          <SwitchRow label="Abaixar música em efeitos">
+            <Switch checked={ducking} onCheckedChange={setDucking} />
+          </SwitchRow>
+        </Fieldset>
+        <Fieldset tone="danger" title="Zona de perigo" note="Não há como desfazer.">
+          <div>
+            <Button variant="destructive" size="sm">
+              <LuTrash2 size={14} />
+              Excluir conta
+            </Button>
+          </div>
+        </Fieldset>
+      </Section>
+
+      <Section title="Avatar · Kbd · BulkBar">
+        <Row label="avatar">
+          <Avatar initial="E" />
+          <Avatar initial="M" size="lg" />
+        </Row>
+        <Row label="kbd">
+          <span className="flex items-center gap-1.5 text-xs text-ink-300">
+            Abrir biblioteca <Kbd>B</Kbd>
+          </span>
+          <span className="flex items-center gap-1.5 text-xs text-ink-300">
+            Recolher menu <Kbd>[</Kbd>
+          </span>
+        </Row>
+        <Block label="bulk-bar">
+          <BulkBar
+            count={3}
+            noun="token selecionado"
+            pluralNoun="tokens selecionados"
+            onSelectAll={() => undefined}
+            onClear={() => undefined}
+            onDelete={() => undefined}
+          />
+        </Block>
+      </Section>
+    </>
+  );
+}
+
+function Block({ label, children }: { label: string; children: ReactNode }) {
+  return (
+    <div className="flex flex-col gap-2 border-b border-white/[0.05] py-3 last:border-b-0">
+      <span className="numeral text-xs text-ink-400">{label}</span>
+      {children}
+    </div>
+  );
+}
+
+function StatesShowcase() {
+  return (
+    <Section title="Estados" note="Carregando, erro e vazio.">
+      <Block label="list-skeleton">
+        <ListSkeleton rows={3} />
+      </Block>
+      <Block label="grid-skeleton">
+        <GridSkeleton tiles={4} />
+      </Block>
+      <Block label="error">
+        <ErrorState message="A mesa não respondeu a tempo." onRetry={() => undefined} />
+      </Block>
+      <Block label="empty">
+        <EmptyState
+          title="Nenhuma cena"
+          description="Crie a primeira cena ou solte um mapa aqui para começar."
+          actions={<Button size="sm">Nova cena</Button>}
+          hint="Você também pode importar um documento JSON."
+        />
+      </Block>
+    </Section>
+  );
+}
+
 function Sandbox() {
   return (
     <main className="mx-auto flex max-w-5xl flex-col gap-6 p-8">
@@ -544,13 +701,16 @@ function Sandbox() {
           Componentes
         </h1>
         <p className="text-sm text-ink-400">
-          17 componentes próprios em src/components. Os 4 de overlay usam Base UI por baixo; o
+          30 componentes próprios em src/components. Os 4 de overlay usam Base UI por baixo; o
           resto é vanilla.
         </p>
       </header>
       <ButtonShowcase />
       <FormShowcase />
       <ControlsShowcase />
+      <PickersShowcase />
+      <ContainersShowcase />
+      <StatesShowcase />
       <SurfacesShowcase />
       <OverlaysShowcase />
       <Toaster position="top-center" theme="dark" visibleToasts={3} />

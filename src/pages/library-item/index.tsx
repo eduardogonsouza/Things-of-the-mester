@@ -142,7 +142,7 @@ function TokenForm({ item }: { item: TokenLibraryItem }) {
     <div className="flex flex-col gap-4">
       <div className="grid items-start gap-4 lg:grid-cols-[300px_minmax(0,1fr)]">
         <aside className="flex flex-col gap-4 rounded-lg border border-line-soft bg-ink-900 p-5 lg:sticky lg:top-6">
-          <p className="eyebrow text-tally-400">Na mesa</p>
+          <p className="eyebrow text-ink-400">Na mesa</p>
           <TokenPreview draft={draft} imageUrl={imageUrl} />
           <TokenImagePicker
             assetId={draft.imageAssetId}

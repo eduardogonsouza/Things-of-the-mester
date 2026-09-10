@@ -14,7 +14,7 @@ const BADGE_VARIANTS = {
 export type BadgeVariant = keyof typeof BADGE_VARIANTS;
 
 const BADGE_BASE =
-  "inline-flex h-[22px] w-fit shrink-0 items-center justify-center gap-1.5 overflow-hidden rounded-md px-2 text-xs font-medium tracking-[-0.005em] whitespace-nowrap [&>svg]:pointer-events-none [&>svg]:size-3";
+  "eyebrow inline-flex h-5 w-fit shrink-0 items-center justify-center gap-1.5 overflow-hidden rounded-sm px-1.5 whitespace-nowrap [&>svg]:pointer-events-none [&>svg]:size-3";
 
 export function badgeVariants({
   variant,

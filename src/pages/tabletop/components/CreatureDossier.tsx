@@ -142,12 +142,10 @@ function AttackRow({
 
 function CreaturePicker({
   title,
-  eyebrow,
   onPick,
   onClose,
 }: {
   title: string;
-  eyebrow: string;
   onPick: (creature: Creature, imageUrl: string | undefined) => void;
   onClose: () => void;
 }) {
@@ -170,7 +168,6 @@ function CreaturePicker({
     <aside className="dossier" aria-label={title}>
       <header className="dossier-header">
         <div>
-          <p className="eyebrow text-tally-500">{eyebrow}</p>
           <h2>{title}</h2>
         </div>
         <Button
@@ -248,7 +245,6 @@ export function CreatureDossier({
       <aside className="dossier" aria-label="Dossiê da criatura">
         <header className="dossier-header">
           <div>
-            <p className="eyebrow text-tally-500">Bestiário</p>
             <h2>Dossiê</h2>
           </div>
           <Button
@@ -271,7 +267,6 @@ export function CreatureDossier({
   if (picking || !creatureId) {
     return (
       <CreaturePicker
-        eyebrow="Bestiário"
         title="Vincular ficha"
         onClose={picking ? () => setPicking(false) : onClose}
         onPick={(picked) => {
@@ -315,7 +310,6 @@ export function CreatureDossier({
     <aside className="dossier" aria-label={`Dossiê de ${creature.data?.name ?? ""}`}>
       <header className="dossier-header">
         <div>
-          <p className="eyebrow text-tally-500">Dossiê</p>
           <h2>{creature.data?.name ?? "Criatura"}</h2>
         </div>
         <Button
