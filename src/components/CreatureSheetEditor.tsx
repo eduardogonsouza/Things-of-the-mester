@@ -6,6 +6,7 @@ import { Field } from "@/components/Field";
 import { Fieldset } from "@/components/Fieldset";
 import { NativeSelect } from "@/components/NativeSelect";
 import { useAutosave } from "@/hooks/useAutosave";
+import { stableSignature } from "@/helpers/stableSignature";
 import { ErrorState, ListSkeleton } from "@/components/states";
 import { CreatureImage } from "@/components/creature-sheet/CreatureImage";
 import { OrdemSheet } from "@/components/creature-sheet/OrdemSheet";
@@ -19,19 +20,6 @@ interface SheetDraft {
   imageAssetId: string | null;
   data: Record<string, unknown>;
   notes: string | null;
-}
-
-function stableSignature(value: unknown): string {
-  if (Array.isArray(value)) return `[${value.map(stableSignature).join(",")}]`;
-  if (value !== null && typeof value === "object") {
-    const entries = Object.entries(value as Record<string, unknown>)
-      .filter(([, entry]) => entry !== undefined)
-      .sort(([a], [b]) => a.localeCompare(b));
-    return `{${entries
-      .map(([key, entry]) => `${key}:${stableSignature(entry)}`)
-      .join(",")}}`;
-  }
-  return JSON.stringify(value) ?? "null";
 }
 
 function SpecField({
