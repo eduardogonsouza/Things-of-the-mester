@@ -1,8 +1,5 @@
 import { useMemo, useState } from "react";
-import { useQueries } from "@tanstack/react-query";
 import { Button } from "@/components/Button";
-import { listTabletops } from "@/api/tabletops";
-import { queryKeys } from "@/api/queryKeys";
 import type { Campaign } from "@/types/api";
 import { Page } from "@/components/AppShell";
 import { EmptyState, ErrorState, ListSkeleton } from "@/components/states";
@@ -17,23 +14,14 @@ import {
 import { CampaignFormDialog } from "@/components/CampaignFormDialog";
 import { useArchiveCampaign, useCampaigns, useCreateCampaign, useUpdateCampaign } from "@/hooks/campaignQueries";
 
-type ArchiveTarget = { campaign: Campaign; tables: number };
-
 export function CampaignsPage() {
   const campaigns = useCampaigns();
   const [query, setQuery] = useState("");
   const [creating, setCreating] = useState(false);
   const [editing, setEditing] = useState<Campaign | null>(null);
-  const [archiving, setArchiving] = useState<ArchiveTarget | null>(null);
+  const [archiving, setArchiving] = useState<Campaign | null>(null);
 
   const list = useMemo(() => campaigns.data ?? [], [campaigns.data]);
-
-  const tabletopQueries = useQueries({
-    queries: list.map((campaign) => ({
-      queryKey: queryKeys.campaigns.tabletops(campaign.id),
-      queryFn: () => listTabletops(campaign.id),
-    })),
-  });
 
   const createCampaign = useCreateCampaign();
   const updateCampaign = useUpdateCampaign();
@@ -41,20 +29,17 @@ export function CampaignsPage() {
 
   const normalized = query.trim().toLowerCase();
   const filtered = normalized
-    ? list.filter((campaign, index) => {
-        const tables = tabletopQueries[index]?.data ?? [];
-        return (
+    ? list.filter(
+        (campaign) =>
           campaign.name.toLowerCase().includes(normalized) ||
-          (campaign.description ?? "").toLowerCase().includes(normalized) ||
-          tables.some((table) => table.name.toLowerCase().includes(normalized))
-        );
-      })
+          (campaign.description ?? "").toLowerCase().includes(normalized),
+      )
     : list;
 
   return (
     <Page
       title="Campanhas"
-      description="Uma campanha é uma história. Abra uma para ver e criar as mesas dela."
+      description="Uma campanha é uma história, com uma mesa e o elenco dela."
       actions={
         <Button variant="tally" onClick={() => setCreating(true)}>
           <LuPlus size={14} />
@@ -67,8 +52,9 @@ export function CampaignsPage() {
           <SearchBox
             value={query}
             onValueChange={setQuery}
-            placeholder="Buscar campanha ou mesa…"
-            label="Buscar campanha ou mesa"
+            placeholder="Buscar campanha…"
+            label="Buscar campanha"
+            className="max-w-sm"
           />
           <span className="numeral shrink-0 text-micro text-ink-500">
             {normalized
@@ -94,7 +80,7 @@ export function CampaignsPage() {
       {campaigns.isSuccess && list.length === 0 ? (
         <EmptyState
           title="Sua primeira campanha começa aqui"
-          description="Uma campanha guarda as mesas de uma mesma história. Dentro dela você cria as mesas, e cada mesa tem as próprias cenas, mapas e tokens."
+          description="Uma campanha guarda a mesa de uma história, com as cenas, os mapas e os tokens dela. A mesa é criada junto com a campanha."
           actions={
             <Button variant="tally" onClick={() => setCreating(true)}>
               <LuPlus size={14} />
@@ -108,31 +94,20 @@ export function CampaignsPage() {
       {campaigns.isSuccess && list.length > 0 ? (
         <div className={campaigns.isFetching ? "opacity-60 transition-opacity" : undefined}>
           <CampaignGrid>
-            {filtered.map((campaign) => {
-              const tableQuery = tabletopQueries[list.indexOf(campaign)];
-              const tables = tableQuery?.data ?? [];
-              return (
-                <CampaignCard
-                  key={campaign.id}
-                  campaign={campaign}
-                  tableCount={tables.length}
-                  readyCount={
-                    tables.filter((table) => table.snapshotUpdatedAt).length
-                  }
-                  loading={Boolean(tableQuery?.isPending)}
-                  onEdit={setEditing}
-                  onArchive={(target, tableCount) =>
-                    setArchiving({ campaign: target, tables: tableCount })
-                  }
-                />
-              );
-            })}
+            {filtered.map((campaign) => (
+              <CampaignCard
+                key={campaign.id}
+                campaign={campaign}
+                onEdit={setEditing}
+                onArchive={setArchiving}
+              />
+            ))}
             {normalized ? null : <NewCampaignCard onClick={() => setCreating(true)} />}
           </CampaignGrid>
 
           {filtered.length === 0 ? (
             <p className="mt-4 text-sm text-ink-500">
-              Nenhuma campanha ou mesa corresponde a “{query}”.
+              Nenhuma campanha corresponde a “{query}”.
             </p>
           ) : null}
         </div>
@@ -160,15 +135,11 @@ export function CampaignsPage() {
       <ConfirmDialog
         open={archiving !== null}
         onOpenChange={(open) => setArchiving(open ? archiving : null)}
-        title={`Arquivar "${archiving?.campaign.name ?? ""}"?`}
+        title={`Arquivar "${archiving?.name ?? ""}"?`}
         confirmLabel="Arquivar"
-        description={
-          archiving && archiving.tables > 0
-            ? `As ${archiving.tables} mesas dentro dela também vão para a lixeira.`
-            : "A campanha vai para a lixeira e pode ser restaurada."
-        }
+        description="A campanha e a mesa dela vão para a lixeira e podem ser restauradas."
         onConfirm={() => {
-          if (archiving) archiveCampaign.mutate(archiving.campaign.id);
+          if (archiving) archiveCampaign.mutate(archiving.id);
         }}
       />
     </Page>

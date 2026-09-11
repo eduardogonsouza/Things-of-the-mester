@@ -10,6 +10,8 @@ export interface Campaign {
   name: string;
   description: string | null;
   deletedAt: string | null;
+  tabletopId: string | null;
+  tabletopUpdatedAt: string | null;
   createdAt: string;
   updatedAt: string;
 }
@@ -24,19 +26,6 @@ export interface Tabletop {
   previousSnapshotAt: string | null;
   createdAt: string;
   updatedAt: string;
-}
-
-export interface ChecklistItem {
-  id: string;
-  label: string;
-  done: boolean;
-}
-
-export interface TabletopPrep {
-  id: string;
-  notes: string | null;
-  checklist: ChecklistItem[];
-  creatureIds: string[];
 }
 
 export interface TabletopSnapshot extends Tabletop {
@@ -91,4 +80,56 @@ export interface Creature {
   notes: string | null;
   createdAt: string;
   updatedAt: string;
+}
+
+export interface Character {
+  id: string;
+  campaignId: string | null;
+  name: string;
+  playerName: string | null;
+  system: string;
+  imageAssetId: string | null;
+  revision: number;
+  data: Record<string, unknown>;
+  notes: string | null;
+  deletedAt: string | null;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export type CampaignRole = "master" | "player";
+
+export interface CampaignMember {
+  userId: string;
+  role: CampaignRole;
+  displayName: string | null;
+  joinedAt: string;
+  creator: boolean;
+}
+
+export interface CampaignInvite {
+  id: string;
+  email: string | null;
+  status: string;
+  expiresAt: string;
+  createdAt: string;
+}
+
+export interface PendingInvitePreview {
+  status: "pending";
+  campaignName: string;
+  invitedBy: string | null;
+  expiresAt: string;
+  emailHint: string | null;
+}
+
+export interface ClosedInvitePreview {
+  status: "expired" | "accepted" | "revoked";
+}
+
+export type InvitePreview = PendingInvitePreview | ClosedInvitePreview;
+
+export interface InviteAcceptance {
+  campaignId: string;
+  alreadyMember: boolean;
 }

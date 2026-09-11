@@ -16,23 +16,19 @@ const STRETCHED_LINK =
 
 export function CampaignCard({
   campaign,
-  tableCount,
-  readyCount,
-  loading,
   onEdit,
   onArchive,
 }: {
   campaign: Campaign;
-  tableCount: number;
-  readyCount: number;
-  loading: boolean;
   onEdit: (campaign: Campaign) => void;
-  onArchive: (campaign: Campaign, tables: number) => void;
+  onArchive: (campaign: Campaign) => void;
 }) {
+  const ready = Boolean(campaign.tabletopUpdatedAt);
+
   return (
     <article
       className={`group relative flex min-h-44 flex-col gap-3 rounded-lg border border-line-soft bg-ink-900 p-5 transition-colors hover:border-line-strong ${
-        readyCount > 0 ? "shadow-[inset_0_0_0_1px_rgba(255,255,255,0.12)]" : ""
+        ready ? "shadow-[inset_0_0_0_1px_rgba(255,255,255,0.12)]" : ""
       }`}
     >
       <div className="flex items-start justify-between gap-2">
@@ -59,7 +55,7 @@ export function CampaignCard({
             <DropdownMenuSeparator />
             <DropdownMenuItem
               variant="destructive"
-              onClick={() => onArchive(campaign, tableCount)}
+              onClick={() => onArchive(campaign)}
             >
               Arquivar campanha
             </DropdownMenuItem>
@@ -83,16 +79,7 @@ export function CampaignCard({
       )}
 
       <div className="mt-auto flex flex-wrap items-center gap-x-2 gap-y-1 border-t border-line-soft pt-3">
-        <span className="numeral text-micro text-ink-300">
-          {loading
-            ? "…"
-            : `${tableCount} ${tableCount === 1 ? "mesa" : "mesas"}`}
-        </span>
-        {readyCount > 0 ? (
-          <span className="numeral text-micro text-ink-200">
-            · {readyCount} pronta{readyCount === 1 ? "" : "s"}
-          </span>
-        ) : null}
+        <span className="eyebrow text-ink-300">{ready ? "Pronta" : "Vazia"}</span>
         <span
           className="numeral ml-auto text-micro text-ink-500"
           title={formatUpdatedAtTitle(campaign.updatedAt)}

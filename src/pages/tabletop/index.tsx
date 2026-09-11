@@ -10,9 +10,12 @@ import { useAsyncData } from "@/hooks/useAsyncData";
 import {
   createRemoteTabletopStore,
   localTabletopStore,
+  memberTabletopStore,
   type TabletopStore,
 } from "@/stores/tabletopStore";
+import { useCampaignMembership } from "@/hooks/useCampaignRole";
 import { ErrorState, PageShell } from "@/components/PageShell";
+import { ListSkeleton } from "@/components/states";
 import { GuestUploadButton } from "@/pages/tabletop/components/GuestUploadButton";
 import { SyncIndicator } from "@/pages/tabletop/components/SyncIndicator";
 import { TabletopExitButton } from "@/pages/tabletop/components/TabletopExitButton";
@@ -24,20 +27,29 @@ function TabletopSurface({
   topbarStatus,
   remoteTabletopId,
   withBestiary = false,
+  waitingHint,
+  playerExit,
 }: {
   store: TabletopStore;
   forcePlayerView?: boolean;
   topbarNavigation?: ReactNode;
+  playerExit?: ReactNode;
   topbarStatus?: ReactNode;
   remoteTabletopId?: string;
   withBestiary?: boolean;
+  waitingHint?: string;
 }) {
   const [searchParams] = useSearchParams();
   const playerView = forcePlayerView || searchParams.get("view") === "players";
   const accountLibrary = useAccountLibrary(withBestiary && !playerView);
 
   return playerView ? (
-    <PlayerScreen store={store} remoteTabletopId={remoteTabletopId} />
+    <PlayerScreen
+      store={store}
+      remoteTabletopId={remoteTabletopId}
+      waitingHint={waitingHint}
+      exitAction={playerExit}
+    />
   ) : (
     <EditorApp
       store={store}
@@ -90,11 +102,17 @@ export function RemoteTabletopPage({
   const { id = "" } = useParams();
   const navigate = useNavigate();
 
-  const store = useMemo(() => createRemoteTabletopStore(id), [id]);
-
   const loadTabletop = useCallback(() => getTabletop(id), [id]);
   const tabletop = useAsyncData(loadTabletop, [id]);
   const campaignId = tabletop.data?.campaignId ?? null;
+  const membership = useCampaignMembership(campaignId ?? "");
+  const roleKnown = campaignId !== null && !membership.pending;
+  const member = roleKnown && membership.role === "player";
+
+  const store = useMemo(
+    () => (member ? memberTabletopStore : createRemoteTabletopStore(id)),
+    [id, member],
+  );
 
   if (tabletop.error) {
     return (
@@ -111,30 +129,38 @@ export function RemoteTabletopPage({
     );
   }
 
+  if (!roleKnown) {
+    return (
+      <PageShell title="Abrindo a mesa">
+        <ListSkeleton rows={2} />
+      </PageShell>
+    );
+  }
+
+  const exitButton = (
+    <TabletopExitButton
+      label={member ? "Campanha" : "Mesas"}
+      title={campaignId ? "Voltar para a campanha" : "Voltar para as campanhas"}
+      onLeave={() => {
+        void navigate(campaignId ? `/campaigns/${campaignId}` : "/campaigns", {
+          replace: true,
+        });
+      }}
+    />
+  );
+
   return (
     <TabletopSurface
       store={store}
-      forcePlayerView={playerView}
+      forcePlayerView={playerView || member}
       remoteTabletopId={id}
-      withBestiary
-      topbarStatus={<SyncIndicator tabletopId={id} />}
-      topbarNavigation={
-        <>
-          <TabletopExitButton
-            label="Mesas"
-            title={
-              campaignId
-                ? "Voltar para as mesas da campanha"
-                : "Voltar para as campanhas"
-            }
-            onLeave={() => {
-              void navigate(campaignId ? `/campaigns/${campaignId}` : "/campaigns", {
-                replace: true,
-              });
-            }}
-          />
-        </>
+      withBestiary={!member}
+      waitingHint={
+        member ? "A cena aparece assim que o mestre abrir a mesa." : undefined
       }
+      topbarStatus={member ? undefined : <SyncIndicator tabletopId={id} />}
+      topbarNavigation={exitButton}
+      playerExit={exitButton}
     />
   );
 }

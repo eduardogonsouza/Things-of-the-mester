@@ -20,7 +20,7 @@ import { ApiError } from "@/api/client";
 import { listCampaigns } from "@/api/campaigns";
 import { uploadCampaign } from "@/api/guest";
 import { putSnapshot } from "@/api/sync";
-import { createTabletop } from "@/api/tabletops";
+import { getCampaignTabletop } from "@/api/tabletops";
 import type { Campaign } from "@/types/api";
 import { useAuth } from "@/components/AuthProvider";
 import { env } from "@/helpers/env";
@@ -117,18 +117,15 @@ export function GuestUploadButton() {
           return;
         }
 
-        const tabletop = await createTabletop(selectedCampaignId, {
-          name: tabletopName.trim(),
-        });
+        const tabletop = await getCampaignTabletop(selectedCampaignId);
 
         try {
           await putSnapshot(tabletop.id, tabletop.revision, snapshot);
         } catch (cause) {
-
           toast.error(
             cause instanceof ApiError
-              ? `A mesa "${tabletop.name}" foi criada na campanha, mas o conteúdo não subiu: ${cause.message}`
-              : `A mesa "${tabletop.name}" foi criada na campanha, mas o conteúdo não subiu.`,
+              ? `O conteúdo não substituiu a mesa "${tabletop.name}": ${cause.message}`
+              : `O conteúdo não substituiu a mesa "${tabletop.name}".`,
           );
           return;
         }
@@ -173,10 +170,9 @@ export function GuestUploadButton() {
   const canSubmit =
     authenticated &&
     !busy &&
-    tabletopName.trim().length > 0 &&
     (target === "existing"
       ? selectedCampaignId !== null
-      : campaignName.trim().length > 0);
+      : campaignName.trim().length > 0 && tabletopName.trim().length > 0);
 
   return (
     <AlertDialog open={open} onOpenChange={(next) => {
@@ -258,7 +254,7 @@ export function GuestUploadButton() {
                   variant={target === "existing" ? "secondary" : "ghost"}
                   onClick={() => setTarget("existing")}
                 >
-                  Usar campanha existente
+                  Substituir mesa existente
                 </Button>
               </div>
             </div>
@@ -313,15 +309,21 @@ export function GuestUploadButton() {
                 )}
               </div>
             )}
-            <div className="space-y-2">
-              <Label htmlFor="tabletopName">Nome da mesa</Label>
-              <Input
-                id="tabletopName"
-                maxLength={120}
-                value={tabletopName}
-                onChange={(event) => setTabletopName(event.target.value)}
-              />
-            </div>
+            {target === "new" ? (
+              <div className="space-y-2">
+                <Label htmlFor="tabletopName">Nome da mesa</Label>
+                <Input
+                  id="tabletopName"
+                  maxLength={120}
+                  value={tabletopName}
+                  onChange={(event) => setTabletopName(event.target.value)}
+                />
+              </div>
+            ) : (
+              <p className="guest-upload-empty" role="status">
+                O conteúdo atual da mesa desta campanha será substituído.
+              </p>
+            )}
           </div>
         ) : null}
 

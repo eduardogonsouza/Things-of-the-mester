@@ -2,7 +2,12 @@ export const queryKeys = {
   campaigns: {
     all: ["campaigns"] as const,
     detail: (id: string) => ["campaigns", id] as const,
-    tabletops: (id: string) => ["campaigns", id, "tabletops"] as const,
+    tabletop: (id: string) => ["campaigns", id, "tabletop"] as const,
+    members: (id: string) => ["campaigns", id, "members"] as const,
+    invites: (id: string) => ["campaigns", id, "invites"] as const,
+  },
+  invites: {
+    preview: (token: string) => ["invites", token] as const,
   },
   tabletops: {
     detail: (id: string) => ["tabletops", id] as const,
@@ -18,8 +23,13 @@ export const queryKeys = {
     campaigns: ["trash", "campaigns"] as const,
     tabletops: ["trash", "tabletops"] as const,
   },
-  prep: {
-    tabletop: (id: string) => ["tabletops", id, "prep"] as const,
+  catalog: {
+    all: (campaignId: string | null) => ["catalog", campaignId] as const,
+  },
+  characters: {
+    all: ["characters"] as const,
+    byCampaign: (id: string) => ["characters", "campaign", id] as const,
+    detail: (id: string) => ["characters", id] as const,
   },
   bestiary: {
     all: ["bestiary"] as const,

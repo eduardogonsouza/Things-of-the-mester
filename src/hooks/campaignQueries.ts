@@ -11,11 +11,9 @@ import {
 } from "@/api/campaigns";
 import {
   archiveTabletop,
-  createTabletop,
-  listTabletops,
+  getCampaignTabletop,
   listTrashedTabletops,
   purgeTabletop,
-  renameTabletop,
   restoreTabletop,
 } from "@/api/tabletops";
 import { queryKeys } from "@/api/queryKeys";
@@ -45,11 +43,12 @@ export function useTrash() {
   return { campaigns, tabletops };
 }
 
-export function useTabletops(campaignId: string) {
+export function useCampaignTabletop(campaignId: string) {
   return useQuery({
-    queryKey: queryKeys.campaigns.tabletops(campaignId),
-    queryFn: () => listTabletops(campaignId),
+    queryKey: queryKeys.campaigns.tabletop(campaignId),
+    queryFn: () => getCampaignTabletop(campaignId),
     enabled: campaignId.length > 0,
+    retry: false,
   });
 }
 
@@ -131,59 +130,17 @@ export function useArchiveCampaign() {
   });
 }
 
-export function useCreateTabletop(campaignId: string) {
-  const client = useQueryClient();
-
-  return useMutation({
-    mutationFn: (name: string) => createTabletop(campaignId, { name }),
-    onSuccess: (tabletop) => {
-      client.setQueryData<Tabletop[]>(
-        queryKeys.campaigns.tabletops(campaignId),
-        (current) => (current ? [tabletop, ...current] : [tabletop]),
-      );
-      toast.success("Mesa criada.");
-    },
-    onError: (error) => toast.error(describe(error, "Não foi possível criar a mesa.")),
-  });
-}
-
-export function useRenameTabletop(campaignId: string) {
-  const client = useQueryClient();
-  const key = queryKeys.campaigns.tabletops(campaignId);
-
-  return useMutation({
-    mutationFn: ({ id, name }: { id: string; name: string }) => renameTabletop(id, name),
-    onMutate: async ({ id, name }) => {
-      await client.cancelQueries({ queryKey: key });
-      const previous = client.getQueryData<Tabletop[]>(key);
-
-      client.setQueryData<Tabletop[]>(key, (current) =>
-        current?.map((tabletop) => (tabletop.id === id ? { ...tabletop, name } : tabletop)),
-      );
-
-      return { previous };
-    },
-    onError: (error, _input, context) => {
-      if (context?.previous) client.setQueryData(key, context.previous);
-      toast.error(describe(error, "Não foi possível renomear a mesa."));
-    },
-    onSettled: () => client.invalidateQueries({ queryKey: key }),
-  });
-}
-
 export function useArchiveTabletop(campaignId: string) {
   const client = useQueryClient();
-  const key = queryKeys.campaigns.tabletops(campaignId);
+  const key = queryKeys.campaigns.tabletop(campaignId);
 
   return useMutation({
     mutationFn: archiveTabletop,
-    onMutate: async (id: string) => {
+    onMutate: async () => {
       await client.cancelQueries({ queryKey: key });
-      const previous = client.getQueryData<Tabletop[]>(key);
+      const previous = client.getQueryData<Tabletop>(key);
 
-      client.setQueryData<Tabletop[]>(key, (current) =>
-        current?.filter((tabletop) => tabletop.id !== id),
-      );
+      client.setQueryData<Tabletop>(key, undefined);
 
       return { previous };
     },
@@ -194,6 +151,7 @@ export function useArchiveTabletop(campaignId: string) {
     onSuccess: () => toast.success("Mesa movida para a lixeira."),
     onSettled: () => {
       void client.invalidateQueries({ queryKey: key });
+      void client.invalidateQueries({ queryKey: queryKeys.campaigns.all });
       void client.invalidateQueries({ queryKey: queryKeys.trash.tabletops });
     },
   });
