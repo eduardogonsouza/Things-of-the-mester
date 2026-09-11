@@ -1,33 +1,23 @@
 import { attributes, toNumber } from "@/helpers/bestiary/ordemParanormal";
 
-const RADIUS = 35;
-const CENTER = 50;
-
+// Centros dos cinco círculos da arte original (não formam um pentágono regular).
 const POSITION_BY_ATTRIBUTE = {
-  AGI: 0,
-  INT: 1,
-  VIG: 2,
-  PRE: 3,
-  FOR: 4,
+  AGI: { x: 50, y: 17.2 },
+  INT: { x: 83.8, y: 40.2 },
+  VIG: { x: 70, y: 80.1 },
+  PRE: { x: 30, y: 80.1 },
+  FOR: { x: 16.2, y: 40.2 },
 } as const;
-
-function point(index: number, total: number, radius: number) {
-  const angle = (index / total) * Math.PI * 2 - Math.PI / 2;
-  return {
-    x: CENTER + Math.cos(angle) * radius,
-    y: CENTER + Math.sin(angle) * radius,
-  };
-}
 
 export function AttributeStar({
   data,
   onChange,
+  disabled = false,
 }: {
-  data: Record<string, unknown>;
+  data: Record<string, unknown> | null;
   onChange: (key: string, value: number) => void;
+  disabled?: boolean;
 }) {
-  const total = attributes.length;
-
   return (
     <div className="sh-star">
       <img
@@ -43,8 +33,7 @@ export function AttributeStar({
       </span>
 
       {attributes.map((attribute) => {
-        const index = POSITION_BY_ATTRIBUTE[attribute.short];
-        const position = point(index, total, RADIUS);
+        const position = POSITION_BY_ATTRIBUTE[attribute.short];
         return (
           <div
             className="sh-attr"
@@ -55,7 +44,9 @@ export function AttributeStar({
               type="number"
               min={0}
               max={10}
-              value={toNumber(data[attribute.key])}
+              value={data === null ? "" : toNumber(data[attribute.key])}
+              placeholder="—"
+              disabled={disabled || data === null}
               aria-label={attribute.label}
               onChange={(event) => onChange(attribute.key, Number(event.target.value))}
             />
