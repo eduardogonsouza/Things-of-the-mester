@@ -4,10 +4,15 @@ import {
   type TabletopDocument,
 } from "@/helpers/model";
 import {
+  adoptImagePayloads,
+  collectPlaceholderIds,
   dehydrateImages,
+  hydrateImages,
   hydrateStoredImages,
+  readStoredImagePayloads,
 } from "@/stores/imageBlobStore";
-import type { LiveScene } from "@/stores/live/protocol";
+import { findAssetIdForSource, resolveLiveAssets } from "@/stores/sync/assetPipeline";
+import type { LiveAssetMap, LiveScene } from "@/stores/live/protocol";
 
 export function liveImageScope(remoteTabletopId?: string): string {
   return remoteTabletopId ?? "local";
@@ -41,11 +46,59 @@ export function buildLiveScene(
   return dehydrateImages(imageScope, scene, { onlyPersisted: true }).value;
 }
 
+export async function buildLiveAssets(
+  scene: LiveScene,
+  imageScope: string,
+): Promise<LiveAssetMap | undefined> {
+  const placeholders = new Set<string>();
+  collectPlaceholderIds(scene, placeholders);
+  if (placeholders.size === 0) return undefined;
+
+  const payloads = await readStoredImagePayloads(imageScope, placeholders);
+  const entries = await Promise.all(
+    [...payloads].map(
+      async ([placeholder, source]) =>
+        [placeholder, await findAssetIdForSource(source)] as const,
+    ),
+  );
+
+  const assets: LiveAssetMap = {};
+  for (const [placeholder, assetId] of entries) {
+    if (assetId) assets[placeholder] = assetId;
+  }
+
+  return Object.keys(assets).length > 0 ? assets : undefined;
+}
+
+export interface LiveAssetResolution {
+  tabletopId: string;
+  assets: LiveAssetMap;
+}
+
 export async function liveSceneToDocument(
   scene: LiveScene,
   imageScope: string,
+  remote?: LiveAssetResolution,
 ): Promise<TabletopDocument> {
-  const hydrated = await hydrateStoredImages(imageScope, scene);
+  let hydrated = await hydrateStoredImages(imageScope, scene);
+
+  if (remote) {
+    const missing = new Set<string>();
+    collectPlaceholderIds(hydrated, missing);
+
+    if (missing.size > 0) {
+      const resolved = await resolveLiveAssets(
+        remote.tabletopId,
+        remote.assets,
+        missing,
+      ).catch(() => new Map<string, string>());
+
+      if (resolved.size > 0) {
+        adoptImagePayloads(resolved);
+        hydrated = hydrateImages(hydrated);
+      }
+    }
+  }
 
   return normalizeTabletopDocument({
     version: 2,

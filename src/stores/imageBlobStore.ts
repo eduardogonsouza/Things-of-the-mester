@@ -168,6 +168,27 @@ export async function loadImageBlobs(
   }
 }
 
+export async function readStoredImagePayloads(
+  scope: string,
+  ids: Iterable<string>,
+): Promise<Map<string, string>> {
+  const wanted = [...new Set(ids)];
+  if (wanted.length === 0) return new Map();
+
+  await loadImageBlobs(scope, wanted);
+
+  const payloads = new Map<string, string>();
+  for (const id of wanted) {
+    const data = readContent(id);
+    if (data !== undefined) payloads.set(id, data);
+  }
+  return payloads;
+}
+
+export function adoptImagePayloads(payloads: Map<string, string>): void {
+  for (const [id, data] of payloads) rememberContent(id, data);
+}
+
 export function hydrateImages<T>(value: T): T {
   return mapImageFields(value, (image) => {
     const id = placeholderId(image);

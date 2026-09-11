@@ -4,6 +4,7 @@ import type { Point, TabletopDocument } from "@/helpers/model";
 import type { TabletopStore } from "@/stores/tabletopStore";
 import { openLiveChannel, type LiveChannel } from "@/stores/live/channel";
 import { liveImageScope, liveSceneToDocument } from "@/stores/live/projection";
+import type { LiveAssetMap } from "@/stores/live/protocol";
 import {
   EMPTY_OVERLAYS,
   type LiveCamera,
@@ -158,10 +159,17 @@ export function useLiveReceiver(
     let active = true;
     const imageScope = liveImageScope(remoteTabletopId);
 
-    const adoptSnapshot = (revision: number, rawScene: unknown) => {
+    const adoptSnapshot = (
+      revision: number,
+      rawScene: unknown,
+      assets: LiveAssetMap | undefined,
+    ) => {
       void liveSceneToDocument(
         rawScene as Parameters<typeof liveSceneToDocument>[0],
         imageScope,
+        remoteTabletopId && assets
+          ? { tabletopId: remoteTabletopId, assets }
+          : undefined,
       )
         .then((document) => {
           if (!active || revision < appliedRevisionRef.current) return;
@@ -174,12 +182,16 @@ export function useLiveReceiver(
         .catch(() => undefined);
     };
 
+    let snapshotReceived = false;
+    const sayHello = () => channelRef.current?.post({ type: "hello" });
+
     const channel = openLiveChannel((message) => {
       if (!active) return;
 
       switch (message.type) {
         case "snapshot":
-          adoptSnapshot(message.revision, message.scene);
+          snapshotReceived = true;
+          adoptSnapshot(message.revision, message.scene, message.assets);
           setOverlays(message.overlays);
           return;
 
@@ -237,7 +249,11 @@ export function useLiveReceiver(
         default:
           return;
       }
-    }, remoteTabletopId);
+    }, {
+      role: "player",
+      remoteTabletopId,
+      onRemoteReady: sayHello,
+    });
 
     channelRef.current = channel;
 
@@ -250,12 +266,12 @@ export function useLiveReceiver(
         camera: cameraRef.current,
       });
 
-    channel.post({ type: "hello" });
+    sayHello();
     announce(true);
-    const heartbeat = window.setInterval(
-      () => announce(true),
-      PRESENCE_HEARTBEAT_MS,
-    );
+    const heartbeat = window.setInterval(() => {
+      announce(true);
+      if (!snapshotReceived) sayHello();
+    }, PRESENCE_HEARTBEAT_MS);
     const handlePageHide = () => announce(false);
     window.addEventListener("pagehide", handlePageHide);
 

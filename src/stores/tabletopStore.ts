@@ -45,6 +45,11 @@ export const localTabletopStore: TabletopStore = {
   flushSync: flushDocumentSync,
 };
 
+export const memberTabletopStore: TabletopStore = {
+  load: async () => null,
+  save: async () => undefined,
+};
+
 export function createRemoteTabletopStore(tabletopId: string): TabletopStore {
   return {
     load: async () => {

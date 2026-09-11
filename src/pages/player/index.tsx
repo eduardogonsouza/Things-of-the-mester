@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
 import { Button } from "@/components/Button";
 import { LuMaximize, LuX } from "react-icons/lu";
 import { TabletopStage, type Viewport } from "@/components/TabletopStage";
@@ -13,11 +13,15 @@ const CHROME_IDLE_MS = 2_600;
 export interface PlayerScreenProps {
   store?: TabletopStore;
   remoteTabletopId?: string;
+  waitingHint?: string;
+  exitAction?: ReactNode;
 }
 
 export function PlayerScreen({
   store = localTabletopStore,
   remoteTabletopId,
+  waitingHint = "Abra a mesa na janela do mestre.",
+  exitAction,
 }: PlayerScreenProps = {}) {
   const hostRef = useRef<HTMLDivElement | null>(null);
   const [performanceMode] = usePerformanceMode();
@@ -126,9 +130,12 @@ export function PlayerScreen({
         .join("|")}
     >
       <div className="player-view-chrome">
-        <span className={`player-live${live ? " is-live" : ""}`}>
-          {live ? "Ao vivo" : "Aguardando"}
-        </span>
+        <div className="player-view-chrome-start">
+          {exitAction ? <div className="player-exit">{exitAction}</div> : null}
+          <span className={`player-live${live ? " is-live" : ""}`}>
+            {live ? "Ao vivo" : "Aguardando"}
+          </span>
+        </div>
         <Button
           type="button"
           variant="outline"
@@ -200,7 +207,7 @@ export function PlayerScreen({
       ) : (
         <div className="player-empty" role="status">
           <strong>Aguardando a mesa</strong>
-          <span>Abra a mesa na janela do mestre.</span>
+          <span>{waitingHint}</span>
         </div>
       )}
     </div>

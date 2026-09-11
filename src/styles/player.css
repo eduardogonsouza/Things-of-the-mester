@@ -75,7 +75,14 @@
   animation: tally-pulse 1.8s var(--ease-cine) infinite;
 }
 
-.player-fullscreen {
+.player-view-chrome-start {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.player-fullscreen,
+.player-exit > button {
   border: 1px solid var(--color-line);
   border-radius: var(--radius-md);
   background: rgba(8, 8, 10, 0.7);

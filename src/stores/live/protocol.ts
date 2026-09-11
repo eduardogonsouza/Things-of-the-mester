@@ -50,11 +50,14 @@ export interface LiveScene {
   darkness: number;
 }
 
+export type LiveAssetMap = Record<string, string>;
+
 export interface LiveSnapshotMessage {
   type: "snapshot";
   revision: number;
   scene: LiveScene;
   overlays: LiveOverlays;
+  assets?: LiveAssetMap;
 }
 
 interface LiveMoveEnvelope {
@@ -174,6 +177,7 @@ export function readLiveMessage(value: unknown): LiveMessage | null {
         revision: value.revision,
         scene: value.scene as unknown as LiveScene,
         overlays: readOverlays(value.overlays),
+        assets: readAssetMap(value.assets),
       };
     }
 
@@ -259,6 +263,25 @@ export function readLiveMessage(value: unknown): LiveMessage | null {
     default:
       return null;
   }
+}
+
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+const MAX_ASSET_ENTRIES = 2_000;
+
+function readAssetMap(value: unknown): LiveAssetMap | undefined {
+  if (!isRecord(value)) return undefined;
+
+  const map: LiveAssetMap = {};
+  let count = 0;
+  for (const [placeholder, assetId] of Object.entries(value)) {
+    if (count >= MAX_ASSET_ENTRIES) break;
+    if (!isNonEmptyString(placeholder) || typeof assetId !== "string") continue;
+    if (!UUID.test(assetId)) continue;
+    map[placeholder] = assetId;
+    count += 1;
+  }
+
+  return count > 0 ? map : undefined;
 }
 
 function readOverlays(value: unknown): LiveOverlays {

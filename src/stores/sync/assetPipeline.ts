@@ -1,4 +1,9 @@
-import { signAssets, uploadAssetIdCached } from "@/api/assets";
+import {
+  findUploadedAssetId,
+  signAssets,
+  signTabletopAssets,
+  uploadAssetIdCached,
+} from "@/api/assets";
 import { ByteLruCache } from "@/helpers/assets/byteLruCache";
 import { IMAGE_PAYLOAD_BUDGET_BYTES } from "@/helpers/assets/memoryBudget";
 import { blobToDataUrl, inspectImageBlob } from "@/helpers/assets/imagePipeline";
@@ -103,6 +108,120 @@ const uploadedAssetUris = new ByteLruCache<string>(IMAGE_PAYLOAD_BUDGET_BYTES);
 
 export function clearUploadedAssetUriCache(): void {
   uploadedAssetUris.clear();
+}
+
+const liveAssetDataUrls = new ByteLruCache<string>(IMAGE_PAYLOAD_BUDGET_BYTES);
+
+const LIVE_ASSET_RETRY_MS = 30_000;
+const liveAssetRequests = new Map<string, Promise<string | null>>();
+const liveAssetRetryAt = new Map<string, number>();
+
+function groupPlaceholdersByAsset(
+  assets: Record<string, string>,
+  placeholders: Iterable<string>,
+): Map<string, string[]> {
+  const byAsset = new Map<string, string[]>();
+
+  for (const placeholder of new Set(placeholders)) {
+    const assetId = assets[placeholder];
+    if (!assetId) continue;
+
+    const owners = byAsset.get(assetId);
+    if (owners) owners.push(placeholder);
+    else byAsset.set(assetId, [placeholder]);
+  }
+
+  return byAsset;
+}
+
+function needsLiveAssetRequest(assetId: string, now: number): boolean {
+  return (
+    liveAssetDataUrls.get(assetId) === undefined &&
+    !liveAssetRequests.has(assetId) &&
+    (liveAssetRetryAt.get(assetId) ?? 0) <= now
+  );
+}
+
+function settleLiveAsset(assetId: string, dataUrl: string | null): string | null {
+  liveAssetRequests.delete(assetId);
+
+  if (dataUrl === null) {
+    liveAssetRetryAt.set(assetId, Date.now() + LIVE_ASSET_RETRY_MS);
+    return null;
+  }
+
+  liveAssetRetryAt.delete(assetId);
+  liveAssetDataUrls.set(assetId, {
+    value: dataUrl,
+    bytes: dataUrl.length,
+    pinned: false,
+  });
+  return dataUrl;
+}
+
+function requestLiveAssets(tabletopId: string, assetIds: string[]): void {
+  const signedUrls = signTabletopAssets(tabletopId, assetIds).then(
+    ({ assets }) => new Map(assets.map((asset) => [asset.id, asset.url])),
+  );
+
+  for (const assetId of assetIds) {
+    const request = signedUrls
+      .then((urls) => {
+        const url = urls.get(assetId);
+        return url ? urlToDataUrl(url, assetId) : null;
+      })
+      .catch(() => null)
+      .then((dataUrl) => settleLiveAsset(assetId, dataUrl));
+
+    liveAssetRequests.set(assetId, request);
+  }
+}
+
+export async function resolveLiveAssets(
+  tabletopId: string,
+  assets: Record<string, string>,
+  placeholders: Iterable<string>,
+): Promise<Map<string, string>> {
+  const byAsset = groupPlaceholdersByAsset(assets, placeholders);
+  const now = Date.now();
+  const missing = [...byAsset.keys()].filter((assetId) =>
+    needsLiveAssetRequest(assetId, now),
+  );
+  if (missing.length > 0) requestLiveAssets(tabletopId, missing);
+
+  const resolved = new Map<string, string>();
+  await Promise.all(
+    [...byAsset].map(async ([assetId, owners]) => {
+      const dataUrl =
+        liveAssetDataUrls.get(assetId)?.value ??
+        (await liveAssetRequests.get(assetId)) ??
+        null;
+      if (!dataUrl) return;
+      for (const placeholder of owners) resolved.set(placeholder, dataUrl);
+    }),
+  );
+
+  return resolved;
+}
+
+export async function findAssetIdForSource(
+  source: string,
+): Promise<string | null> {
+  const known = uploadedAssetUris.get(source)?.value;
+  if (known !== undefined) return assetIdFromUri(known);
+
+  const assetId = await imageSourceToBlob(source)
+    .then(findUploadedAssetId)
+    .catch(() => null);
+
+  if (assetId) {
+    uploadedAssetUris.set(source, {
+      value: assetUri(assetId),
+      bytes: source.length,
+      pinned: false,
+    });
+  }
+  return assetId;
 }
 
 export async function prepareSnapshotForSync(

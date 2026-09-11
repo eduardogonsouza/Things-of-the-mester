@@ -193,7 +193,6 @@ interface TokenNodeProps {
     final?: boolean,
   ) => void;
   onNodeReady: (tokenId: string, node: Konva.Group | null) => void;
-  onDragSelect: (tokenId: string) => void;
   onInteractionStart: () => void;
   onInteractionEnd: () => void;
 }
@@ -216,7 +215,6 @@ interface ObjectNodeProps {
     final?: boolean,
   ) => void;
   onNodeReady: (objectId: string, node: Konva.Group | null) => void;
-  onDragSelect: (objectId: string) => void;
   onInteractionStart: () => void;
   onInteractionEnd: () => void;
 }
@@ -825,7 +823,6 @@ function TokenNode({
   onUpdate,
   onPreview,
   onNodeReady,
-  onDragSelect,
   onInteractionStart,
   onInteractionEnd,
 }: TokenNodeProps) {
@@ -1016,9 +1013,6 @@ function TokenNode({
           homeLayerRef.current,
           homeZIndexRef.current,
         );
-        if (!presentation && selectableTool && !selected) {
-          onDragSelect(tokenId);
-        }
         onUpdate(tokenId, { x, y });
         onInteractionEnd();
       }}
@@ -1405,7 +1399,6 @@ function ObjectNode({
   onUpdate,
   onPreview,
   onNodeReady,
-  onDragSelect,
   onInteractionStart,
   onInteractionEnd,
 }: ObjectNodeProps) {
@@ -1495,9 +1488,6 @@ function ObjectNode({
           homeLayerRef.current,
           homeZIndexRef.current,
         );
-        if (!presentation && selectableTool && !selected) {
-          onDragSelect(objectId);
-        }
         onUpdate(objectId, { x, y });
         onInteractionEnd();
       }}
@@ -3893,24 +3883,6 @@ export function TabletopStage({
     },
     [dragSelectionWith],
   );
-  const handleTokenDragSelect = useCallback(
-    (tokenId: string) => {
-      if (multiTokenIdsRef.current.includes(tokenId)) {
-        return;
-      }
-      onSelectToken(tokenId);
-    },
-    [onSelectToken],
-  );
-  const handleObjectDragSelect = useCallback(
-    (objectId: string) => {
-      if (multiObjectIdsRef.current.includes(objectId)) {
-        return;
-      }
-      onSelectObject(objectId);
-    },
-    [onSelectObject],
-  );
   const renderStackEntry = (entry: (typeof renderedStackEntries)[number]) => {
     if (entry.kind === "token") {
       const token = entry.entity;
@@ -3937,7 +3909,6 @@ export function TabletopStage({
           onUpdate={onUpdateToken}
           onPreview={handleTokenPreview}
           onNodeReady={handleTokenNodeReady}
-          onDragSelect={handleTokenDragSelect}
         />
       );
     }
@@ -3961,7 +3932,6 @@ export function TabletopStage({
         onUpdate={onUpdateObject}
         onPreview={handleObjectPreview}
         onNodeReady={handleObjectNodeReady}
-        onDragSelect={handleObjectDragSelect}
       />
     );
   };

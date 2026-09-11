@@ -3,6 +3,7 @@ import type { EntityMover } from "@/components/TabletopStage";
 import type { Point, TabletopDocument } from "@/helpers/model";
 import { openLiveChannel, type LiveChannel } from "@/stores/live/channel";
 import {
+  buildLiveAssets,
   buildLiveScene,
   liveImageScope,
   liveSourcesMatch,
@@ -11,10 +12,22 @@ import {
 } from "@/stores/live/projection";
 import {
   EMPTY_OVERLAYS,
+  type LiveAssetMap,
   type LiveCamera,
   type LiveDiceRollMessage,
   type LiveOverlays,
 } from "@/stores/live/protocol";
+
+function sameAssetMap(
+  current: LiveAssetMap | undefined,
+  next: LiveAssetMap,
+): boolean {
+  if (!current) return false;
+
+  const keys = Object.keys(next);
+  if (keys.length !== Object.keys(current).length) return false;
+  return keys.every((key) => current[key] === next[key]);
+}
 
 const PRESENCE_TIMEOUT_MS = 12_000;
 const PRESENCE_SWEEP_MS = 3_000;
@@ -58,7 +71,8 @@ export function useLiveBroadcaster(
   const lastSeenRef = useRef(0);
 
   const sentSourcesRef = useRef<LiveSceneSources | null>(null);
-  const revisionRef = useRef(0);
+  const assetsRef = useRef<LiveAssetMap | undefined>(undefined);
+  const revisionRef = useRef(Date.now());
   const sequenceRef = useRef(0);
 
   const overlaysRef = useRef<LiveOverlays>(EMPTY_OVERLAYS);
@@ -92,14 +106,35 @@ export function useLiveBroadcaster(
 
     const sources = readLiveSceneSources(documentRef.current);
     sentSourcesRef.current = sources;
+
+    const scene = buildLiveScene(documentRef.current, imageScopeRef.current);
     revisionRef.current += 1;
     channel.post({
       type: "snapshot",
       revision: revisionRef.current,
-      scene: buildLiveScene(documentRef.current, imageScopeRef.current),
+      scene,
       overlays: overlaysRef.current,
+      assets: assetsRef.current,
     });
-  }, []);
+
+    if (!remoteTabletopId) return;
+
+    void buildLiveAssets(scene, imageScopeRef.current).then((assets) => {
+      if (!assets || sameAssetMap(assetsRef.current, assets)) return;
+      assetsRef.current = assets;
+
+      const live = channelRef.current;
+      if (!live || sentSourcesRef.current !== sources) return;
+      revisionRef.current += 1;
+      live.post({
+        type: "snapshot",
+        revision: revisionRef.current,
+        scene,
+        overlays: overlaysRef.current,
+        assets,
+      });
+    });
+  }, [remoteTabletopId]);
 
   const publishScene = useCallback(
     (next: TabletopDocument) => {
@@ -281,12 +316,14 @@ export function useLiveBroadcaster(
 
         case "presence":
           if (message.connected) {
+            const unseen = lastSeenRef.current === 0;
             lastSeenRef.current = Date.now();
             setPresence({
               width: message.width,
               height: message.height,
               camera: message.camera,
             });
+            if (unseen) sendSnapshot();
           } else {
             lastSeenRef.current = 0;
             setPresence(null);
@@ -301,7 +338,7 @@ export function useLiveBroadcaster(
         default:
           return;
       }
-    }, remoteTabletopId);
+    }, { role: "master", remoteTabletopId });
 
     channelRef.current = channel;
 
