@@ -10,7 +10,7 @@ import {
   DropdownMenuTrigger,
 } from "@/components/DropdownMenu";
 import { useAuth } from "@/components/AuthProvider";
-import { LuChevronRight, LuFolderOpen, LuLibrary, LuLogOut, LuMap, LuSettings, LuTrash2 } from "react-icons/lu";
+import { LuChevronRight, LuFolderOpen, LuLibrary, LuLogOut, LuMap, LuSettings, LuTrash2, LuUsers } from "react-icons/lu";
 import { LogoMark } from "@/components/LogoMark";
 import { usePreferences } from "@/hooks/usePreferences";
 import { useShortcuts } from "@/hooks/useShortcuts";
@@ -18,6 +18,7 @@ import { useShortcuts } from "@/hooks/useShortcuts";
 export { PageShell as Page, type PageShellProps as PageProps } from "@/components/PageShell";
 
 const navigation = [
+  { to: "/fichas", label: "Minhas fichas", icon: LuUsers },
   { to: "/campaigns", label: "Campanhas", icon: LuFolderOpen },
   { to: "/library", label: "Biblioteca", icon: LuLibrary },
   { to: "/guest", label: "Mesa local", icon: LuMap },
@@ -48,6 +49,7 @@ export function AppShell() {
   const shortcuts = useMemo(
     () => [
       { key: "g", handler: () => navigate("/campaigns") },
+      { key: "f", handler: () => navigate("/fichas") },
       { key: "b", handler: () => navigate("/library") },
       { key: ",", handler: () => navigate("/settings") },
       { key: "[", handler: () => update({ railCollapsed: !compact }) },
@@ -72,7 +74,7 @@ export function AppShell() {
         className="order-2 flex w-full shrink-0 items-center gap-1 overflow-x-auto border-t border-line-soft bg-ink-900 px-2 py-2 md:order-1 md:col-start-1 md:h-dvh md:w-(--rail-w) md:flex-col md:items-stretch md:gap-6 md:overflow-x-visible md:border-t-0 md:border-r md:px-3 md:py-4 md:transition-[width] md:duration-200"
       >
         <Link
-          to="/campaigns"
+          to="/fichas"
           aria-label="Mester"
           className={`hidden h-9 items-center rounded-md md:flex ${
             compact ? "justify-center" : "gap-2.5 px-2"
@@ -90,9 +92,6 @@ export function AppShell() {
           aria-label="Navegação principal"
           className="flex items-center gap-1 md:flex-col md:items-stretch md:gap-0.5"
         >
-          {compact ? null : (
-            <p className="eyebrow mb-2 hidden px-3 text-ink-400 md:block">Sua mesa</p>
-          )}
           {navigation.map(({ to, label, icon: Icon }) => (
             <NavLink
               key={to}
@@ -156,7 +155,7 @@ export function AppShell() {
             </DropdownMenuTrigger>
             <DropdownMenuContent align="end">
               <DropdownMenuGroup>
-                <DropdownMenuLabel>{email ?? "Perfil do mestre"}</DropdownMenuLabel>
+                <DropdownMenuLabel>{email ?? "Minha conta"}</DropdownMenuLabel>
               </DropdownMenuGroup>
               <DropdownMenuSeparator />
               <DropdownMenuItem onClick={() => navigate("/settings")}>

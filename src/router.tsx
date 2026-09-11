@@ -12,6 +12,18 @@ function lazyPage<Key extends string>(
   return lazy(() => load().then((module) => ({ default: module[name] })));
 }
 
+const CharactersPage = lazyPage(
+  () => import("@/pages/characters"),
+  "CharactersPage",
+);
+const CharacterWizardPage = lazyPage(
+  () => import("@/pages/character-wizard"),
+  "CharacterWizardPage",
+);
+const CharacterPage = lazyPage(
+  () => import("@/pages/character"),
+  "CharacterPage",
+);
 const CampaignsPage = lazyPage(
   () => import("@/pages/campaigns"),
   "CampaignsPage",
@@ -19,6 +31,14 @@ const CampaignsPage = lazyPage(
 const CampaignPage = lazyPage(
   () => import("@/pages/campaign"),
   "CampaignPage",
+);
+const CampaignCharactersPage = lazyPage(
+  () => import("@/pages/campaign-characters"),
+  "CampaignCharactersPage",
+);
+const CampaignPlayersPage = lazyPage(
+  () => import("@/pages/campaign-players"),
+  "CampaignPlayersPage",
 );
 const LibraryPage = lazyPage(() => import("@/pages/library"), "LibraryPage");
 const LibraryItemPage = lazyPage(
@@ -46,11 +66,11 @@ const CreaturePage = lazyPage(
   "CreaturePage",
 );
 const TrashPage = lazyPage(() => import("@/pages/trash"), "TrashPage");
-const PrepPage = lazyPage(() => import("@/pages/prep"), "PrepPage");
 const SettingsPage = lazyPage(
   () => import("@/pages/settings"),
   "SettingsPage",
 );
+const InvitePage = lazyPage(() => import("@/pages/invite"), "InvitePage");
 const NotFoundPage = lazyPage(() => import("@/pages/not-found"), "NotFoundPage");
 
 const GuestTabletopPage = lazy(() =>
@@ -127,20 +147,24 @@ export function AppRoutes() {
           </RequireAuth>
         }
       >
+        <Route path="/fichas" element={<CharactersPage />} />
+        <Route path="/fichas/nova" element={<CharacterWizardPage />} />
+        <Route path="/fichas/:id" element={<CharacterPage />} />
         <Route path="/campaigns" element={<CampaignsPage />} />
         <Route path="/campaigns/:id" element={<CampaignPage />} />
+        <Route path="/campaigns/:id/fichas" element={<CampaignCharactersPage />} />
+        <Route path="/campaigns/:id/jogadores" element={<CampaignPlayersPage />} />
         <Route
           path="/bestiario"
           element={<Navigate to="/library/tokens" replace />}
         />
         <Route path="/bestiario/:id" element={<CreaturePage />} />
         <Route path="/lixeira" element={<TrashPage />} />
-        <Route path="/mesa/:id/preparo" element={<PrepPage />} />
         <Route path="/library" element={<Navigate to="/library/tokens" replace />} />
         <Route path="/library/:kind" element={<LibraryPage />} />
         <Route path="/library/:kind/:id" element={<LibraryItemPage />} />
         <Route path="/settings" element={<SettingsPage />} />
-        <Route path="/dashboard" element={<Navigate to="/campaigns" replace />} />
+        <Route path="/dashboard" element={<Navigate to="/fichas" replace />} />
         <Route path="/profile" element={<Navigate to="/settings" replace />} />
       </Route>
       <Route
@@ -163,6 +187,8 @@ export function AppRoutes() {
           </RequireAuth>
         }
       />
+
+      <Route path="/convite/:token" element={<InvitePage />} />
 
       <Route path="*" element={<NotFoundPage />} />
     </Routes>

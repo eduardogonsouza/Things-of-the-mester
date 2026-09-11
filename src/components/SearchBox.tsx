@@ -1,6 +1,9 @@
 import { cn } from "@/helpers/cn";
 import { LuSearch, LuX } from "react-icons/lu";
-import { RECESS_PLACEHOLDER, RECESS_SURFACE_WITHIN } from "@/components/surfaces";
+import {
+  RECESS_PLACEHOLDER,
+  RECESS_SURFACE_WITHIN,
+} from "@/components/surfaces";
 
 export interface SearchBoxProps {
   value: string;

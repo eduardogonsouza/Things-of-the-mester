@@ -107,6 +107,12 @@ function assertSafeApiPath(path: string): void {
   }
 }
 
+function contentTypeFor(body: unknown): string | false {
+  return body === undefined || body instanceof FormData
+    ? false
+    : "application/json";
+}
+
 function toApiError(status: number, payload: unknown): ApiError {
   if (
     typeof payload === "object" &&
@@ -143,12 +149,11 @@ export async function apiFetch<T>(
 
   assertSafeApiPath(path);
 
-  const isFormData = options.body instanceof FormData;
-  const headers: Record<string, string> = { Accept: "application/json" };
+  const headers: Record<string, string | false> = {
+    Accept: "application/json",
+    "Content-Type": contentTypeFor(options.body),
+  };
 
-  if (options.body !== undefined && !isFormData) {
-    headers["Content-Type"] = "application/json";
-  }
   if (options.idempotencyKey) {
     headers["Idempotency-Key"] = options.idempotencyKey;
   }

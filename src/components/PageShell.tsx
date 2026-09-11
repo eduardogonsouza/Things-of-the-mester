@@ -30,14 +30,17 @@ export function PageShell({
   return (
     <main
       id="main-content"
-      className="mx-auto flex w-full max-w-[1280px] flex-col gap-6 px-4 py-6 sm:px-6 sm:py-8 lg:gap-7 lg:px-10"
+      className="mx-auto flex w-full max-w-7xl flex-col gap-6 px-4 py-6 sm:px-6 sm:py-8 lg:gap-7 lg:px-10"
     >
       <header className="flex flex-col gap-5">
         {breadcrumbs && breadcrumbs.length > 0 ? (
           <nav aria-label="Caminho da página">
             <ol className="flex flex-wrap items-center gap-1.5 eyebrow text-ink-400">
               {breadcrumbs.map((entry, index) => (
-                <li key={`${entry.label}-${index}`} className="flex items-center gap-1.5">
+                <li
+                  key={`${entry.label}-${index}`}
+                  className="flex items-center gap-1.5"
+                >
                   {index > 0 ? (
                     <LuChevronRight size={11} className="text-ink-600" />
                   ) : null}
@@ -107,7 +110,11 @@ export function CenteredCard({ children }: { children: ReactNode }) {
   );
 }
 
-export function LoadingState({ variant = "grid" }: { variant?: "grid" | "list" }) {
+export function LoadingState({
+  variant = "grid",
+}: {
+  variant?: "grid" | "list";
+}) {
   const count = variant === "grid" ? 6 : 4;
   return (
     <div
@@ -124,7 +131,9 @@ export function LoadingState({ variant = "grid" }: { variant?: "grid" | "list" }
           key={index}
           className="flex flex-col gap-3 rounded-lg border border-line-soft bg-ink-850 p-4"
         >
-          {variant === "grid" ? <Skeleton className="h-24 w-full rounded-md" /> : null}
+          {variant === "grid" ? (
+            <Skeleton className="h-24 w-full rounded-md" />
+          ) : null}
           <Skeleton className="h-3.5 w-2/3 rounded-sm" />
           <Skeleton className="h-2.5 w-1/3 rounded-sm" />
         </div>
@@ -146,8 +155,10 @@ export function ErrorState({
       role="alert"
       className="flex flex-wrap items-center gap-5 rounded-xl bg-alarm-soft/40 p-5 shadow-[inset_0_0_0_1px_rgba(226,72,61,0.35)]"
     >
-      <div className="flex min-w-[240px] flex-1 flex-col gap-1">
-          <p className="text-md font-semibold text-paper">Não foi possível carregar</p>
+      <div className="flex min-w-60 flex-1 flex-col gap-1">
+        <p className="text-md font-semibold text-paper">
+          Não foi possível carregar
+        </p>
         <p className="text-sm text-ink-300">{message}</p>
       </div>
       {onRetry ? (
@@ -183,7 +194,9 @@ export function EmptyState({
         <h2 className="font-cond text-xl font-bold tracking-[0.02em] text-paper uppercase">
           {title}
         </h2>
-        <p className="mx-auto max-w-[46ch] text-sm text-ink-300">{description}</p>
+        <p className="mx-auto max-w-[46ch] text-sm text-ink-300">
+          {description}
+        </p>
       </div>
       {action}
     </section>

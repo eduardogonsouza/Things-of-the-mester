@@ -67,7 +67,7 @@ function ProfileSection({ email }: { email: string | null }) {
         <Avatar initial={initial} size="lg" />
         <div className="flex min-w-0 flex-col gap-0.5">
           <p className="text-md font-semibold text-paper">
-            {displayName.trim() || "Mestre sem nome"}
+            {displayName.trim() || "Usuário sem nome"}
           </p>
           <p className="truncate text-sm text-ink-400">{email ?? "—"}</p>
         </div>

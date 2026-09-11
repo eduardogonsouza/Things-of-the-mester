@@ -16,8 +16,8 @@ export function NotFoundPage() {
         </p>
       </div>
       <div className="flex flex-wrap items-center justify-center gap-2">
-        <Link to="/campaigns" className={buttonVariants({ variant: "tally" })}>
-          Ir para campanhas
+        <Link to="/fichas" className={buttonVariants({ variant: "tally" })}>
+          Ir para minhas fichas
         </Link>
         <Link to="/guest" className={buttonVariants({ variant: "outline" })}>
           Abrir mesa local

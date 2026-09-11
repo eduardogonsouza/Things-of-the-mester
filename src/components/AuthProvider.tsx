@@ -25,6 +25,20 @@ export type { AuthStatus } from "@/hooks/useSupabaseSession";
 
 export type OAuthProvider = "google" | "discord";
 
+export interface ProviderSignInOptions {
+  returnTo?: unknown;
+  chooseAccount?: boolean;
+}
+
+export interface SignOutOptions {
+  scope?: "global" | "local";
+}
+
+const ACCOUNT_CHOOSER: Record<OAuthProvider, Record<string, string>> = {
+  google: { prompt: "select_account" },
+  discord: { prompt: "consent" },
+};
+
 export interface PasswordSignUpResult {
   confirmationRequired: boolean;
   status: AuthStatus;
@@ -55,9 +69,9 @@ export interface AuthContextValue {
   signInWithPassword: (email: string, password: string) => Promise<AuthStatus>;
   signInWithProvider: (
     provider: OAuthProvider,
-    returnTo?: unknown,
+    options?: ProviderSignInOptions,
   ) => Promise<void>;
-  signOut: () => Promise<void>;
+  signOut: (options?: SignOutOptions) => Promise<void>;
   signUpWithPassword: (
     email: string,
     password: string,
@@ -108,13 +122,19 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   }, [state.status]);
 
   const signInWithProvider = useCallback(
-    async (provider: OAuthProvider, returnTo?: unknown) => {
+    async (
+      provider: OAuthProvider,
+      { returnTo, chooseAccount = false }: ProviderSignInOptions = {},
+    ) => {
       const client = requireSupabaseClient();
       const flow = beginAuthFlow("oauth", returnTo);
 
       const { error } = await client.auth.signInWithOAuth({
         provider,
-        options: { redirectTo: flow.callbackUrl },
+        options: {
+          redirectTo: flow.callbackUrl,
+          ...(chooseAccount ? { queryParams: ACCOUNT_CHOOSER[provider] } : {}),
+        },
       });
       if (error) {
         discardAuthFlow(flow.flowId);
@@ -260,13 +280,13 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     return inspectSession(data.session);
   }, [inspectSession, supabase]);
 
-  const signOut = useCallback(async () => {
+  const signOut = useCallback(async ({ scope = "global" }: SignOutOptions = {}) => {
     clearSession();
     queryClient.clear();
     if (!supabase) return;
 
     try {
-      const { error } = await supabase.auth.signOut();
+      const { error } = await supabase.auth.signOut({ scope });
       if (error) throw error;
     } catch {
       await supabase.auth.signOut({ scope: "local" }).catch(() => undefined);

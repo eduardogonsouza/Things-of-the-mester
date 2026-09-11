@@ -1,7 +1,7 @@
 import type { ReactNode } from "react";
 import { Navigate, useLocation } from "react-router-dom";
 import { useAuth } from "@/components/AuthProvider";
-import { safeReturnPath } from "@/helpers/auth/security";
+import { returnPathAfterSignIn } from "@/helpers/pendingInvite";
 
 function Restoring() {
   return (
@@ -45,7 +45,7 @@ export function RedirectIfAuthenticated({ children }: { children: ReactNode }) {
   }
 
   if (status === "authenticated") {
-    return <Navigate to={safeReturnPath(requestedPath)} replace />;
+    return <Navigate to={returnPathAfterSignIn(requestedPath)} replace />;
   }
 
   return children;
