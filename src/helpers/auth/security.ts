@@ -106,7 +106,7 @@ export function describePasswordProblem(
 
 export function safeReturnPath(
   candidate: unknown,
-  fallback = "/campaigns",
+  fallback = "/fichas",
 ): string {
   if (
     typeof candidate !== "string" ||

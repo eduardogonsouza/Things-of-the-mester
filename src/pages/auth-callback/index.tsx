@@ -16,7 +16,7 @@ import {
 } from "@/helpers/auth/callbackParams";
 import { describeAuthError } from "@/helpers/auth/errors";
 import { consumeAuthFlow } from "@/helpers/auth/flowStorage";
-import { safeReturnPath } from "@/helpers/auth/security";
+import { returnPathAfterSignIn } from "@/helpers/pendingInvite";
 import { CenteredCard } from "@/components/PageShell";
 
 const EMPTY_MESSAGE =
@@ -31,7 +31,7 @@ function emailLinkDestination(
   if (type === "recovery") return "/auth/update-password";
 
   const flow = flowId ? consumeAuthFlow(flowId, "signup") : null;
-  return safeReturnPath(flow?.returnTo);
+  return returnPathAfterSignIn(flow?.returnTo);
 }
 
 export function AuthCallbackPage() {

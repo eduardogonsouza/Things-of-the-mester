@@ -18,8 +18,8 @@ import { describeAuthError } from "@/helpers/auth/errors";
 import {
   describePasswordProblem,
   MIN_PASSWORD_LENGTH,
-  safeReturnPath,
 } from "@/helpers/auth/security";
+import { returnPathAfterSignIn } from "@/helpers/pendingInvite";
 import { CenteredCard } from "@/components/PageShell";
 
 const RESEND_COOLDOWN_SECONDS = 60;
@@ -27,7 +27,9 @@ const RESEND_COOLDOWN_SECONDS = 60;
 export function EmailSignupPage() {
   const navigate = useNavigate();
   const location = useLocation();
-  const requestedPath = (location.state as { from?: unknown } | null)?.from;
+  const returnTo = returnPathAfterSignIn(
+    (location.state as { from?: unknown } | null)?.from,
+  );
   const { signUpWithPassword, resendSignUpConfirmation } = useAuth();
 
   const [email, setEmail] = useState("");
@@ -56,7 +58,7 @@ export function EmailSignupPage() {
     setBusy(true);
     setError(null);
     try {
-      await resendSignUpConfirmation(email, requestedPath);
+      await resendSignUpConfirmation(email, returnTo);
       setCooldown(RESEND_COOLDOWN_SECONDS);
       toast.success("Link reenviado. Confira a caixa de entrada e o spam.");
     } catch (cause) {
@@ -81,7 +83,7 @@ export function EmailSignupPage() {
     setBusy(true);
     setError(null);
     try {
-      const result = await signUpWithPassword(email, password, requestedPath);
+      const result = await signUpWithPassword(email, password, returnTo);
       setPassword("");
       setConfirmation("");
 
@@ -91,7 +93,7 @@ export function EmailSignupPage() {
         return;
       }
 
-      void navigate(safeReturnPath(requestedPath), { replace: true });
+      void navigate(returnTo, { replace: true });
     } catch (cause) {
       setError(describeAuthError(cause, "Não foi possível criar a conta."));
     } finally {
@@ -192,7 +194,7 @@ export function EmailSignupPage() {
                   setEmail(event.target.value);
                   if (error) setError(null);
                 }}
-                placeholder="mestre@exemplo.com"
+                placeholder="voce@exemplo.com"
               />
             </div>
 
@@ -247,7 +249,7 @@ export function EmailSignupPage() {
         <CardFooter className="flex-col items-stretch gap-2">
           <Link
             to="/"
-            state={{ from: requestedPath }}
+            state={{ from: returnTo }}
             className={buttonVariants({ variant: "ghost", size: "sm" })}
           >
             Já tenho conta

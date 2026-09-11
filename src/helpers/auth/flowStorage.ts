@@ -45,7 +45,7 @@ function isAuthFlowKind(value: unknown): value is AuthFlowKind {
 }
 
 function defaultReturnTo(kind: AuthFlowKind): string {
-  return kind === "password-recovery" ? "/auth/update-password" : "/campaigns";
+  return kind === "password-recovery" ? "/auth/update-password" : "/fichas";
 }
 
 function buildCallbackUrl(flowId: string, kind: AuthFlowKind): string {
