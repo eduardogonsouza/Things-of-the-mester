@@ -7,7 +7,7 @@ export default defineConfig({
   plugins: [react(), tailwindcss()],
   resolve: {
     alias: {
-      "@": path.resolve(__dirname, "."),
+      "@": path.resolve(__dirname, "src"),
     },
   },
   server: {
@@ -37,13 +37,12 @@ export default defineConfig({
             return "canvas";
           }
           if (
-            normalizedId.includes("/node_modules/@base-ui/") ||
-            normalizedId.includes("/node_modules/class-variance-authority/") ||
-            normalizedId.includes("/node_modules/lucide-react/") ||
-            normalizedId.includes("/node_modules/sonner/")
+            normalizedId.includes("/node_modules/@supabase/") ||
+            normalizedId.includes("/node_modules/@supabase-cache-helpers/")
           ) {
-            return "ui";
+            return "supabase";
           }
+
         },
       },
     },

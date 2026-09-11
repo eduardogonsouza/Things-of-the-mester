@@ -1,0 +1,308 @@
+.player-view {
+  position: relative;
+  width: 100%;
+  height: 100dvh;
+  overflow: hidden;
+  background: var(--color-ink-950);
+}
+
+.player-view .stage-host,
+.player-monitor-preview .stage-host {
+  position: absolute;
+  border-radius: 0;
+  margin: 0;
+  background: var(--color-ink-950);
+  box-shadow: none;
+  inset: 0;
+}
+
+.player-view-chrome {
+  position: absolute;
+  z-index: 5;
+  top: 0;
+  right: 0;
+  left: 0;
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 16px;
+  opacity: 1;
+  pointer-events: none;
+  transition: opacity 320ms var(--ease-cine);
+}
+
+.player-view.is-idle .player-view-chrome {
+  opacity: 0;
+}
+
+.player-view-chrome > * {
+  pointer-events: auto;
+}
+
+.player-live {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  border: 1px solid var(--color-line);
+  border-radius: var(--radius-md);
+  padding: 5px 10px;
+  background: rgba(8, 8, 10, 0.7);
+  color: var(--color-ink-500);
+  font-family: var(--font-cond);
+  font-size: var(--text-label);
+  font-weight: 600;
+  letter-spacing: 0.18em;
+  text-transform: uppercase;
+  backdrop-filter: blur(8px);
+}
+
+.player-live::before {
+  content: "";
+  width: 6px;
+  height: 6px;
+  border-radius: 999px;
+  background: currentColor;
+}
+
+.player-live.is-live {
+  border-color: var(--color-tally-line);
+  color: var(--color-tally-400);
+}
+
+.player-live.is-live::before {
+  box-shadow: 0 0 12px 0 var(--color-tally-500);
+  animation: tally-pulse 1.8s var(--ease-cine) infinite;
+}
+
+.player-view-chrome-start {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.player-fullscreen,
+.player-exit > button {
+  border: 1px solid var(--color-line);
+  border-radius: var(--radius-md);
+  background: rgba(8, 8, 10, 0.7);
+  backdrop-filter: blur(8px);
+}
+
+.player-dice-rolls {
+  position: absolute;
+  right: 16px;
+  bottom: 16px;
+  display: flex;
+  width: min(260px, 40vw);
+  flex-direction: column;
+  gap: 6px;
+  pointer-events: none;
+}
+
+.player-dice-roll {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  border: 1px solid var(--color-line);
+  border-radius: var(--radius-md);
+  padding: 8px 12px;
+  background: rgba(8, 8, 10, 0.82);
+  backdrop-filter: blur(8px);
+  animation: rise-in 0.4s var(--ease-cine) both;
+}
+
+.player-dice-roll-label {
+  overflow: hidden;
+  color: var(--color-ink-300);
+  font-size: var(--text-xs);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.player-dice-roll-total {
+  color: var(--color-tally-400);
+  font-family: var(--font-mono);
+  font-size: var(--text-xl);
+  line-height: 1;
+}
+
+.player-empty {
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 6px;
+  color: var(--color-ink-600);
+  font-family: var(--font-cond);
+  font-size: var(--text-label);
+  font-weight: 600;
+  letter-spacing: 0.22em;
+  text-transform: uppercase;
+  transform: translate(-50%, -50%);
+}
+
+/* ------------------------------------------------------------- monitor */
+
+.player-monitor {
+  position: fixed;
+  right: 16px;
+  bottom: 16px;
+  z-index: 40;
+  display: flex;
+  width: var(--monitor-width, 400px);
+  flex-direction: column;
+  overflow: hidden;
+  border: 1px solid var(--color-line);
+  border-radius: var(--radius-lg);
+  background: var(--color-ink-850);
+  box-shadow: var(--shadow-pop);
+}
+
+.player-monitor.is-expanded {
+  width: min(760px, calc(100vw - 32px));
+}
+
+.player-monitor-header {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  border-bottom: 1px solid var(--color-line-soft);
+  padding: 7px 8px 7px 11px;
+  cursor: grab;
+  touch-action: none;
+}
+
+.player-monitor-header:active {
+  cursor: grabbing;
+}
+
+.player-monitor.is-minimized .player-monitor-header {
+  border-bottom: 0;
+}
+
+.player-monitor-heading {
+  display: flex;
+  min-width: 0;
+  flex: 1;
+  align-items: center;
+  gap: 8px;
+  color: var(--color-ink-300);
+  font-family: var(--font-cond);
+  font-size: var(--text-label);
+  font-weight: 600;
+  letter-spacing: 0.1em;
+  text-transform: uppercase;
+}
+
+.player-monitor-heading > strong {
+  min-width: 0;
+  overflow: hidden;
+  font-weight: inherit;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.player-monitor-status {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  gap: 5px;
+  border: 1px solid var(--color-line-soft);
+  border-radius: 999px;
+  padding: 2px 8px 2px 6px;
+  color: var(--color-ink-400);
+  font-size: var(--text-micro);
+  letter-spacing: 0.08em;
+  white-space: nowrap;
+}
+
+.player-monitor-status.is-live {
+  border-color: var(--color-tally-line);
+  color: var(--color-tally-400);
+}
+
+.player-monitor-dot {
+  width: 6px;
+  height: 6px;
+  border-radius: 999px;
+  background: var(--color-ink-600);
+}
+
+.player-monitor-status.is-live .player-monitor-dot {
+  background: var(--color-tally-500);
+  box-shadow: 0 0 10px 0 var(--color-tally-500);
+}
+
+.player-monitor-actions {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: 3px;
+}
+
+.player-monitor-actions .is-active {
+  color: var(--color-tally-400);
+}
+
+.player-monitor-preview {
+  position: relative;
+  overflow: hidden;
+  background: var(--color-ink-950);
+  aspect-ratio: 16 / 9;
+}
+
+.player-monitor.is-minimized .player-monitor-preview {
+  display: none;
+}
+
+.player-monitor-resize {
+  position: absolute;
+  right: 0;
+  bottom: 0;
+  z-index: 3;
+  width: 20px;
+  height: 20px;
+  cursor: nwse-resize;
+  touch-action: none;
+}
+
+.player-monitor-resize::before {
+  position: absolute;
+  right: 5px;
+  bottom: 5px;
+  width: 8px;
+  height: 8px;
+  border-right: 2px solid var(--color-ink-400);
+  border-bottom: 2px solid var(--color-ink-400);
+  content: "";
+  transition: border-color 140ms var(--ease-cine);
+}
+
+.player-monitor-resize:hover::before {
+  border-color: var(--color-tally-400);
+}
+
+.player-monitor-cursor {
+  position: absolute;
+  z-index: 2;
+  width: 12px;
+  height: 12px;
+  border: 2px solid #5b7cff;
+  border-radius: 999px;
+  pointer-events: none;
+  transform: translate(-50%, -50%);
+}
+
+.player-dice-roll-name {
+  display: block;
+  color: var(--color-tally-400);
+  font-family: var(--font-cond);
+  font-size: var(--text-label);
+  font-weight: 700;
+  letter-spacing: 0.14em;
+  text-transform: uppercase;
+}

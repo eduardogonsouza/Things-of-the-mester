@@ -1,9 +1,10 @@
 import { Component, type ErrorInfo, type ReactNode } from "react";
-import { Button } from "@/components/ui/button";
-import { exportDocument } from "../files";
-import { getRecoveryDocument } from "../recovery";
-import { loadDocument } from "../storage";
-import { DownloadIcon, LogoMark, RefreshIcon } from "./Icons";
+import { Button } from "@/components/Button";
+import { exportDocument } from "@/helpers/assets/files";
+import { getRecoveryDocument } from "@/stores/recovery";
+import { loadDocument } from "@/stores/storage";
+import { LuDownload, LuRefreshCw } from "react-icons/lu";
+import { LogoMark } from "@/components/LogoMark";
 
 interface AppErrorBoundaryProps {
   children: ReactNode;
@@ -56,18 +57,31 @@ export class AppErrorBoundary extends Component<
     }
 
     return (
-      <main className="app-error-boundary">
-        <section className="app-error-card" aria-labelledby="app-error-title">
-          <LogoMark className="app-error-logo" />
-          <p className="app-error-eyebrow">RECUPERAÇÃO DA MESA</p>
-          <h1 id="app-error-title">A interface encontrou um problema</h1>
-          <p>
-            Seu trabalho ainda pode ser recuperado. Baixe uma cópia da mesa
-            antes de recarregar o aplicativo.
-          </p>
-          <div className="app-error-actions">
-            <Button type="button" onClick={() => void this.downloadRecoveryCopy()}>
-              <DownloadIcon size={18} />
+      <main className="grid min-h-dvh place-items-center bg-ink-950 p-6">
+        <section
+          aria-labelledby="app-error-title"
+          className="flex w-full max-w-lg flex-col gap-5 rounded-xl bg-ink-900 p-7 shadow-[inset_0_0_0_1px_rgba(226,72,61,0.35),0_28px_64px_-20px_rgba(0,0,0,0.95)]"
+        >
+          <LogoMark size={22} className="text-paper" />
+          <div className="flex flex-col gap-2">
+            <h1
+              id="app-error-title"
+              className="font-cond text-2xl font-bold tracking-[0.01em] text-paper uppercase"
+            >
+              A interface encontrou um problema
+            </h1>
+            <p className="text-sm text-ink-300">
+              Seu trabalho ainda pode ser recuperado. Baixe uma cópia da mesa antes de
+              recarregar o aplicativo.
+            </p>
+          </div>
+          <div className="flex flex-wrap gap-2">
+            <Button
+              type="button"
+              variant="tally"
+              onClick={() => void this.downloadRecoveryCopy()}
+            >
+              <LuDownload size={15} />
               Baixar cópia da mesa
             </Button>
             <Button
@@ -75,12 +89,12 @@ export class AppErrorBoundary extends Component<
               variant="outline"
               onClick={() => window.location.reload()}
             >
-              <RefreshIcon size={18} />
+              <LuRefreshCw size={15} />
               Recarregar aplicativo
             </Button>
           </div>
           {this.state.recoveryMessage ? (
-            <p className="app-error-status" role="status">
+            <p className="text-sm text-ink-400" role="status">
               {this.state.recoveryMessage}
             </p>
           ) : null}

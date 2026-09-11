@@ -115,6 +115,7 @@ const TARGETS = {
   entitiesLayerDrawRatioDuringDrag: 0.15,
   maxCanvasAllocationsPerWheelBurst: 40,
   maxFirstCommitLongTaskMs: 200,
+  maxSceneWritesPerTwentyDrags: 3,
 };
 
 const ANIMATED_GIF_DATA_URL =
@@ -174,6 +175,46 @@ function rasterDataUrl(width, height) {
   return dataUrl;
 }
 
+function noiseDataUrl(width, height, seed) {
+  const key = `noise-${width}x${height}-${seed}`;
+  const cached = rasterFixtureCache.get(key);
+  if (cached) return cached;
+
+  const header = Buffer.alloc(13);
+  header.writeUInt32BE(width, 0);
+  header.writeUInt32BE(height, 4);
+  header[8] = 8;
+  header[9] = 2;
+  const raw = Buffer.alloc((width * 3 + 1) * height);
+  let state = (seed + 1) >>> 0;
+  for (let row = 0; row < height; row += 1) {
+    const offset = row * (width * 3 + 1) + 1;
+    for (let byte = 0; byte < width * 3; byte += 1) {
+      state = (state * 1664525 + 1013904223) >>> 0;
+      raw[offset + byte] = state >>> 24;
+    }
+  }
+  const png = Buffer.concat([
+    Buffer.from("89504e470d0a1a0a", "hex"),
+    pngChunk("IHDR", header),
+    pngChunk("IDAT", deflateSync(raw, { level: 1 })),
+    pngChunk("IEND", Buffer.alloc(0)),
+  ]);
+  const dataUrl = `data:image/png;base64,${png.toString("base64")}`;
+  rasterFixtureCache.set(key, dataUrl);
+  return dataUrl;
+}
+
+function withHeavyImageTokens(document, count, dimension) {
+  const seeded = withTokens(document, count);
+  const tokens = seeded.tokens.map((token, index) => ({
+    ...token,
+    imageDataUrl: noiseDataUrl(dimension, dimension, index),
+    frame: "none",
+  }));
+  return withProjection(seeded, { tokens });
+}
+
 const fixtures = [
   {
     name: "baseline-single-token",
@@ -209,6 +250,17 @@ const fixtures = [
     name: "many-scenes-200",
     description: "200 cenas — limite do modelo",
     apply: (document) => withScenes(withTokens(document, 20), 200),
+  },
+  {
+    name: "image-tokens-100",
+    description: "100 tokens com imagens raster 2K distintas — custo de decode/redesenho",
+    apply: (document) => withImageTokens(document, 100, 2_048),
+  },
+  {
+    name: "heavy-image-tokens-30",
+    description:
+      "30 tokens com PNGs incompressíveis de 512px — custo real de gravação",
+    apply: (document) => withHeavyImageTokens(document, 30, 512),
   },
   {
     name: "gif-1",
@@ -394,6 +446,16 @@ function withGifTokens(document, count) {
   return withProjection(seeded, { tokens });
 }
 
+function withImageTokens(document, count, dimension) {
+  const seeded = withTokens(document, count);
+  const tokens = seeded.tokens.map((token, index) => ({
+    ...token,
+    imageDataUrl: rasterDataUrl(dimension, dimension - index),
+    frame: "none",
+  }));
+  return withProjection(seeded, { tokens });
+}
+
 function withRasterBackground(document, dimension) {
   return withProjection(document, {
     background: {
@@ -559,7 +621,10 @@ async function seedFixture(page, fixtureName) {
     );
   }
 
-  const next = applySource.apply(current);
+  const next = {
+    ...applySource.apply(current),
+    updatedAt: new Date().toISOString(),
+  };
 
   await page.evaluate(
     (document) =>
@@ -600,6 +665,14 @@ async function seedFixture(page, fixtureName) {
           for (const scene of document.scenes) {
             sceneStore.put(scene, `active:${scene.id}`);
           }
+          try {
+            localStorage.removeItem("things-of-the-mester:tabletop:v1");
+            for (const key of Object.keys(localStorage)) {
+              if (key.startsWith("mester-tabletop-remote-emergency:")) {
+                localStorage.removeItem(key);
+              }
+            }
+          } catch {}
           transaction.oncomplete = () => resolvePromise(undefined);
           transaction.onerror = () => rejectPromise(transaction.error);
           transaction.onabort = () => rejectPromise(transaction.error);
@@ -999,6 +1072,29 @@ async function selectProbeToken(page) {
   throw new Error("Nenhuma entidade foi selecionada pelo clique de sondagem.");
 }
 
+async function setDocumentVisibility(page, state) {
+  await page.evaluate((visibility) => {
+    Object.defineProperty(document, "visibilityState", {
+      configurable: true,
+      get: () => visibility,
+    });
+    document.dispatchEvent(new Event("visibilitychange"));
+  }, state);
+}
+
+async function forceHiddenFlush(page) {
+  await setDocumentVisibility(page, "hidden");
+  await new Promise((resolvePromise) => setTimeout(resolvePromise, 900));
+  await setDocumentVisibility(page, "visible");
+  await new Promise((resolvePromise) => setTimeout(resolvePromise, 300));
+}
+
+async function openPlayerMonitor(page) {
+  await page.getByRole("button", { name: "Medição, painéis e telas" }).click();
+  await page.getByRole("menuitem", { name: "Monitor embutido" }).click();
+  await page.locator(".player-monitor-preview .stage-host").waitFor();
+}
+
 async function warmUpFirstCommit(page) {
   const before = await selectProbeToken(page);
   await new Promise((resolvePromise) => setTimeout(resolvePromise, 400));
@@ -1090,18 +1186,20 @@ const gestures = [
     },
   },
   {
-    name: "twenty-drags-crossing-save-debounce",
-    description: "20 drags separados por 500 ms (cruza o debounce de save)",
+    name: "twenty-drags-then-forced-flush",
+    description: "20 drags sem gravar, depois um flush forçado (aba escondida)",
     run: async (page) => {
       await warmUpFirstCommit(page);
+      await forceHiddenFlush(page);
       await resetPerf(page);
       for (let index = 0; index < 20; index += 1) {
         const before = await selectedEntityPosition(page);
         const point = await worldToScreen(page, before);
         await linearDragGesture(page, point, index % 2 === 0 ? 40 : -40);
         await waitForKeyboardPositionChange(page, before);
-        await new Promise((resolvePromise) => setTimeout(resolvePromise, 500));
+        await new Promise((resolvePromise) => setTimeout(resolvePromise, 300));
       }
+      await forceHiddenFlush(page);
     },
   },
   {
@@ -1109,8 +1207,7 @@ const gestures = [
     description: "Drag com monitor local aberto em modo leve",
     extended: true,
     run: async (page) => {
-      await page.getByRole("button", { name: "Monitor dos jogadores" }).click();
-      await page.locator(".player-monitor-preview .stage-host").waitFor();
+      await openPlayerMonitor(page);
       const world = await warmUpFirstCommit(page);
       const point = await worldToScreen(page, world);
       await resetPerf(page);
@@ -1122,8 +1219,7 @@ const gestures = [
     description: "Drag com monitor local minimizado",
     extended: true,
     run: async (page) => {
-      await page.getByRole("button", { name: "Monitor dos jogadores" }).click();
-      await page.locator(".player-monitor-preview .stage-host").waitFor();
+      await openPlayerMonitor(page);
       await page.getByRole("button", { name: "Minimizar monitor" }).click();
       await page.locator(".player-monitor.is-minimized").waitFor();
       const world = await warmUpFirstCommit(page);
@@ -1138,12 +1234,11 @@ const gestures = [
     extended: true,
     run: async (page) => {
       const popupPromise = page.waitForEvent("popup");
-      await page
-        .getByRole("button", { name: "Tela dos jogadores (nova janela)" })
-        .click();
+      await page.getByRole("button", { name: "Medição, painéis e telas" }).click();
+      await page.getByRole("menuitem", { name: "Abrir em nova janela" }).click();
       const player = await popupPromise;
       try {
-        await player.locator(".stage-host").waitFor({ timeout: 15_000 });
+        await player.locator(".player-view .stage-host").waitFor({ timeout: 20_000 });
         const world = await warmUpFirstCommit(page);
         const point = await worldToScreen(page, world);
         await resetPerf(page);
@@ -1243,7 +1338,7 @@ function evaluateTargets(gestureName, report) {
   }
 
   if (
-    gestureName === "twenty-drags-crossing-save-debounce" &&
+    gestureName === "twenty-drags-then-forced-flush" &&
     (report.counters["drag.start"] ?? 0) !== 20
   ) {
     failures.push(
@@ -1251,7 +1346,7 @@ function evaluateTargets(gestureName, report) {
     );
   }
 
-  if (gestureName === "twenty-drags-crossing-save-debounce") {
+  if (gestureName === "twenty-drags-then-forced-flush") {
     const pointerUps = report.externalPhases.pointerUp.count;
     const sceneWrites = report.externalPhases.persistenceCalls.filter(
       (call) => call.operation === "put" && call.store === "tabletop-scenes",
@@ -1259,8 +1354,13 @@ function evaluateTargets(gestureName, report) {
     if (pointerUps !== 20) {
       failures.push(`${pointerUps} pointerups observados; esperados 20`);
     }
-    if (sceneWrites !== 20) {
-      failures.push(`${sceneWrites} commits de cena persistidos; esperados 20`);
+    if (sceneWrites < 1) {
+      failures.push("o flush forçado não persistiu a cena");
+    }
+    if (sceneWrites > TARGETS.maxSceneWritesPerTwentyDrags) {
+      failures.push(
+        `${sceneWrites} gravações de cena em 20 drags (meta ≤ ${TARGETS.maxSceneWritesPerTwentyDrags}: nada deve ser gravado ao soltar)`,
+      );
     }
   }
 

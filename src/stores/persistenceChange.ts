@@ -1,4 +1,4 @@
-import type { TabletopDocument } from "../model";
+import type { TabletopDocument } from "@/helpers/model";
 
 export interface TabletopChangeSet {
   changedSceneIds: string[];

@@ -2,7 +2,7 @@
 
 Mester Tabletop é uma mesa virtual para sessões de RPG. O aplicativo permite preparar mapas, organizar cenas, posicionar tokens e objetos de cenário, controlar a névoa de guerra, realizar medições e abrir uma visualização separada destinada aos jogadores. A interface utiliza componentes do shadcn/ui sobre Base UI e Tailwind CSS.
 
-O editor continua funcionando integralmente no navegador no modo convidado, sem backend ou cadastro. Quando `VITE_API_BASE_URL` e as variáveis do Supabase estão configuradas, o aplicativo também oferece conta protegida por TOTP, campanhas, biblioteca global, armazenamento privado de imagens e sincronização de mesas por meio da API companion. A tela de jogadores usa outra janela do mesmo navegador; transmissão colaborativa pela internet ainda não faz parte deste frontend.
+O editor continua funcionando integralmente no navegador no modo convidado, sem backend ou cadastro. Quando `VITE_API_BASE_URL` e as variáveis do Supabase estão configuradas, o aplicativo também oferece conta, campanhas, biblioteca global, armazenamento privado de imagens e sincronização de mesas por meio da API companion. A tela de jogadores usa outra janela do mesmo navegador; transmissão colaborativa pela internet ainda não faz parte deste frontend.
 
 ## Funcionalidades
 
@@ -20,7 +20,7 @@ O editor continua funcionando integralmente no navegador no modo convidado, sem 
 - Histórico local de até 60 operações para desfazer e refazer, com limite de memória para versões antigas de imagens.
 - Visualização dos jogadores em outra janela, sincronizada no mesmo navegador.
 - Salvamento automático local e importação ou exportação em JSON.
-- Conta opcional com campanhas, biblioteca global, TOTP e sincronização remota.
+- Conta opcional com campanhas, biblioteca global e sincronização remota.
 
 ## Requisitos
 

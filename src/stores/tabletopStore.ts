@@ -1,22 +1,22 @@
-import { ApiError } from "../api/client";
-import { getSnapshot } from "../api/sync";
-import type { TabletopDocument } from "../model";
+import { ApiError } from "@/api/client";
+import { getSnapshot } from "@/api/sync";
+import type { TabletopDocument } from "@/helpers/model";
 import {
   clearSavedDocument,
   flushDocumentSync,
   loadDocument,
   saveDocument,
-} from "../storage";
-import { resolveSnapshotAssets } from "../sync/assetPipeline";
-import { requestSync } from "../sync/syncEngine";
-import type { TabletopChangeSet } from "./persistenceChange";
+} from "@/stores/storage";
+import { resolveSnapshotAssets } from "@/stores/sync/assetPipeline";
+import { requestSync } from "@/stores/sync/syncEngine";
+import type { TabletopChangeSet } from "@/stores/persistenceChange";
 import {
   cacheLocalEdit,
   cacheServerDocument,
   dropRemoteCache,
   flushRemoteCacheSync,
   readRemoteCacheWithEmergencyFallback,
-} from "./remoteStore";
+} from "@/stores/remoteStore";
 
 const ACCESS_DENIED_STATUSES = new Set([401, 403, 404]);
 
@@ -34,6 +34,8 @@ export interface TabletopStore {
 clear?: () => Promise<void>;
 
 flushSync?: (document: TabletopDocument) => void;
+
+pushRemote?: () => void;
 }
 
 export const localTabletopStore: TabletopStore = {
@@ -41,6 +43,11 @@ export const localTabletopStore: TabletopStore = {
   save: saveDocument,
   clear: clearSavedDocument,
   flushSync: flushDocumentSync,
+};
+
+export const memberTabletopStore: TabletopStore = {
+  load: async () => null,
+  save: async () => undefined,
 };
 
 export function createRemoteTabletopStore(tabletopId: string): TabletopStore {
@@ -75,8 +82,9 @@ export function createRemoteTabletopStore(tabletopId: string): TabletopStore {
     },
     flushSync: (document) => {
       flushRemoteCacheSync(tabletopId, document);
-
-void requestSync(tabletopId);
+    },
+    pushRemote: () => {
+      void requestSync(tabletopId);
     },
   };
 }

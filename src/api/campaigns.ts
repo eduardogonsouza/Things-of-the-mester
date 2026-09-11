@@ -1,8 +1,10 @@
-import { apiFetch } from "./client";
-import type { Campaign } from "./types";
+import { apiFetch } from "@/api/client";
+import type { Campaign } from "@/types/api";
 
-export async function listCampaigns(): Promise<Campaign[]> {
-  const response = await apiFetch<{ campaigns: Campaign[] }>("/campaigns");
+export async function listCampaigns(trash = false): Promise<Campaign[]> {
+  const response = await apiFetch<{ campaigns: Campaign[] }>(
+    trash ? "/campaigns?trash=true" : "/campaigns",
+  );
   return response.campaigns;
 }
 
@@ -28,6 +30,14 @@ export function updateCampaign(
   });
 }
 
-export function deleteCampaign(id: string): Promise<void> {
+export function archiveCampaign(id: string): Promise<void> {
   return apiFetch<void>(`/campaigns/${id}`, { method: "DELETE" });
+}
+
+export function restoreCampaign(id: string): Promise<Campaign> {
+  return apiFetch<Campaign>(`/campaigns/${id}/restore`, { method: "POST" });
+}
+
+export function purgeCampaign(id: string): Promise<void> {
+  return apiFetch<void>(`/campaigns/${id}?permanent=true`, { method: "DELETE" });
 }

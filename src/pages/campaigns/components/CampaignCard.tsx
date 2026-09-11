@@ -1,0 +1,113 @@
+import { Link } from "react-router-dom";
+import { buttonVariants } from "@/components/Button";
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuSeparator,
+  DropdownMenuTrigger,
+} from "@/components/DropdownMenu";
+import type { Campaign } from "@/types/api";
+import { formatUpdatedAt, formatUpdatedAtTitle } from "@/helpers/formatDate";
+import { LuEllipsis, LuPlus } from "react-icons/lu";
+
+const STRETCHED_LINK =
+  "after:absolute after:inset-0 after:rounded-lg after:content-[''] focus-visible:after:outline-2 focus-visible:after:outline-tally-500";
+
+export function CampaignCard({
+  campaign,
+  onEdit,
+  onArchive,
+}: {
+  campaign: Campaign;
+  onEdit: (campaign: Campaign) => void;
+  onArchive: (campaign: Campaign) => void;
+}) {
+  const ready = Boolean(campaign.tabletopUpdatedAt);
+
+  return (
+    <article
+      className={`group relative flex min-h-44 flex-col gap-3 rounded-lg border border-line-soft bg-ink-900 p-5 transition-colors hover:border-line-strong ${
+        ready ? "shadow-[inset_0_0_0_1px_rgba(255,255,255,0.12)]" : ""
+      }`}
+    >
+      <div className="flex items-start justify-between gap-2">
+        <DropdownMenu>
+          <DropdownMenuTrigger
+            render={
+              <button
+                type="button"
+                className={buttonVariants({
+                  variant: "ghost",
+                  size: "icon-sm",
+                  className: "relative z-1 -mt-1 -mr-1",
+                })}
+                aria-label={`Ações de ${campaign.name}`}
+              />
+            }
+          >
+            <LuEllipsis size={14} />
+          </DropdownMenuTrigger>
+          <DropdownMenuContent align="end">
+            <DropdownMenuItem onClick={() => onEdit(campaign)}>
+              Editar campanha
+            </DropdownMenuItem>
+            <DropdownMenuSeparator />
+            <DropdownMenuItem
+              variant="destructive"
+              onClick={() => onArchive(campaign)}
+            >
+              Arquivar campanha
+            </DropdownMenuItem>
+          </DropdownMenuContent>
+        </DropdownMenu>
+      </div>
+
+      <h2 className="font-cond text-xl leading-tight font-bold tracking-[0.02em] text-paper uppercase">
+        <Link
+          to={`/campaigns/${campaign.id}`}
+          className={`transition-colors group-hover:text-paper ${STRETCHED_LINK}`}
+        >
+          {campaign.name}
+        </Link>
+      </h2>
+
+      {campaign.description ? (
+        <p className="line-clamp-3 text-sm text-ink-400">{campaign.description}</p>
+      ) : (
+        <p className="text-sm text-ink-600 italic">Sem descrição.</p>
+      )}
+
+      <div className="mt-auto flex flex-wrap items-center gap-x-2 gap-y-1 border-t border-line-soft pt-3">
+        <span className="eyebrow text-ink-300">{ready ? "Pronta" : "Vazia"}</span>
+        <span
+          className="numeral ml-auto text-micro text-ink-500"
+          title={formatUpdatedAtTitle(campaign.updatedAt)}
+        >
+          {formatUpdatedAt(campaign.updatedAt)}
+        </span>
+      </div>
+    </article>
+  );
+}
+
+export function NewCampaignCard({ onClick }: { onClick: () => void }) {
+  return (
+    <button
+      type="button"
+      onClick={onClick}
+      className="eyebrow flex min-h-44 flex-col items-center justify-center gap-2 rounded-lg border border-dashed border-line bg-ink-950/40 p-5 text-ink-400 transition-colors hover:border-line-strong hover:text-paper"
+    >
+      <LuPlus size={18} />
+      Nova campanha
+    </button>
+  );
+}
+
+export function CampaignGrid({ children }: { children: React.ReactNode }) {
+  return (
+    <div className="grid grid-cols-[repeat(auto-fill,minmax(272px,1fr))] gap-(--list-gap)">
+      {children}
+    </div>
+  );
+}

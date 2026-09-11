@@ -1,5 +1,5 @@
 const DATABASE_NAME = "things-of-the-mester";
-const DATABASE_VERSION = 5;
+const DATABASE_VERSION = 6;
 
 export const LOCAL_DOCUMENT_STORE = "tabletop-documents";
 export const LOCAL_ACTIVE_KEY = "active";
@@ -12,6 +12,7 @@ export const REMOTE_TABLETOP_STORE = "remote-tabletops";
 export const REMOTE_TABLETOP_META_STORE = "remote-tabletop-meta";
 export const REMOTE_TABLETOP_SCENE_STORE = "remote-tabletop-scenes";
 export const REMOTE_TABLETOP_LIBRARY_STORE = "remote-tabletop-libraries";
+export const IMAGE_BLOB_STORE = "tabletop-image-blobs";
 
 let databasePromise: Promise<IDBDatabase> | null = null;
 
@@ -63,6 +64,12 @@ export function openDatabase(): Promise<IDBDatabase> {
         database.createObjectStore(REMOTE_TABLETOP_LIBRARY_STORE, {
           keyPath: "id",
         });
+      }
+      if (!database.objectStoreNames.contains(IMAGE_BLOB_STORE)) {
+        const images = database.createObjectStore(IMAGE_BLOB_STORE, {
+          keyPath: "key",
+        });
+        images.createIndex("scope", "scope", { unique: false });
       }
     };
 
